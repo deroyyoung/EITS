@@ -54,7 +54,12 @@ Section "Enterprise IT Simulator"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
   SetOverwrite on
-  File /r "${PUBLISH_DIR}/*"
+  ; Use the build host's separator when MakeNSIS enumerates the payload.
+  !ifdef NSIS_WIN32_MAKENSIS
+    File /r "${PUBLISH_DIR}\*"
+  !else
+    File /r "${PUBLISH_DIR}/*"
+  !endif
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\Enterprise IT Simulator"
   CreateShortCut "$SMPROGRAMS\Enterprise IT Simulator\Enterprise IT Simulator.lnk" "$INSTDIR\EITS.exe"
