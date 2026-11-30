@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     string? path;
     int savedRevision;
     MouseDrag? drag;
+    DeviceKind? paletteDrag;
     readonly Dictionary<Guid, (Line Visible,Line Hit)> lines = [];
     readonly Dictionary<Guid, Border> cards = [];
     const double CardW = 132, CardH = 65;
@@ -45,7 +46,9 @@ public partial class MainWindow : Window
                 var delta=e.GetPosition(chip)-down;
                 if (e.LeftButton==MouseButtonState.Pressed && !dragging && delta.Length>8)
                 {
-                    dragging=true; DragDrop.DoDragDrop(chip,new DataObject("EITS.DeviceKind",kind.ToString()),DragDropEffects.Copy);
+                    dragging=true; paletteDrag=kind;
+                    try { DragDrop.DoDragDrop(chip,new DataObject(DataFormats.UnicodeText,"EITS palette"),DragDropEffects.Copy); }
+                    finally { paletteDrag=null; }
                 }
             };
             chip.Click += (_,_)=> { if (!dragging) AddDevice(kind, VisiblePosition()); dragging=false; };
@@ -189,10 +192,10 @@ public partial class MainWindow : Window
         ResetCable(); link=null;device=lab.Add(kind,Math.Clamp(position.X,0,3698),Math.Clamp(position.Y,0,2600));
         InspectorTabs.SelectedItem=ConfigTab;Draw();Say($"Added {device.Name}.");
     }
-    void BoardDragOver(object sender,DragEventArgs e) {e.Effects=e.Data.GetDataPresent("EITS.DeviceKind")?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;}
+    void BoardDragOver(object sender,DragEventArgs e) {e.Effects=paletteDrag.HasValue?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;}
     void BoardDrop(object sender,DragEventArgs e)
     {
-        if(e.Data.GetData("EITS.DeviceKind") is string name && Enum.TryParse<DeviceKind>(name,out var kind) && Enum.IsDefined(kind))
+        if(paletteDrag is DeviceKind kind)
         { var point=e.GetPosition(Board);AddDevice(kind,new Point(point.X-CardW/2,point.Y-CardH/2));e.Handled=true; }
     }
     void BoardClick(object sender,MouseButtonEventArgs e){ device=null;link=null;ResetCable();Draw(); }
