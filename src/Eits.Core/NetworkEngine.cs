@@ -101,8 +101,10 @@ public sealed class NetworkEngine(LabState lab)
             var next = candidates[0];
             trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path)}");
             current = next.Interface.Device;
-            if (route.next.Equals(target)) return (current, "");
-            if (!current.IsGateway) return (null, $"{current.Name} cannot forward packets.");
+            // A gateway owns every address on its active ports, not only the one facing the sender.
+            bool delivered = route.next.Equals(target) || Interfaces(current).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target));
+            if (!delivered && !current.IsGateway) return (null, $"{current.Name} cannot forward packets.");
+            // Firewall rules filter traffic to the firewall itself as well as traffic through it.
             if (current.Kind == DeviceKind.Firewall)
             {
                 var rule = current.Rules.FirstOrDefault(r => (r.Protocol is null || r.Protocol == protocol) &&
@@ -110,6 +112,7 @@ public sealed class NetworkEngine(LabState lab)
                 if (rule?.Allow != true) return (null, $"{current.Name} blocked {protocol} ({(rule is null ? "default deny" : "matched deny")}).");
                 trace.Add($"{current.Name}: allowed {protocol}");
             }
+            if (delivered) return (current, "");
         }
         return (null, "Hop limit exceeded.");
     }
