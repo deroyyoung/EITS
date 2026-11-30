@@ -13,7 +13,7 @@ public sealed class ServerRoles
     public List<FileShare> Shares { get; set; } = [];
     internal bool Valid() => Records is not null && Records.All(r => r is not null && r.Name is not null && r.Address is not null)
         && Shares is not null && Shares.All(s => s is not null && s.Name is not null && AclValid(s.ShareAcl) && AclValid(s.NtfsAcl))
-        && (Scope is null || Scope.Start is not null && Scope.End is not null && Scope.Gateway is not null && Scope.Dns is not null && Scope.Leases is not null)
+        && (Scope is null || Scope.Start is not null && Scope.End is not null && Scope.Gateway is not null && Scope.Dns is not null && Scope.Leases is not null && Scope.Leases.Values.All(v => v is not null))
         && (Directory is null || Directory.Valid());
     static bool AclValid(List<Ace>? a) => a is not null && a.All(x => x is not null && x.Principal is not null);
 }
