@@ -8,14 +8,15 @@ An offline Windows desktop practice lab. It simulates devices and Windows Server
 2. The **Sales onboarding** starter is open on first launch. Read the **Practice lab** tab. Click **SRV01**, switch the right inspector to **Server / PC**, and promote it to a domain controller for **corp.test**. Follow the lab brief, then click **Grade**.
 3. Click **Routing lab** for networking. Select the dashed red cable between **RTR01** and **SW02**, enable it, and apply. Add the two default gateways on both endpoints. Select PC01 and use **Packet trace** to ping the server's IPv4 and IPv6 addresses. Click **Grade** for live feedback.
 4. Use **New** to free-build. Drag devices from the palette or click to add one. Move devices on the canvas, toggle **Connect cable**, select two devices, then click the cable to configure its ports. Switch ports support access or tagged trunk VLANs. On routers and firewalls, set interface addressing on each cable. The inspector configures ordered firewall rules and next-hop static routes.
-5. Click **Save** for a versioned JSON lab file. Reopen with **Open**. Use invented credentials only. Active simulated sign-in sessions are not saved; sign in again after reopening. The console's **Help** lists supported commands. The graphical forms have password boxes.
+5. Click **DNS/DHCP lab** to troubleshoot a client that can reach a printer by IP after renewal but cannot resolve its name. Check the DHCP scope options, renew the client again, and use **Grade** to check lease, IP reachability, and DNS separately.
+6. Click **Save** for a versioned JSON lab file. Reopen with **Open**. Use invented credentials only. Active simulated sign-in sessions are not saved; sign in again after reopening. The console's **Help** lists supported commands. The graphical forms have password boxes.
 
 ## What this version simulates
 
 - Ethernet links and ports, drag-and-drop, six device types, zoom, and save/open.
 - Static IPv4/IPv6 prefixes and default gateways, access VLANs and tagged switch trunks, connected/static routes, ordered stateless ACLs, and ICMP trace with failure and return path.
 - Windows Server: domain promotion, users/groups/membership/computers/flat OUs, join and sign-in, A/AAAA DNS, IPv4 DHCP address assignment, OU-scoped policy display, and share and NTFS allow/deny checks.
-- Simulated CMD and PowerShell-style commands, event log, guided Sales and Routing labs, automatic objective grading.
+- Simulated CMD and PowerShell-style commands, event log, guided Sales, Routing, and DNS/DHCP labs, automatic objective grading.
 
 Not a full Packet Tracer replacement, Cisco IOS implementation, or real Windows Server. No dynamic routing, STP, NAT, stateful firewall, IPv6 DHCP/SLAAC, DHCP relay, Active Directory replication/forests/nested OUs, real SMB/NTFS files, GPO enforcement or full shell. Printers are network endpoints, not driver/queue simulators. Packet traces are deterministic explanations rather than captures. Hyper-V is deferred.
 

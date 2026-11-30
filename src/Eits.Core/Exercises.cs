@@ -5,6 +5,12 @@ public static class Exercises
 {
     public const string Office = "office-01";
     public const string Routing = "routing-01";
+    public const string ClientConnectivity = "connectivity-01";
+    const string ClientServerIp = "10.77.30.10";
+    const string ClientServiceIp = "10.77.30.20";
+    const string ClientServiceName = "print.corp.test";
+    const string ClientPoolStart = "10.77.30.100";
+    const string ClientPoolEnd = "10.77.30.119";
     public static string Brief(string id) => id switch {
         Office => """
             OFFICE 01  //  Onboard a Sales employee
@@ -28,11 +34,21 @@ public static class Exercises
             3. Set SRV01's IPv4 gateway to 10.77.20.1 and its IPv6 gateway to 2001:db8:20::1.
             4. From PC01, ping 10.77.20.10 and 2001:db8:20::10. Read the packet path, then grade.
             """,
+        ClientConnectivity => $"""
+            CONNECTIVITY 01  //  Restore IP addressing and DNS
+            PC01, SRV01 and PRN01 are on the same switch. PRN01 uses {ClientServiceIp}/24.
+            1. Select PC01. Inspect its configuration with ipconfig /all, then use ipconfig /renew.
+            2. Ping {ClientServiceIp}. If that works, use nslookup {ClientServiceName} to test DNS separately.
+            3. SRV01 hosts DHCP and DNS at {ClientServerIp}. Check the DNS address advertised by DHCP.
+               Keep the pool {ClientPoolStart}–{ClientPoolEnd} /24. This LAN has no default gateway.
+               In the Console, use dhcp scope <start> <end> <prefix> - <dns> on SRV01, or use Server tools.
+            4. Renew PC01 again, retest the name, and click Grade for separate lease, IP and DNS checks.
+            """,
         _ => "Free build. Load a practice lab from the toolbar to get objectives and automated grading."
     };
     public static LabState Create(string id,bool solved=false) => id switch
     {
-        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), _=>new LabState()
+        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), _=>new LabState()
     };
     static LabState OfficeLab(bool solved)
     {
@@ -63,6 +79,24 @@ public static class Exercises
         srv.Network=new(){IPv4="10.77.20.10",IPv6="2001:db8:20::10",Gateway4=solved?"10.77.20.1":"",Gateway6=solved?"2001:db8:20::1":""};
         return l;
     }
+    static LabState ClientConnectivityLab(bool solved)
+    {
+        var lab = new LabState { Name = "DNS and DHCP troubleshooting", Exercise = ClientConnectivity };
+        var client = lab.Add(DeviceKind.Computer,75,143);
+        var sw = lab.Add(DeviceKind.Switch,290,215);
+        var server = lab.Add(DeviceKind.Server,510,95);
+        var printer = lab.Add(DeviceKind.Printer,510,285);
+        lab.Connect(client,sw); lab.Connect(server,sw); lab.Connect(printer,sw);
+        server.Network.IPv4 = ClientServerIp;
+        printer.Network.IPv4 = ClientServiceIp;
+        var services = new WindowsServices(lab);
+        services.DnsEnable(server);
+        services.DnsAdd(server,ClientServiceName,ClientServiceIp);
+        services.SetScope(server,ClientPoolStart,ClientPoolEnd,24,"",solved ? ClientServerIp : "10.77.30.11");
+        if (solved) services.Renew(client);
+        return lab;
+    }
+
     public static IReadOnlyList<GradeItem> Grade(LabState l)
     {
         var pc=l.Find("PC01"); var srv=l.Find("SRV01"); var n=new NetworkEngine(l); var svc=new WindowsServices(l);
@@ -71,6 +105,24 @@ public static class Exercises
             new("Router-to-server-switch cable enabled", l.Find("RTR01") is { } r && l.Find("SW02") is { } sw && l.Links.Any(x=>x.Has(r.Id)&&x.Has(sw.Id)&&x.Enabled&&x.PortA.Enabled&&x.PortB.Enabled)),
             new("PC01 reaches SRV01 over IPv4",pc is not null && srv?.Network.IPv4=="10.77.20.10" && n.Send(pc,"10.77.20.10").Success),
             new("PC01 reaches SRV01 over IPv6",pc is not null && srv?.Network.IPv6=="2001:db8:20::10" && n.Send(pc,"2001:db8:20::10").Success)];
+        if (l.Exercise==ClientConnectivity)
+        {
+            var printer = l.Find("PRN01");
+            var clientScope = srv?.Server.Scope;
+            return [
+                new("DHCP lease: PC01 holds an address from SRV01's expected /24 pool",
+                    pc is not null && clientScope is { Start:ClientPoolStart, End:ClientPoolEnd, Prefix:24 }
+                    && pc.Network.Prefix4 == clientScope.Prefix
+                    && clientScope.Leases.TryGetValue(pc.Id,out var lease) && lease == pc.Network.IPv4
+                    && IpMath.Parse(lease,out var leaseIp) && leaseIp.GetAddressBytes() is [10,77,30,>=100 and <=119]),
+                new("IP reachability: PC01 can ping PRN01 at " + ClientServiceIp,
+                    pc is not null && printer is { Kind:DeviceKind.Printer } && printer.Network.IPv4 == ClientServiceIp
+                    && n.Send(pc,ClientServiceIp).Success),
+                new("DNS: DHCP advertises SRV01 and PC01 resolves " + ClientServiceName + " to " + ClientServiceIp,
+                    pc is not null && clientScope?.Dns == ClientServerIp && pc.Network.Dns == ClientServerIp
+                    && Check(()=>svc.Resolve(pc,ClientServiceName).Any(r=>r.Address==ClientServiceIp)))
+            ];
+        }
         if (l.Exercise!=Office) return [];
         var d=srv?.Server.Directory; var scope=srv?.Server.Scope;
         return [

@@ -9,6 +9,7 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <Button Content="_New" Click="NewClick"/><Button Content="_Open" Click="OpenClick"/><Button Content="_Save" Click="SaveClick"/>
           <Button Content="Sales lab" Click="SalesClick"/><Button Content="Routing lab" Click="RoutingClick"/>
+          <Button Content="DNS/DHCP lab" Click="ConnectivityClick"/>
           <Button Content="Grade" Click="GradeClick" Style="{StaticResource Primary}"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

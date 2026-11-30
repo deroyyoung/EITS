@@ -101,6 +101,7 @@ public partial class MainWindow : Window
     }
     void NewClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(new(),null); }
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
+    void ConnectivityClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ClientConnectivity),null); }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if (!CanReplace()) return;
