@@ -80,6 +80,12 @@
                 <TextBox x:Name="PacketTarget" Width="178" MaxLength="90" ToolTip="Destination IP or device name" AutomationProperties.Name="Packet destination" KeyDown="PacketKey"/>
                 <Button Content="Send ping" Click="PacketClick" Margin="7,0" Style="{StaticResource Primary}"/>
               </StackPanel>
+              <Grid DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Button x:Name="ReplayPrevious" Content="‹ Prev" Click="ReplayPreviousClick" IsEnabled="False" AutomationProperties.Name="Previous packet step"/>
+                <TextBlock Grid.Column="1" x:Name="ReplayStep" Text="Send a ping to replay its path." VerticalAlignment="Center" Margin="4,0,7,0" TextWrapping="Wrap"/>
+                <Button Grid.Column="2" x:Name="ReplayNext" Content="Next ›" Click="ReplayNextClick" IsEnabled="False" AutomationProperties.Name="Next packet step"/>
+              </Grid>
               <TextBox x:Name="TraceOutput" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Packet trace output"/>
             </DockPanel>
           </TabItem>

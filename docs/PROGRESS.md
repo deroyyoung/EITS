@@ -7,7 +7,8 @@
 - [x] Simulated console, log, versioned lab files, two scenarios, and automated grading.
 - [x] Twenty automated core/acceptance scenarios, including full Sales workflow and failure/recovery tests.
 - [x] Windows x64 self-contained publication and unsigned NSIS installer source.
-- [ ] Native Windows clean install, launch, visual drag-and-drop and uninstall validation. Linux compilation does not prove these; a Windows smoke script is provided.
+- [x] Hosted Windows smoke on main (run 46430303422): 24 acceptance tests, clean Release build, x64 packaging, install, WPF startup and uninstall.
+- [ ] Visual drag-and-drop, high-DPI interaction, and full manual lab workflows are not covered by that run.
 
 ## Next milestones
 1. Native validation: normal-user installer, drag/drop and cable selection, resizing/DPI, both labs, save/reopen, uninstall preserving lab file.
@@ -20,3 +21,13 @@
 - Eits.Desktop: WPF topology board, inspector, role forms, and diagnostics.
 - Eits.Tests: deterministic executable acceptance runner with nonzero exit for failures.
 - installer: per-user setup with explicit uninstall manifest and registered uninstall entry.
+
+## Unreleased: packet playback
+- [x] Typed outbound/reply packet events identify the device and cable for each simulated frame hop.
+- [x] Step backward or forward and highlight the current cable/device on the canvas, including routing and failure steps.
+- [x] Core regression test for hop order, IPv4/IPv6, return path, and link failure.
+- [ ] Native Windows visual check of path highlighting and navigation.
+
+## Unreleased: device icons
+- [x] Six original vector icons in palette and canvas, with accessible text labels.
+- [x] Native smoke assertions cover icon loading and next-step replay; the combined build still needs a native Windows run.
