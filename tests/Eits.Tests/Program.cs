@@ -14,6 +14,7 @@ var tests = new (string Name,Action Test)[] {
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
+    ("packet steps follow the topology and locate failures",PacketSteps),
     ("Office lab starter and complete console workflow",Office),
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
     ("DNS A/AAAA and unreachable DNS",Dns),
@@ -130,7 +131,7 @@ static void GatewayInterfaces()
 {
     var l=Exercises.Create(Exercises.Routing,true);var n=new NetworkEngine(l);var pc=l.Find("PC01")!;var srv=l.Find("SRV01")!;
     foreach(var (from,ip) in new[]{(pc,"10.77.20.1"),(pc,"2001:db8:20::1"),(pc,"10.77.10.1"),(srv,"10.77.10.1"),(srv,"2001:db8:10::1")})
-    { var p=n.Send(from,ip);T(p.Success,$"{from.Name} -> {ip}: {p.Message}");T(p.Message.StartsWith("RTR01 replied"),p.Message); }
+    { var p=n.Send(from,ip);T(p.Success,$"{from.Name} -> {ip}: {p.Message}");T(p.Message.StartsWith("RTR01 replied"),p.Message); T(p.Steps.Any(step=>step.Stage==PacketStage.Reply&&step.DeviceId==l.Find("RTR01")!.Id)); }
     l.Links.First(x=>x.Has(l.Find("SW02")!.Id)&&x.Has(l.Find("RTR01")!.Id)).Enabled=false;
     T(!n.Send(pc,"10.77.20.1").Success);T(n.Send(pc,"10.77.10.1").Success);
 }
@@ -141,7 +142,9 @@ static void FirewallSelf()
     var f=l.Add(DeviceKind.Firewall,0,0);l.Connect(a,f).At(f.Id).Network.IPv4="10.9.1.1";l.Connect(b,f).At(f.Id).Network.IPv4="10.9.2.1";
     var n=new NetworkEngine(l);
     T(n.Send(a,"10.9.1.1").Message.Contains("default deny"));T(n.Send(a,"10.9.1.1",Traffic.Smb).Message.Contains("default deny"));
-    T(n.Send(a,"10.9.2.1").Message.Contains("default deny"));
+    var blocked=n.Send(a,"10.9.2.1");T(blocked.Message.Contains("default deny"));
+    Eq(PacketStage.Failed,blocked.Steps.Last().Stage);Eq(f.Id,blocked.Steps.Last().DeviceId);
+    T(!blocked.Steps.Any(step=>step.Stage is PacketStage.Reply or PacketStage.Delivered));
     f.Rules.Add(new("10.9.1.0/24","10.9.1.1/32",Traffic.Icmp,true));
     var p=n.Send(a,"10.9.1.1");T(p.Success,p.Message);T(p.Trace.Any(t=>t.Contains("FW01: allowed Icmp")));
     T(!n.Send(a,"10.9.1.1",Traffic.Smb).Success);T(n.Send(a,"10.9.2.1").Message.Contains("default deny"));
@@ -154,6 +157,25 @@ static void Duplicate()
 {
     var(l,a,b,s,_,_)=Lan();var other=l.Add(DeviceKind.Printer,0,0);other.Network.IPv4=b.Network.IPv4;l.Connect(other,s);
     T(new NetworkEngine(l).Send(a,b.Name).Message.Contains("duplicate"));
+}
+static void PacketSteps()
+{
+    var (l,a,b,s,x,y)=Lan();var net=new NetworkEngine(l);
+    foreach(var address in new[]{b.Network.IPv4,b.Network.IPv6})
+    {
+        var p=net.Send(a,address);
+        Eq(PacketStage.Origin,p.Steps.First().Stage);
+        Eq(a.Id,p.Steps.First().DeviceId);
+        Eq(PacketStage.Delivered,p.Steps.Last().Stage);
+        Eq(a.Id,p.Steps.Last().DeviceId);
+        var switchSteps=p.Steps.Where(step=>step.Stage==PacketStage.Switch).ToArray();
+        Eq(2,switchSteps.Length);Eq(s.Id,switchSteps[0].DeviceId);
+        Eq(x.Id,switchSteps[0].CableId);Eq(y.Id,switchSteps[1].CableId);
+        T(p.Steps.Any(step=>step.Stage==PacketStage.Reply&&step.DeviceId==b.Id));
+    }
+    y.Enabled=false;var broken=net.Send(a,b.Network.IPv4);
+    Eq(PacketStage.Failed,broken.Steps.Last().Stage);Eq(a.Id,broken.Steps.Last().DeviceId);
+    T(!broken.Steps.Any(step=>step.Stage==PacketStage.Delivered));
 }
 static void Office()
 {

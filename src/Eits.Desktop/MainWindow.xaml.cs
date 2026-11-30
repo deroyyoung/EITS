@@ -23,6 +23,8 @@ public partial class MainWindow : Window
     int savedRevision;
     MouseDrag? drag;
     DeviceKind? paletteDrag;
+    IReadOnlyList<PacketStep> replay = [];
+    int replayIndex, replayRevision = -1;
     readonly Dictionary<Guid, (Line Visible,Line Hit)> lines = [];
     readonly Dictionary<Guid, Border> cards = [];
     const double CardW = 132, CardH = 65;
@@ -36,10 +38,17 @@ public partial class MainWindow : Window
         InitializeComponent();
         foreach (var kind in Enum.GetValues<DeviceKind>())
         {
+            string label = kind==DeviceKind.Server?"Windows Server":kind.ToString();
+            var row=new StackPanel {Orientation=Orientation.Horizontal};
+            var icon=DeviceIcon(kind,18);
+            icon.Margin=new Thickness(0,0,6,0);
+            row.Children.Add(icon);
+            row.Children.Add(new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center});
             var chip = new Button {
-                Content = kind==DeviceKind.Server?"Windows Server":kind.ToString(), HorizontalContentAlignment=HorizontalAlignment.Left,
+                Content=row, HorizontalContentAlignment=HorizontalAlignment.Left,
                 Margin=new Thickness(0,0,0,7),ToolTip=$"Click or drag to add a {kind}."
             };
+            System.Windows.Automation.AutomationProperties.SetName(chip,label);
             Point down = default; bool dragging = false;
             chip.PreviewMouseLeftButtonDown += (_,e)=> {down=e.GetPosition(chip); dragging=false;};
             chip.PreviewMouseMove += (_,e)=> {
@@ -59,6 +68,11 @@ public partial class MainWindow : Window
         Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
     }
     Brush Theme(string name) => (Brush)FindResource(name);
+    Image DeviceIcon(DeviceKind kind,double size) => new()
+    {
+        Source=(ImageSource)FindResource($"DeviceIcon{kind}"), Width=size, Height=size,
+        Stretch=Stretch.Uniform, IsHitTestVisible=false, VerticalAlignment=VerticalAlignment.Center
+    };
     static Brush Hue(DeviceKind k) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(k switch {
         DeviceKind.Router=>"#BCA4FF",DeviceKind.Switch=>"#73DDCF",DeviceKind.Firewall=>"#FFB781",DeviceKind.Server=>"#8EBFFF",DeviceKind.Computer=>"#A6DF9A",_=>"#EDB5DF"
     }));
@@ -74,7 +88,7 @@ public partial class MainWindow : Window
     {
         lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
-        GradeOutput.Text=""; TraceOutput.Text=""; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
+        GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
         CommandInput.Clear(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
         Brief.Text=Exercises.Brief(lab.Exercise); Draw();
         Say($"Opened {lab.Name}.");
@@ -133,11 +147,20 @@ public partial class MainWindow : Window
                 ToolTip=$"{d.Name} • {KindLabel(d.Kind)}"
             };
             var stack=new StackPanel{Margin=new Thickness(9,6,7,1)};
-            stack.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=10,FontWeight=FontWeights.SemiBold});
-            stack.Children.Add(new TextBlock{Text=d.Name,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            var row=new DockPanel();
+            var icon=DeviceIcon(d.Kind,23);
+            icon.Margin=new Thickness(3,0,0,0);
+            DockPanel.SetDock(icon,Dock.Right);
+            row.Children.Add(icon);
+            var labels=new StackPanel();
+            labels.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=10,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            labels.Children.Add(new TextBlock{Text=d.Name,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            row.Children.Add(labels);
+            stack.Children.Add(row);
             stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=10,TextTrimming=TextTrimming.CharacterEllipsis});
+            System.Windows.Automation.AutomationProperties.SetName(card,$"{d.Name}, {KindLabel(d.Kind)}, {(d.Online?"online":"offline")}");
             card.Child=stack; cards[d.Id]=card; Board.Children.Add(card); Place(d,card);
-            card.MouseLeftButtonDown+=(_,e)=>{e.Handled=true; if(cableMode){CablePick(d);return;} device=d;link=null; SelectionEmphasis(); Inspector(); var point=e.GetPosition(Board); drag=new(d,card,point,d.X,d.Y); card.Focus(); card.CaptureMouse();};
+            card.MouseLeftButtonDown+=(_,e)=>{e.Handled=true; if(cableMode){CablePick(d);return;} device=d;link=null; PaintReplay(); Inspector(); var point=e.GetPosition(Board); drag=new(d,card,point,d.X,d.Y); card.Focus(); card.CaptureMouse();};
             card.MouseMove+=(_,e)=> { if(drag is not { } move || move.Card!=card || e.LeftButton!=MouseButtonState.Pressed) return;
                 var offset=e.GetPosition(Board)-move.Down;
                 d.X=Math.Clamp(move.X+offset.X,0,3698);d.Y=Math.Clamp(move.Y+offset.Y,0,2600); Place(d,card);
@@ -145,31 +168,53 @@ public partial class MainWindow : Window
             };
             card.MouseLeftButtonUp+=(_,e)=>{ if(drag?.Card!=card)return; e.Handled=true; FinishDrag(card); card.ReleaseMouseCapture(); };
             card.LostMouseCapture+=(_,_)=>FinishDrag(card);
-            card.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){if(cableMode)CablePick(d);else{device=d;link=null;SelectionEmphasis();Inspector();} e.Handled=true;}};
+            card.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){if(cableMode)CablePick(d);else{device=d;link=null;PaintReplay();Inspector();} e.Handled=true;}};
         }
-        Titles(); UpdateLog(); Inspector();
+        Titles(); UpdateLog(); Inspector(); PaintReplay();
     }
     void FinishDrag(Border card)
     {
         if(drag is not { } move||move.Card!=card) return;
         drag=null;
-        if(move.Device.X!=move.X||move.Device.Y!=move.Y){lab.Touch();Titles();}
+        if(move.Device.X!=move.X||move.Device.Y!=move.Y){lab.Touch();Titles();PaintReplay();}
     }
     void SelectionEmphasis()
     {
         foreach(var d in lab.Devices)
         {
-            var card=cards[d.Id]; card.BorderBrush=device==d?Hue(d.Kind):Theme("Stroke");
-            card.BorderThickness=new Thickness(device==d?2:1);
+            var card=cards[d.Id]; card.BorderBrush=device==d||cableStart==d?Hue(d.Kind):Theme("Stroke");
+            card.BorderThickness=new Thickness(device==d||cableStart==d?2:1);
         }
         foreach(var l in lab.Links)
         {
             var line=lines[l.Id].Visible;
             var active=l.Enabled&&l.PortA.Enabled&&l.PortB.Enabled&&lab.Get(l.A).Online&&lab.Get(l.B).Online;
-            line.Stroke=active?new SolidColorBrush(Color.FromRgb(86,124,158)):Brushes.IndianRed;
-            line.StrokeThickness=2;
+            line.Stroke=link==l?Theme("Accent"):active?new SolidColorBrush(Color.FromRgb(86,124,158)):Brushes.IndianRed;
+            line.StrokeThickness=link==l?3:2;
         }
     }
+    void PaintReplay(bool bringIntoView=false)
+    {
+        SelectionEmphasis();
+        if(replayRevision!=lab.Revision || replay.Count==0)
+        {
+            ReplayStep.Text=replay.Count>0?"Lab changed. Send a new ping to replay its current path.":"Send a ping to replay its path.";
+            ReplayPrevious.IsEnabled=ReplayNext.IsEnabled=false;
+            return;
+        }
+        var step=replay[replayIndex];
+        ReplayStep.Text=$"{replayIndex+1}/{replay.Count} · {step.Stage}: {step.Description}";
+        ReplayPrevious.IsEnabled=replayIndex>0;ReplayNext.IsEnabled=replayIndex+1<replay.Count;
+        var color=step.Stage==PacketStage.Failed?Brushes.OrangeRed:Theme("Accent");
+        if(step.CableId is Guid edge && lines.TryGetValue(edge,out var wire))
+        { wire.Visible.Stroke=color;wire.Visible.StrokeThickness=4; }
+        if(step.DeviceId is Guid id && cards.TryGetValue(id,out var card))
+        { card.BorderBrush=color;card.BorderThickness=new Thickness(3);if(bringIntoView)card.BringIntoView(); }
+    }
+    void ReplayPreviousClick(object sender,RoutedEventArgs e)
+    { if(replayIndex>0&&replayRevision==lab.Revision){replayIndex--; PaintReplay(true);} }
+    void ReplayNextClick(object sender,RoutedEventArgs e)
+    { if(replayIndex+1<replay.Count&&replayRevision==lab.Revision){replayIndex++; PaintReplay(true);} }
     static void Place(Device d,Border card){Canvas.SetLeft(card,d.X);Canvas.SetTop(card,d.Y);}
     void Position(Link l)
     {
@@ -244,7 +289,7 @@ public partial class MainWindow : Window
         if(string.IsNullOrWhiteSpace(PacketTarget.Text)){Say("Enter the destination address or device name.");return;}
         var p=new NetworkEngine(lab).Send(d,PacketTarget.Text.Trim());
         TraceOutput.Text=p+Environment.NewLine+string.Join(Environment.NewLine,p.Trace);Workbench.SelectedItem=PacketsTab;
-        lab.Log(d.Name,p.ToString());UpdateLog();Titles();Say(p.ToString());
+        lab.Log(d.Name,p.ToString());replay=p.Steps;replayIndex=0;replayRevision=lab.Revision;PaintReplay(true);UpdateLog();Titles();Say(p.ToString());
     }
     void CommandKey(object sender,KeyEventArgs e){if(e.Key==Key.Enter){RunCommandClick(sender,e);e.Handled=true;}}
     void RunCommandClick(object sender,RoutedEventArgs e)
@@ -460,9 +505,15 @@ public partial class MainWindow : Window
     public void Smoke()
     {
         if(lab.Devices.Count!=3||cards.Count!=3||lines.Count!=2)throw new InvalidOperationException("Startup topology did not render.");
+        if(Palette.Children.Count!=Enum.GetValues<DeviceKind>().Length ||
+           Palette.Children.OfType<Button>().Any(b=>b.Content is not StackPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
+           cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
+            throw new InvalidOperationException("Device icons did not load in both the palette and canvas.");
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");PacketTarget.Text="SRV01";PacketClick(this,new RoutedEventArgs());
-        if(!TraceOutput.Text.StartsWith("PASS",StringComparison.Ordinal))throw new InvalidOperationException("Packet UI did not report connectivity.");
+        if(!TraceOutput.Text.StartsWith("PASS",StringComparison.Ordinal)||!ReplayNext.IsEnabled)throw new InvalidOperationException("Packet UI did not report connectivity and replay.");
+        while(ReplayNext.IsEnabled)ReplayNextClick(this,new RoutedEventArgs());
+        if(!ReplayStep.Text.Contains("Delivered",StringComparison.Ordinal))throw new InvalidOperationException("Replay did not show successful delivery.");
         GradeClick(this,new RoutedEventArgs());
         if(!GradeOutput.Text.StartsWith("6 / 6",StringComparison.Ordinal))throw new InvalidOperationException("Grade UI failed.");
         savedRevision=lab.Revision;
