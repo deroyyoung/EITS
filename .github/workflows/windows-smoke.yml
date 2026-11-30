@@ -1,0 +1,47 @@
+name: Windows installer smoke
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-smoke:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out EITS
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
+        with:
+          dotnet-version: 8.0.428
+      - name: Run acceptance tests and build on Windows
+        run: |
+          dotnet run --project tests/Eits.Tests -c Release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet build EITS.sln -c Release -m:1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Publish and package x64 installer
+        run: |
+          $dest = Join-Path $PWD 'artifacts'
+          $publish = Join-Path $dest 'win-x64'
+          $setup = Join-Path $dest 'EITS-Setup-0.1.0-x64.exe'
+          $manifest = Join-Path $dest 'uninstall.nsh'
+          dotnet publish src/Eits.Desktop -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/make-uninstall-manifest.py $publish $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+          if (-not (Test-Path $nsis)) {
+            choco install nsis --version=3.11 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found.' }
+          & $nsis /V3 "/DPUBLISH_DIR=$publish" "/DSETUP_EXE=$setup" "/DUNINSTALL_FILES=$manifest" installer/EITS.nsi
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify install, app launch, and uninstall
+        run: ./scripts/Verify-Windows.ps1 -SetupPath ./artifacts/EITS-Setup-0.1.0-x64.exe
