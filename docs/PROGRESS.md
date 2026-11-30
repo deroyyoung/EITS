@@ -20,3 +20,9 @@
 - Eits.Desktop: WPF topology board, inspector, role forms, and diagnostics.
 - Eits.Tests: deterministic executable acceptance runner with nonzero exit for failures.
 - installer: per-user setup with explicit uninstall manifest and registered uninstall entry.
+
+## Unreleased: packet playback
+- [x] Typed outbound/reply packet events identify the device and cable for each simulated frame hop.
+- [x] Step backward or forward and highlight the current cable/device on the canvas, including routing and failure steps.
+- [x] Core regression test for hop order, IPv4/IPv6, return path, and link failure.
+- [ ] Native Windows visual check of path highlighting and navigation.

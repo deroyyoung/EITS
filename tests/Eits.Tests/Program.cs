@@ -12,6 +12,7 @@ var tests = new (string Name,Action Test)[] {
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
     ("duplicate on-link IP is rejected",Duplicate),
+    ("packet steps follow the topology and locate failures",PacketSteps),
     ("Office lab starter and complete console workflow",Office),
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
     ("DNS A/AAAA and unreachable DNS",Dns),
@@ -126,6 +127,25 @@ static void Duplicate()
 {
     var(l,a,b,s,_,_)=Lan();var other=l.Add(DeviceKind.Printer,0,0);other.Network.IPv4=b.Network.IPv4;l.Connect(other,s);
     T(new NetworkEngine(l).Send(a,b.Name).Message.Contains("duplicate"));
+}
+static void PacketSteps()
+{
+    var (l,a,b,s,x,y)=Lan();var net=new NetworkEngine(l);
+    foreach(var address in new[]{b.Network.IPv4,b.Network.IPv6})
+    {
+        var p=net.Send(a,address);
+        Eq(PacketStage.Origin,p.Steps.First().Stage);
+        Eq(a.Id,p.Steps.First().DeviceId);
+        Eq(PacketStage.Delivered,p.Steps.Last().Stage);
+        Eq(a.Id,p.Steps.Last().DeviceId);
+        var switchSteps=p.Steps.Where(step=>step.Stage==PacketStage.Switch).ToArray();
+        Eq(2,switchSteps.Length);Eq(s.Id,switchSteps[0].DeviceId);
+        Eq(x.Id,switchSteps[0].CableId);Eq(y.Id,switchSteps[1].CableId);
+        T(p.Steps.Any(step=>step.Stage==PacketStage.Reply&&step.DeviceId==b.Id));
+    }
+    y.Enabled=false;var broken=net.Send(a,b.Network.IPv4);
+    Eq(PacketStage.Failed,broken.Steps.Last().Stage);Eq(a.Id,broken.Steps.Last().DeviceId);
+    T(!broken.Steps.Any(step=>step.Stage==PacketStage.Delivered));
 }
 static void Office()
 {

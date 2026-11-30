@@ -3,14 +3,18 @@ using System.Net.Sockets;
 
 namespace Eits.Core;
 
+public enum PacketStage { Origin, Resolution, Switch, Receive, Forward, Reply, Delivered, Failed }
+public record PacketStep(PacketStage Stage, Guid? DeviceId, Guid? CableId, string Description);
 public record PacketResult(bool Success, string Message, IReadOnlyList<string> Trace)
 {
+    public IReadOnlyList<PacketStep> Steps { get; init; } = [];
     public override string ToString() => $"{(Success ? "PASS" : "FAIL")}  {Message}";
 }
 public sealed class NetworkEngine(LabState lab)
 {
     public record Interface(Device Device, Link? Cable, Addressing Address);
-    public record L2Hop(Interface Interface, IReadOnlyList<string> Path);
+    public record FrameStep(Guid DeviceId, Guid CableId, string Label);
+    public record L2Hop(Interface Interface, IReadOnlyList<FrameStep> Path);
     public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
         d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).Select(l => new Interface(d, l, l.At(d.Id).Network))
         : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
@@ -22,7 +26,7 @@ public sealed class NetworkEngine(LabState lab)
         if (start is null || !Active(start)) yield break;
         var seen = new HashSet<(Guid, int)>();
         var found = new HashSet<(Guid, Guid)>();
-        var queue = new Queue<(Guid from, Link wire, int? tag, string[] path)>();
+        var queue = new Queue<(Guid from, Link wire, int? tag, FrameStep[] path)>();
         queue.Enqueue((origin.Device.Id, start, null, []));
         while (queue.TryDequeue(out var frame))
         {
@@ -31,7 +35,7 @@ public sealed class NetworkEngine(LabState lab)
             if (next.Kind != DeviceKind.Switch)
             {
                 if (frame.tag is null && next != origin.Device && found.Add((next.Id, frame.wire.Id)))
-                    yield return new L2Hop(new Interface(next, frame.wire, next.IsGateway ? port.Network : next.Network), [..frame.path, next.Name]);
+                    yield return new L2Hop(new Interface(next, frame.wire, next.IsGateway ? port.Network : next.Network), [..frame.path, new(next.Id, frame.wire.Id, next.Name)]);
                 continue;
             }
             int vlan;
@@ -46,7 +50,7 @@ public sealed class NetworkEngine(LabState lab)
                 vlan = port.AccessVlan;
             }
             if (!seen.Add((next.Id, vlan))) continue;
-            var path = frame.path.Append($"{next.Name} [VLAN {vlan}]").ToArray();
+            var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,$"{next.Name} [VLAN {vlan}]")).ToArray();
             foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l)))
             {
                 var outgoing = wire.At(next.Id);
@@ -60,31 +64,39 @@ public sealed class NetworkEngine(LabState lab)
     public PacketResult Send(Device source, string target, Traffic traffic = Traffic.Icmp)
     {
         var trace = new List<string>();
-        PacketResult Fail(string message) => new(false, message, trace);
-        if (!source.Online) return Fail($"{source.Name} is offline.");
+        var steps = new List<PacketStep>();
+        PacketResult Fail(string message,Guid? deviceId)
+        {
+            steps.Add(new(PacketStage.Failed,deviceId,null,message));
+            return new(false,message,trace) {Steps=steps.AsReadOnly()};
+        }
+        if (!source.Online) return Fail($"{source.Name} is offline.",source.Id);
         if (!IpMath.Parse(target, out var destination))
         {
             var named = lab.Find(target);
-            if (named is null) return Fail($"Unknown destination '{target}'. Use an IP address or topology device name.");
+            if (named is null) return Fail($"Unknown destination '{target}'. Use an IP address or topology device name.",source.Id);
             destination = Interfaces(named).SelectMany(i => new[] { i.Address.IPv4, i.Address.IPv6 })
                 .Select(t => IpMath.Parse(t, out var ip) ? ip : null).FirstOrDefault(ip => ip is not null) ?? IPAddress.None;
-            if (destination.Equals(IPAddress.None)) return Fail($"{named.Name} has no address.");
+            if (destination.Equals(IPAddress.None)) return Fail($"{named.Name} has no address.",named.Id);
         }
         bool v6 = destination.AddressFamily == AddressFamily.InterNetworkV6;
         var initial = Select(source, destination, v6);
         if (initial is null || !IpMath.Parse(initial.Value.output.Address.Ip(v6), out var origin))
-            return Fail($"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.");
-        if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]);
+            return Fail($"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.",source.Id);
+        if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]) {Steps=[new(PacketStage.Delivered,source.Id,null,"Local stack: no frame sent.") ]};
         trace.Add($"{source.Name}  {origin} → {destination}  {traffic}");
-        var outbound = Walk(source, origin, destination, traffic, trace);
-        if (outbound.node is null) return Fail(outbound.error);
+        steps.Add(new(PacketStage.Origin,source.Id,null,trace[^1]));
+        var outbound = Walk(source, origin, destination, traffic, trace, steps);
+        if (outbound.node is null) return Fail(outbound.error,outbound.failedAt);
         trace.Add("Reply");
-        var inbound = Walk(outbound.node, destination, origin, traffic, trace);
-        return inbound.node == source
-            ? new(true, $"{outbound.node.Name} replied from {destination}.", trace)
-            : Fail($"Reply failed: {(string.IsNullOrEmpty(inbound.error) ? "reply reached a different device" : inbound.error)}");
+        steps.Add(new(PacketStage.Reply,outbound.node.Id,null,$"{outbound.node.Name} starts the reply."));
+        var inbound = Walk(outbound.node, destination, origin, traffic, trace, steps);
+        if (inbound.node != source)
+            return Fail($"Reply failed: {(string.IsNullOrEmpty(inbound.error) ? "reply reached a different device" : inbound.error)}",inbound.failedAt ?? inbound.node?.Id);
+        steps.Add(new(PacketStage.Delivered,source.Id,null,$"Reply delivered to {source.Name}."));
+        return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {Steps=steps.AsReadOnly()};
     }
-    (Device? node, string error) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace)
+    (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps)
     {
         var current = start;
         var visited = new HashSet<Guid>();
@@ -92,26 +104,30 @@ public sealed class NetworkEngine(LabState lab)
         string resolution = v6 ? "Neighbor Discovery" : "ARP";
         for (int hop = 0; hop < 24; hop++)
         {
-            if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.");
+            if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id);
             var selection = Select(current, target, v6);
-            if (selection is not { } route) return (null, $"{current.Name} has no route to {target}.");
+            if (selection is not { } route) return (null, $"{current.Name} has no route to {target}.",current.Id);
+            steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
             var candidates = Neighbors(route.output).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next)).Take(2).ToArray();
             if (candidates.Length != 1)
-                return (null, $"{current.Name}: {resolution} for {route.next} {(candidates.Length == 0 ? "got no reply" : "found duplicate addresses")}.");
+                return (null, $"{current.Name}: {resolution} for {route.next} {(candidates.Length == 0 ? "got no reply" : "found duplicate addresses")}.",current.Id);
             var next = candidates[0];
-            trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path)}");
+            trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path.Select(h=>h.Label))}");
             current = next.Interface.Device;
-            if (route.next.Equals(target)) return (current, "");
-            if (!current.IsGateway) return (null, $"{current.Name} cannot forward packets.");
+            foreach (var stage in next.Path)
+                steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label));
+            if (route.next.Equals(target)) return (current, "", null);
+            if (!current.IsGateway) return (null, $"{current.Name} cannot forward packets.",current.Id);
             if (current.Kind == DeviceKind.Firewall)
             {
                 var rule = current.Rules.FirstOrDefault(r => (r.Protocol is null || r.Protocol == protocol) &&
                     MatchRule(r.Source, origin) && MatchRule(r.Destination, target));
-                if (rule?.Allow != true) return (null, $"{current.Name} blocked {protocol} ({(rule is null ? "default deny" : "matched deny")}).");
+                if (rule?.Allow != true) return (null, $"{current.Name} blocked {protocol} ({(rule is null ? "default deny" : "matched deny")}).",current.Id);
                 trace.Add($"{current.Name}: allowed {protocol}");
             }
+            steps.Add(new(PacketStage.Forward,current.Id,null,$"{current.Name}: routing toward {target}."));
         }
-        return (null, "Hop limit exceeded.");
+        return (null, "Hop limit exceeded.",current.Id);
     }
     static bool MatchRule(string pattern, IPAddress address) => pattern == "*" ||
         (IpMath.Cidr(pattern, out var net, out var bits) && IpMath.Matches(address, net, bits));
