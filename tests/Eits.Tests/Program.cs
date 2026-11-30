@@ -22,6 +22,7 @@ var tests = new (string Name,Action Test)[] {
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
     ("DNS A/AAAA and unreachable DNS",Dns),
     ("simulated browser resolves lab DNS and distinguishes service and path failures",Web),
+    ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
     ("domain join cannot use wrong DNS domain or offline DC",Join),
     ("lab password is hashed and authentication checked",Auth),
@@ -445,6 +446,26 @@ static void Web()
     Eq(WebOutcome.ServiceOff,web.Open(pc,"10.77.30.10").Outcome);
     pc.Online=false;
     Eq(WebOutcome.Offline,web.Open(pc,"10.77.30.10").Outcome);
+}
+static void WebDnsFallback()
+{
+    var l=Exercises.Create(Exercises.ClientConnectivity,true);
+    var client=l.Find("PC01")!;var server=l.Find("SRV01")!;
+    server.Network.IPv6="2001:db8:30::10";
+    var dns=new WindowsServices(l);var web=new WebSimulation(l);
+    web.Configure(server,new("Dual-stack portal","Hello."));
+    dns.DnsAdd(server,"dual.corp.test",server.Network.IPv6);
+    dns.DnsAdd(server,"dual.corp.test","10.77.30.20"); // reachable printer, no HTTP
+    dns.DnsAdd(server,"dual.corp.test",server.Network.IPv4);
+    Eq(WebOutcome.NetworkFailed,web.Open(client,"http://[2001:db8:30::10]/").Outcome);
+    var result=web.Open(client,"dual.corp.test");
+    Eq(WebOutcome.Ok,result.Outcome);Eq(server.Id,result.Packet?.ResponderId);
+    Eq(WebOutcome.NotFound,web.Open(client,"dual.corp.test/missing").Outcome);
+    web.Configure(server,null);
+    Eq(WebOutcome.ServiceOff,web.Open(client,"dual.corp.test").Outcome);
+    var count=l.Events.Count;
+    Eq(WebOutcome.DnsFailed,web.Open(client,"unknown.corp.test").Outcome);
+    Eq(count,l.Events.Count);
 }
 static void WebFirewall()
 {

@@ -41,7 +41,7 @@ Double-click a computer on the canvas, or select it and click **Open PC desktop*
 3. To use a name, correct the lab's DHCP DNS address to SRV01, renew the PC lease, and add an A record such as `portal.corp.test` → `10.77.30.10` on SRV01. Open `http://portal.corp.test/` from the PC.
 4. Try `/missing` for a 404. Stop simulated HTTP from the server inspector to practice telling a stopped service from a DNS or routing failure. If your lab uses a firewall, permit **Http** (and **Dns** for named requests) in both directions; the rules are stateless.
 
-The browser displays a single plain-text home page per server, over simulated HTTP port 80. It does not run scripts, fetch actual sites, or support HTTPS. Published pages and firewall rules are saved in the lab.
+The browser displays a single plain-text home page per server, over simulated HTTP port 80. It does not run scripts, fetch actual sites, or support HTTPS. Published pages and firewall rules are saved in the lab. For a DNS name with multiple records, the browser tries up to 16 unique addresses and stops at the first HTTP response.
 
 ## What this version simulates
 
