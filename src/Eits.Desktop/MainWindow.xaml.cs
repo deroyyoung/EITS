@@ -36,10 +36,17 @@ public partial class MainWindow : Window
         InitializeComponent();
         foreach (var kind in Enum.GetValues<DeviceKind>())
         {
+            string label = kind==DeviceKind.Server?"Windows Server":kind.ToString();
+            var row=new StackPanel {Orientation=Orientation.Horizontal};
+            var icon=DeviceIcon(kind,18);
+            icon.Margin=new Thickness(0,0,6,0);
+            row.Children.Add(icon);
+            row.Children.Add(new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center});
             var chip = new Button {
-                Content = kind==DeviceKind.Server?"Windows Server":kind.ToString(), HorizontalContentAlignment=HorizontalAlignment.Left,
+                Content=row, HorizontalContentAlignment=HorizontalAlignment.Left,
                 Margin=new Thickness(0,0,0,7),ToolTip=$"Click or drag to add a {kind}."
             };
+            System.Windows.Automation.AutomationProperties.SetName(chip,label);
             Point down = default; bool dragging = false;
             chip.PreviewMouseLeftButtonDown += (_,e)=> {down=e.GetPosition(chip); dragging=false;};
             chip.PreviewMouseMove += (_,e)=> {
@@ -59,6 +66,11 @@ public partial class MainWindow : Window
         Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
     }
     Brush Theme(string name) => (Brush)FindResource(name);
+    Image DeviceIcon(DeviceKind kind,double size) => new()
+    {
+        Source=(ImageSource)FindResource($"DeviceIcon{kind}"), Width=size, Height=size,
+        Stretch=Stretch.Uniform, IsHitTestVisible=false, VerticalAlignment=VerticalAlignment.Center
+    };
     static Brush Hue(DeviceKind k) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(k switch {
         DeviceKind.Router=>"#BCA4FF",DeviceKind.Switch=>"#73DDCF",DeviceKind.Firewall=>"#FFB781",DeviceKind.Server=>"#8EBFFF",DeviceKind.Computer=>"#A6DF9A",_=>"#EDB5DF"
     }));
@@ -133,9 +145,18 @@ public partial class MainWindow : Window
                 ToolTip=$"{d.Name} • {KindLabel(d.Kind)}"
             };
             var stack=new StackPanel{Margin=new Thickness(9,6,7,1)};
-            stack.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=10,FontWeight=FontWeights.SemiBold});
-            stack.Children.Add(new TextBlock{Text=d.Name,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            var row=new DockPanel();
+            var icon=DeviceIcon(d.Kind,23);
+            icon.Margin=new Thickness(3,0,0,0);
+            DockPanel.SetDock(icon,Dock.Right);
+            row.Children.Add(icon);
+            var labels=new StackPanel();
+            labels.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=10,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            labels.Children.Add(new TextBlock{Text=d.Name,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            row.Children.Add(labels);
+            stack.Children.Add(row);
             stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=10,TextTrimming=TextTrimming.CharacterEllipsis});
+            System.Windows.Automation.AutomationProperties.SetName(card,$"{d.Name}, {KindLabel(d.Kind)}, {(d.Online?"online":"offline")}");
             card.Child=stack; cards[d.Id]=card; Board.Children.Add(card); Place(d,card);
             card.MouseLeftButtonDown+=(_,e)=>{e.Handled=true; if(cableMode){CablePick(d);return;} device=d;link=null; SelectionEmphasis(); Inspector(); var point=e.GetPosition(Board); drag=new(d,card,point,d.X,d.Y); card.Focus(); card.CaptureMouse();};
             card.MouseMove+=(_,e)=> { if(drag is not { } move || move.Card!=card || e.LeftButton!=MouseButtonState.Pressed) return;
@@ -460,6 +481,10 @@ public partial class MainWindow : Window
     public void Smoke()
     {
         if(lab.Devices.Count!=3||cards.Count!=3||lines.Count!=2)throw new InvalidOperationException("Startup topology did not render.");
+        if(Palette.Children.Count!=Enum.GetValues<DeviceKind>().Length ||
+           Palette.Children.OfType<Button>().Any(b=>b.Content is not StackPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
+           cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
+            throw new InvalidOperationException("Device icons did not load in both the palette and canvas.");
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");PacketTarget.Text="SRV01";PacketClick(this,new RoutedEventArgs());
         if(!TraceOutput.Text.StartsWith("PASS",StringComparison.Ordinal))throw new InvalidOperationException("Packet UI did not report connectivity.");
