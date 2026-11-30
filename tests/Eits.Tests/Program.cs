@@ -237,7 +237,9 @@ static void MalformedImports()
         Mutate(json,"\"Protocol\": \"Icmp\"","\"Protocol\": \"Icmp, Smb\""),
         Mutate(json,"\"Protocol\": \"Icmp\"","\"Protocol\": \"9\""),
         Mutate(json,"\"Name\": \"Sales office walkthrough\"","\"Name\": null"),
-        Mutate(json,"\"Exercise\": \"office-01\"","\"Exercise\": null")})
+        Mutate(json,"\"Exercise\": \"office-01\"","\"Exercise\": null"),
+        Mutate(json,"\"Kind\": \"Computer\",",""),
+        Mutate(json,"\"Right\": \"Read\",","")})
         Reject(()=>Persistence.Decode(bad));
     var lease=EnumLab();var leases=lease.Find("SRV01")!.Server.Scope!.Leases;
     leases[leases.Keys.Single()]=null!;Reject(()=>Persistence.Decode(Persistence.Encode(lease)));
@@ -252,6 +254,7 @@ static void ValidImportRoundTrip()
         T(copy.Find("SRV01")!.Server.Shares[0].NtfsAcl.Any(a=>a is {Right:NetAccess.Write,Allow:false}));
         new WindowsServices(copy).SignIn(copy.Find("PC01")!,"sales1","Demo-Sales-1");T(Exercises.Grade(copy).All(x=>x.Pass));
         var lower=Persistence.Decode(Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": \"computer\""));Eq(DeviceKind.Computer,lower.Find("PC01")!.Kind);
+        var anyProtocol=Persistence.Decode(Mutate(json,"\"Protocol\": null,",""));T(anyProtocol.Find("FW01")!.Rules[0].Protocol is null);
     }finally{File.Delete(file);}
 }
 static void ShellSafety()

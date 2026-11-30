@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 
 namespace Eits.Core;
 
@@ -46,7 +47,7 @@ public record DirectoryGroup(string Name, List<string> Users);
 public record DirectoryComputer(Guid Id, string Name, string Ou);
 public record Policy(string Name, string Ou, string Key, string Value);
 public enum Access { Read, Write }
-public record Ace(string Principal, Access Right, bool Allow);
+public record Ace(string Principal, [property: JsonRequired] Access Right, bool Allow);
 public record FileShare(string Name)
 {
     public List<Ace> ShareAcl { get; init; } = [];
