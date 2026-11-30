@@ -23,12 +23,13 @@ public partial class PcWindow : Window
         """;
     readonly Device pc;
     readonly LabShell shell;
+    readonly WebSimulation web;
 
     public PcWindow(LabState lab,Device pc)
     {
         if(pc.Kind!=DeviceKind.Computer||lab.Devices.All(d=>!ReferenceEquals(d,pc)))
             throw new ArgumentException("Select a PC from this lab.",nameof(pc));
-        this.pc=pc; shell=new(lab);
+        this.pc=pc; shell=new(lab); web=new(lab);
         InitializeComponent();
         Title=Heading.Text=$"{pc.Name} • Desktop";
         Prompt.Text=$"{pc.Name}>";
@@ -39,7 +40,7 @@ public partial class PcWindow : Window
     void RefreshStatus()
     {
         PowerStatus.Text=pc.Online?"Powered on • offline simulation":"Powered off • offline simulation";
-        OpenTerminal.IsEnabled=Terminal.IsEnabled=pc.Online;
+        OpenTerminal.IsEnabled=Terminal.IsEnabled=OpenBrowser.IsEnabled=Browser.IsEnabled=pc.Online;
         static string Present(string value)=>value.Length>0?value:"Not configured";
         NetworkStatus.Text=pc.Online
             ? $"IPv4  {Present(pc.Network.IPv4)}\nIPv6  {Present(pc.Network.IPv6)}\nDNS   {Present(pc.Network.Dns)}"
@@ -50,6 +51,25 @@ public partial class PcWindow : Window
         if(!pc.Online)return;
         Apps.SelectedItem=Terminal;
         Command.Focus();
+    }
+    void OpenBrowserClick(object sender,RoutedEventArgs e)
+    {
+        if(!pc.Online)return;
+        Apps.SelectedItem=Browser;
+        Location.Focus();
+    }
+    void LocationKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Enter){GoClick(sender,e);e.Handled=true;}
+    }
+    void GoClick(object sender,RoutedEventArgs e)
+    {
+        if(!pc.Online)return;
+        var result=web.Open(pc,Location.Text);
+        BrowserStatus.Text=result.Detail;
+        PageTitle.Text=result.Page?.Title??"";
+        PageBody.Text=result.Page?.Body??(result.Packet is {Success:false} p?string.Join(Environment.NewLine,p.Trace):"");
+        Location.Focus();
     }
     void CommandKey(object sender,KeyEventArgs e)
     {
@@ -90,7 +110,7 @@ public partial class PcWindow : Window
            !NetworkStatus.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
             throw new InvalidOperationException("PC Terminal did not update the live PC lease and desktop status.");
         Execute("ping 10.77.30.20");
-        if(!Transcript.Text.Contains("PASS",StringComparison.Ordinal))
+        if(!Transcript.Text.Contains("PASS  PRN01 replied from 10.77.30.20.",StringComparison.Ordinal))
             throw new InvalidOperationException("PC Terminal did not reach the printer on the simulated network.");
         Execute("signin sample fake-password-for-smoke");
         if(!Transcript.Text.Contains("[credential command hidden]",StringComparison.Ordinal)||
@@ -100,9 +120,22 @@ public partial class PcWindow : Window
         if(Transcript.Text.Length!=0)throw new InvalidOperationException("PC Terminal clear did not clear the output.");
     }
 
+    internal void SmokeBrowser(string target)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(OpenBrowser);
+        if(Apps.SelectedItem!=Browser)throw new InvalidOperationException("PC desktop did not open the browser.");
+        Location.Text=target;Click(GoButton);
+        if(!BrowserStatus.Text.StartsWith("HTTP 200",StringComparison.Ordinal)||PageTitle.Text!="Lab portal"||PageBody.Text!="Hello from SRV01.")
+            throw new InvalidOperationException("Browser did not render the simulated server's page.");
+        Location.Text=target+"/missing";Click(GoButton);
+        if(!BrowserStatus.Text.StartsWith("HTTP 404",StringComparison.Ordinal)||PageTitle.Text.Length!=0||PageBody.Text.Length!=0)
+            throw new InvalidOperationException("Browser did not clear the prior page and render its HTTP error.");
+    }
+
     internal void SmokePoweredOff()
     {
-        if(OpenTerminal.IsEnabled||Terminal.IsEnabled)throw new InvalidOperationException("Powered-off PC exposes apps.");
+        if(OpenTerminal.IsEnabled||Terminal.IsEnabled||OpenBrowser.IsEnabled||Browser.IsEnabled)throw new InvalidOperationException("Powered-off PC exposes apps.");
         var before=Transcript.Text;
         Command.Text="ipconfig /renew"; RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(Transcript.Text!=before||pc.Network.IPv4.Length!=0)

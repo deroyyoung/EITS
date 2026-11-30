@@ -7,6 +7,7 @@ public enum PacketStage { Origin, Resolution, Switch, Receive, Forward, Reply, D
 public record PacketStep(PacketStage Stage, Guid? DeviceId, Guid? CableId, string Description);
 public record PacketResult(bool Success, string Message, IReadOnlyList<string> Trace)
 {
+    public Guid? ResponderId { get; init; }
     public IReadOnlyList<PacketStep> Steps { get; init; } = [];
     public override string ToString() => $"{(Success ? "PASS" : "FAIL")}  {Message}";
 }
@@ -83,7 +84,7 @@ public sealed class NetworkEngine(LabState lab)
         var initial = Select(source, destination, v6);
         if (initial is null || !IpMath.Parse(initial.Value.output.Address.Ip(v6), out var origin))
             return Fail($"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.",source.Id);
-        if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]) {Steps=[new(PacketStage.Delivered,source.Id,null,"Local stack: no frame sent.") ]};
+        if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]) {ResponderId=source.Id, Steps=[new(PacketStage.Delivered,source.Id,null,"Local stack: no frame sent.") ]};
         trace.Add($"{source.Name}  {origin} → {destination}  {traffic}");
         steps.Add(new(PacketStage.Origin,source.Id,null,trace[^1]));
         var outbound = Walk(source, origin, destination, traffic, trace, steps);
@@ -94,7 +95,7 @@ public sealed class NetworkEngine(LabState lab)
         if (inbound.node != source)
             return Fail($"Reply failed: {(string.IsNullOrEmpty(inbound.error) ? "reply reached a different device" : inbound.error)}",inbound.failedAt ?? inbound.node?.Id);
         steps.Add(new(PacketStage.Delivered,source.Id,null,$"Reply delivered to {source.Name}."));
-        return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {Steps=steps.AsReadOnly()};
+        return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {ResponderId=outbound.node.Id, Steps=steps.AsReadOnly()};
     }
     (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps)
     {

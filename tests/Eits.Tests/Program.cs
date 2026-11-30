@@ -21,6 +21,8 @@ var tests = new (string Name,Action Test)[] {
     ("DNS/DHCP lab grades repair stages and save/reopen",ClientConnectivity),
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
     ("DNS A/AAAA and unreachable DNS",Dns),
+    ("simulated browser resolves lab DNS and distinguishes service and path failures",Web),
+    ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
     ("domain join cannot use wrong DNS domain or offline DC",Join),
     ("lab password is hashed and authentication checked",Auth),
     ("Group Policy follows computer or user OU",Policies),
@@ -416,6 +418,57 @@ static void ValidImportRoundTrip()
         var lower=Persistence.Decode(Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": \"computer\""));Eq(DeviceKind.Computer,lower.Find("PC01")!.Kind);
         var anyProtocol=Persistence.Decode(Mutate(json,"\"Protocol\": null,",""));T(anyProtocol.Find("FW01")!.Rules[0].Protocol is null);
     }finally{File.Delete(file);}
+}
+static void Web()
+{
+    var l=Exercises.Create(Exercises.ClientConnectivity,true);
+    var pc=l.Find("PC01")!;var server=l.Find("SRV01")!;
+    var web=new WebSimulation(l);var dns=new WindowsServices(l);
+    dns.DnsAdd(server,"portal.corp.test",server.Network.IPv4);
+    Eq(WebOutcome.ServiceOff,web.Open(pc,"portal.corp.test").Outcome);
+    Reject(()=>web.Configure(pc,new("Invalid","Wrong device")));
+    Reject(()=>web.Configure(server,new("", "Missing title")));
+    var home=new WebPage("Lab portal","<script>this remains plain text</script>");
+    web.Configure(server,home);
+    var page=web.Open(pc,"http://portal.corp.test/");
+    Eq(WebOutcome.Ok,page.Outcome);Eq(home,page.Page);Eq(server.Id,page.Packet?.ResponderId);
+    Eq(WebOutcome.NotFound,web.Open(pc,"portal.corp.test/missing").Outcome);
+    Eq(WebOutcome.DnsFailed,web.Open(pc,"not-in-lab.test").Outcome);
+    pc.Network.Dns="";
+    Eq(WebOutcome.DnsFailed,web.Open(pc,"portal.corp.test").Outcome);
+    Eq(WebOutcome.Ok,web.Open(pc,"http://10.77.30.10:80/").Outcome);
+    foreach(var input in new[]{"","https://portal.corp.test","file:///C:/","http://portal.corp.test:8080","http://user:secret@portal.corp.test"})
+        Eq(WebOutcome.InvalidAddress,web.Open(pc,input).Outcome);
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    Eq(home,new WebSimulation(copy).Open(copy.Find("PC01")!,"10.77.30.10").Page);
+    web.Configure(server,null);
+    Eq(WebOutcome.ServiceOff,web.Open(pc,"10.77.30.10").Outcome);
+    pc.Online=false;
+    Eq(WebOutcome.Offline,web.Open(pc,"10.77.30.10").Outcome);
+}
+static void WebFirewall()
+{
+    var l=new LabState();var pc=l.Add(DeviceKind.Computer,0,0);var server=l.Add(DeviceKind.Server,0,0);
+    var fw=l.Add(DeviceKind.Firewall,0,0);
+    pc.Network=new(){IPv6="2001:db8:1::10",Gateway6="2001:db8:1::1",Dns="2001:db8:2::10"};
+    server.Network=new(){IPv6="2001:db8:2::10",Gateway6="2001:db8:2::1"};
+    l.Connect(pc,fw).At(fw.Id).Network.IPv6="2001:db8:1::1";
+    l.Connect(server,fw).At(fw.Id).Network.IPv6="2001:db8:2::1";
+    var web=new WebSimulation(l);var dns=new WindowsServices(l);
+    dns.DnsEnable(server);dns.DnsAdd(server,"portal.test",server.Network.IPv6);
+    web.Configure(server,new("IPv6 portal","Hello from the other subnet."));
+    fw.Rules.Add(new("*","*",Traffic.Icmp,true));
+    T(new NetworkEngine(l).Send(pc,server.Network.IPv6).Success);
+    Eq(WebOutcome.DnsFailed,web.Open(pc,"portal.test").Outcome);
+    fw.Rules.Add(new("*","*",Traffic.Dns,true));
+    var blocked=web.Open(pc,"portal.test");
+    Eq(WebOutcome.NetworkFailed,blocked.Outcome);T(blocked.Detail.Contains("blocked Http"));
+    fw.Rules.Add(new("2001:db8:1::/64","2001:db8:2::/64",Traffic.Http,true));
+    T(web.Open(pc,"http://[2001:db8:2::10]/").Detail.Contains("Reply failed"));
+    fw.Rules.Add(new("2001:db8:2::/64","2001:db8:1::/64",Traffic.Http,true));
+    Eq(WebOutcome.Ok,web.Open(pc,"portal.test").Outcome);
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    Eq(WebOutcome.Ok,new WebSimulation(copy).Open(copy.Find("PC01")!,"portal.test").Outcome);
 }
 static void ShellSafety()
 {

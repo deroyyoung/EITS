@@ -453,7 +453,7 @@ public partial class MainWindow : Window
         foreach(var rule in d.Rules.ToArray())
             ActionButton(ConfigPane,$"Remove {(rule.Allow?"Allow":"Deny")} {rule.Protocol?.ToString()??"Any"}\n{rule.Source} → {rule.Destination}",()=>{d.Rules.Remove(rule);lab.Log(d.Name,"Removed firewall rule.");Draw();});
         var from=Field(ConfigPane,"Source CIDR or *","*");var to=Field(ConfigPane,"Destination CIDR or *","*");
-        var protocol=Field(ConfigPane,"Protocol (*, Icmp, Dns, Directory, Smb)","Icmp");
+        var protocol=Field(ConfigPane,"Protocol (*, Icmp, Dns, Dhcp, Directory, Smb, Http)","Icmp");
         var allow=new CheckBox{Content="Allow matching packets",IsChecked=true};ConfigPane.Children.Add(allow);
         ActionButton(ConfigPane,"Append rule",()=>{
             var s=from();var t=to();var p=protocol();Traffic? traffic=null;
@@ -493,6 +493,11 @@ public partial class MainWindow : Window
             Change("Add DNS A / AAAA record",["DNS name","Address"],[],x=>svc.DnsAdd(d,x[0],x[1]));
             Change("Configure IPv4 DHCP scope",["Start IP","End IP","Prefix","Gateway (optional)","DNS (optional)"],["","","24","",d.Network.IPv4],x=>{
                 Need(int.TryParse(x[2],out var bits),"Prefix must be a number.");svc.SetScope(d,x[0],x[1],bits,x[3],x[4]);});
+            var home=d.Server.WebHome;
+            Change("Publish HTTP home page",["Page title (1–80 characters)","Plain text (1–256 characters)"],
+                [home?.Title??"Lab portal",home?.Body??"Welcome to this simulated server."],
+                x=>new WebSimulation(lab).Configure(d,new(x[0],x[1])));
+            if(home is not null)ActionButton(ToolsPane,"Stop simulated HTTP",()=>{new WebSimulation(lab).Configure(d,null);Draw();Say("Simulated HTTP stopped.");});
             Change("Create file share",["Share name"],[],x=>svc.Share(d,x[0]));
             Change("Set share or NTFS permission",["Share name","Layer: Share or NTFS","User, group, or Everyone","Right: Read or Write","Effect: Allow or Deny"],["","Share","","Read","Allow"],x=>{
                 Need(x[1].Equals("Share",StringComparison.OrdinalIgnoreCase)||x[1].Equals("NTFS",StringComparison.OrdinalIgnoreCase),"Use Share or NTFS.");
@@ -546,7 +551,16 @@ public partial class MainWindow : Window
         var clientLab=Exercises.Create(Exercises.ClientConnectivity);
         var pc=clientLab.Find("PC01")!;
         var desktop=new PcWindow(clientLab,pc);
-        try { desktop.Smoke(); }
+        try
+        {
+            desktop.Smoke();
+            var server=clientLab.Find("SRV01")!;
+            new WebSimulation(clientLab).Configure(server,new("Lab portal","Hello from SRV01."));
+            desktop.SmokeBrowser("http://10.77.30.10");
+            pc.Network.Dns=server.Network.IPv4;
+            new WindowsServices(clientLab).DnsAdd(server,"portal.corp.test",server.Network.IPv4);
+            desktop.SmokeBrowser("http://portal.corp.test");
+        }
         finally { desktop.Close(); }
         var offline=clientLab.Add(DeviceKind.Computer,0,0); offline.Online=false;
         var offlineDesktop=new PcWindow(clientLab,offline);

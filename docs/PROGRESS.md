@@ -53,4 +53,10 @@
 - [x] Launch a dedicated terminal tied to the selected PC, with contextual help and live IP/DNS status.
 - [x] Add Windows smoke checks for terminal launch, DHCP, ping, transcript redaction and the powered-off state.
 - [ ] Run the new workspace checks natively on Windows and verify mouse entry at 150% display scale.
-- [ ] Subsequent slices: simulated web browser/server, then mail and service-specific firewall rules.
+
+## Unreleased: simulated web browser and HTTP role
+- [x] Publish or stop a plain-text lab home page from a simulated server; page and rules survive save/reopen.
+- [x] PC browser uses simulated DNS, routing and bidirectional HTTP ACLs, with distinct DNS, network, stopped service and 404 results.
+- [x] Cross-platform tests for HTTP routing, DNS, IPv4/v6, ACLs and save/load; added WPF browser smoke assertions.
+- [ ] Native Windows smoke and manual browser walkthrough.
+- [ ] Later slices: simulated mail and external ISP/WAN.

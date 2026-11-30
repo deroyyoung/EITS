@@ -32,7 +32,16 @@ In global configuration mode, use `ip route <destination> <mask> <next-hop>` and
 
 ## PC desktop
 
-Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands; type `clear` to clear the transcript. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets. Browser and email are future additions.
+Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands; type `clear` to clear the transcript. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets. Email is a future addition.
+
+### Open a simulated website
+
+1. In **DNS/DHCP lab**, select **SRV01** and open **Server / PC**. Expand **Publish HTTP home page**, add a title and plain text, and choose **Apply**.
+2. Double-click **PC01**, open **Terminal**, and run `ipconfig /renew`. Return to **Desktop**, open **Web Browser**, and go to `http://10.77.30.10/`.
+3. To use a name, correct the lab's DHCP DNS address to SRV01, renew the PC lease, and add an A record such as `portal.corp.test` → `10.77.30.10` on SRV01. Open `http://portal.corp.test/` from the PC.
+4. Try `/missing` for a 404. Stop simulated HTTP from the server inspector to practice telling a stopped service from a DNS or routing failure. If your lab uses a firewall, permit **Http** (and **Dns** for named requests) in both directions; the rules are stateless.
+
+The browser displays a single plain-text home page per server, over simulated HTTP port 80. It does not run scripts, fetch actual sites, or support HTTPS. Published pages and firewall rules are saved in the lab.
 
 ## What this version simulates
 
