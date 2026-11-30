@@ -47,3 +47,10 @@
 - [x] Interfaces and mode-aware IPv4 CLI share live port state; IPv4 static routes affect simulation and persist.
 - [x] Core regression coverage and WPF smoke assertions for edits in both directions.
 - [ ] Native WPF run and real double-click verification for this change.
+
+## Unreleased: per-PC desktop
+- [x] Open a simulated workstation desktop by double-clicking a PC or from its inspector.
+- [x] Launch a dedicated terminal tied to the selected PC, with contextual help and live IP/DNS status.
+- [x] Add Windows smoke checks for terminal launch, DHCP, ping, transcript redaction and the powered-off state.
+- [ ] Run the new workspace checks natively on Windows and verify mouse entry at 150% display scale.
+- [ ] Subsequent slices: simulated web browser/server, then mail and service-specific firewall rules.

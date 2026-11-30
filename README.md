@@ -30,6 +30,10 @@ show ip route
 
 In global configuration mode, use `ip route <destination> <mask> <next-hop>` and `no ip route <destination> <mask> <next-hop>`. The simulator uses a directly connected next hop. Use the main window's **Save** to keep settings; CLI mode and command history are not saved. This is a limited IPv4 simulator, not a Cisco IOS shell or a Windows command prompt.
 
+## PC desktop
+
+Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands; type `clear` to clear the transcript. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets. Browser and email are future additions.
+
 ## What this version simulates
 
 - Ethernet links and ports, drag-and-drop, six device types, zoom, and save/open.
