@@ -38,4 +38,12 @@
 - [x] Same-switch client, DHCP/DNS server, and printer with separate lease, IP reachability, and DNS objectives.
 - [x] Acceptance test exercises the console repair, partial credit, read-only grading, and save/reopen.
 - [x] Windows startup smoke exercises the real toolbar and Console button handlers and checks rendered grades at every repair stage.
-- [ ] Execute the expanded smoke on Windows; real mouse input and high-DPI interaction are separate.
+- [x] Expanded Windows installer smoke passed (run 46496915428): 26 tests, the DNS/DHCP walkthrough, verified installer download.
+- [x] User reported drag, cabling, and save/reopen passed on their Windows setup at 150% display scale; other configurations have not been verified.
+
+
+## Unreleased: per-router workspace
+- [x] Double-click to open a router, with an inspector button as an alternate entry point.
+- [x] Interfaces and mode-aware IPv4 CLI share live port state; IPv4 static routes affect simulation and persist.
+- [x] Core regression coverage and WPF smoke assertions for edits in both directions.
+- [ ] Native WPF run and real double-click verification for this change.

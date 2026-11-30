@@ -11,6 +11,25 @@ An offline Windows desktop practice lab. It simulates devices and Windows Server
 5. Click **DNS/DHCP lab** to troubleshoot a client that can reach a printer by IP after renewal but cannot resolve its name. Check the DHCP scope options, renew the client again, and use **Grade** to check lease, IP reachability, and DNS separately.
 6. Click **Save** for a versioned JSON lab file. Reopen with **Open**. Use invented credentials only. Active simulated sign-in sessions are not saved; sign in again after reopening. The console's **Help** lists supported commands. The graphical forms have password boxes.
 
+## Router workspace
+
+Double-click a router on the canvas, or select it and choose **Open router workspace** in the inspector. Connect cables first: Gi0/0, Gi0/1, and so on are labels assigned to the router's present cable ends in lab order. Removing a cable can renumber later labels the next time the workspace opens. **Interfaces** edits IPv4 address, prefix, and administrative state; it reads the same saved settings as the CLI. Use the existing cable inspector for IPv6.
+
+Type **?** at any prompt for available commands. Example in the simulated Branch routing lab:
+
+```text
+enable
+configure terminal
+interface Gi0/0
+ip address 10.77.10.1 255.255.255.0
+no shutdown
+end
+show ip interface brief
+show ip route
+```
+
+In global configuration mode, use `ip route <destination> <mask> <next-hop>` and `no ip route <destination> <mask> <next-hop>`. The simulator uses a directly connected next hop. Use the main window's **Save** to keep settings; CLI mode and command history are not saved. This is a limited IPv4 simulator, not a Cisco IOS shell or a Windows command prompt.
+
 ## What this version simulates
 
 - Ethernet links and ports, drag-and-drop, six device types, zoom, and save/open.

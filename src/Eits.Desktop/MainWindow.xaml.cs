@@ -145,7 +145,7 @@ public partial class MainWindow : Window
                 Width=CardW,Height=CardH,Background=Theme("Raised"),BorderBrush=device==d||cableStart==d?accent:Theme("Stroke"),
                 BorderThickness=new Thickness(device==d||cableStart==d?2:1),CornerRadius=new CornerRadius(8),
                 Cursor=cableMode?Cursors.Cross:Cursors.SizeAll,Opacity=d.Online?1:0.60,Focusable=true,
-                ToolTip=$"{d.Name} • {KindLabel(d.Kind)}"
+                ToolTip=$"{d.Name} • {KindLabel(d.Kind)}"+(d.Kind==DeviceKind.Router?" • Double-click to open":"")
             };
             var stack=new StackPanel{Margin=new Thickness(9,6,7,1)};
             var row=new DockPanel();
@@ -161,7 +161,13 @@ public partial class MainWindow : Window
             stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=10,TextTrimming=TextTrimming.CharacterEllipsis});
             System.Windows.Automation.AutomationProperties.SetName(card,$"{d.Name}, {KindLabel(d.Kind)}, {(d.Online?"online":"offline")}");
             card.Child=stack; cards[d.Id]=card; Board.Children.Add(card); Place(d,card);
-            card.MouseLeftButtonDown+=(_,e)=>{e.Handled=true; if(cableMode){CablePick(d);return;} device=d;link=null; PaintReplay(); Inspector(); var point=e.GetPosition(Board); drag=new(d,card,point,d.X,d.Y); card.Focus(); card.CaptureMouse();};
+            card.MouseLeftButtonDown+=(_,e)=>{
+                e.Handled=true;
+                if(cableMode){CablePick(d);return;}
+                device=d;link=null;PaintReplay();Inspector();
+                if(e.ClickCount==2 && d.Kind==DeviceKind.Router){OpenRouter(d);return;}
+                var point=e.GetPosition(Board);drag=new(d,card,point,d.X,d.Y);card.Focus();card.CaptureMouse();
+            };
             card.MouseMove+=(_,e)=> { if(drag is not { } move || move.Card!=card || e.LeftButton!=MouseButtonState.Pressed) return;
                 var offset=e.GetPosition(Board)-move.Down;
                 d.X=Math.Clamp(move.X+offset.X,0,3698);d.Y=Math.Clamp(move.Y+offset.Y,0,2600); Place(d,card);
@@ -172,6 +178,16 @@ public partial class MainWindow : Window
             card.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){if(cableMode)CablePick(d);else{device=d;link=null;PaintReplay();Inspector();} e.Handled=true;}};
         }
         Titles(); UpdateLog(); Inspector(); PaintReplay();
+    }
+    void OpenRouter(Device router)
+    {
+        var window=new RouterWindow(lab,router){Owner=this};
+        var workArea=SystemParameters.WorkArea;
+        window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,workArea.Width-28));
+        window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,workArea.Height-28));
+        window.ShowDialog();
+        Draw();
+        if(cards.TryGetValue(router.Id,out var card))card.Focus();
     }
     void FinishDrag(Border card)
     {
@@ -385,6 +401,7 @@ public partial class MainWindow : Window
             if(!d.Online)d.SignedIn="";
             lab.Log(d.Name,"Updated device configuration.");Draw();Say("Device settings saved.");
         });
+        if(d.Kind==DeviceKind.Router) ActionButton(ConfigPane,"Open router workspace",()=>OpenRouter(d));
         if(d.IsGateway) GatewayEditor(d);
         AdminTools(d);
     }
@@ -519,6 +536,10 @@ public partial class MainWindow : Window
         if(!GradeOutput.Text.StartsWith("6 / 6",StringComparison.Ordinal))throw new InvalidOperationException("Grade UI failed.");
         savedRevision=lab.Revision;
         SmokeConnectivityLab();
+        var routing=Exercises.Create(Exercises.Routing,true);
+        var workspace=new RouterWindow(routing,routing.Find("RTR01")!);
+        try { workspace.Smoke(); }
+        finally { workspace.Close(); }
         savedRevision=lab.Revision;
     }
 
