@@ -27,6 +27,14 @@
                 <TextBlock Text="IP, DNS and connectivity tools" Style="{StaticResource Caption}" Margin="0,3,0,0"/>
               </StackPanel>
             </Button>
+            <Button x:Name="OpenBrowser" Click="OpenBrowserClick" HorizontalAlignment="Left" Margin="0,8,0,0"
+                    AutomationProperties.Name="Open simulated web browser">
+              <StackPanel Margin="3">
+                <TextBlock Text="WWW" FontFamily="Consolas" FontSize="18" Foreground="{StaticResource Accent}"/>
+                <TextBlock Text="Web Browser" FontWeight="SemiBold"/>
+                <TextBlock Text="Open a site in this lab" Style="{StaticResource Caption}" Margin="0,3,0,0"/>
+              </StackPanel>
+            </Button>
             <TextBlock Text="NETWORK STATUS" Style="{StaticResource Caption}" Margin="0,17,0,5"/>
             <TextBlock x:Name="NetworkStatus" TextWrapping="Wrap"/>
           </StackPanel>
@@ -46,6 +54,24 @@
             <TextBox x:Name="Command" MaxLength="1024" KeyDown="CommandKey" FontFamily="Consolas"
                      AutomationProperties.Name="PC terminal command"/>
           </DockPanel>
+        </Grid>
+      </TabItem>
+      <TabItem x:Name="Browser" Header="_Browser">
+        <Grid Margin="11">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <DockPanel>
+            <Button x:Name="GoButton" DockPanel.Dock="Right" Click="GoClick" Content="Go"
+                    Margin="6,0,0,0" Style="{StaticResource Primary}"/>
+            <TextBox x:Name="Location" MaxLength="512" KeyDown="LocationKey" AutomationProperties.Name="Simulated web address"/>
+          </DockPanel>
+          <TextBlock Grid.Row="1" x:Name="BrowserStatus" Margin="0,8" TextWrapping="Wrap" Style="{StaticResource Caption}"
+                     AutomationProperties.LiveSetting="Polite" Text="Enter a lab host or HTTP address. No internet access."/>
+          <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <TextBlock x:Name="PageTitle" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="PageBody" TextWrapping="Wrap" Margin="0,8,0,0"/>
+            </StackPanel>
+          </ScrollViewer>
         </Grid>
       </TabItem>
     </TabControl>
