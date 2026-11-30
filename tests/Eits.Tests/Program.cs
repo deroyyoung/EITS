@@ -9,6 +9,8 @@ var tests = new (string Name,Action Test)[] {
     ("VLAN isolation and mismatched trunk",Vlans),
     ("IPv4 and IPv6 connected route with return path",Routing),
     ("longest-prefix static route",Static),
+    ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
+    ("router CLI static route affects simulated forwarding",RouterRouteConsole),
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -109,6 +111,80 @@ static void Static()
     r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
     var p=n.Send(a,b.Name);T(p.Success,p.Message);T(p.Trace.Any(h=>h.Contains("10.10.2.2")));
 }
+static void RouterInterfaceConsole()
+{
+    var l=Exercises.Create(Exercises.Routing,true);
+    var r=l.Find("RTR01")!;
+    var cli=new RouterConsole(l,r);
+    void Run(string command){var result=cli.Execute(command);T(result.Succeeded,result.Text);}
+    Eq("RTR01>",cli.Prompt);
+    var revision=l.Revision;
+    T(!cli.Execute("configure terminal").Succeeded);
+    T(!cli.Execute("cmd /c whoami").Succeeded);
+    T(cli.Execute("show ip interface brief").Text.Contains("10.77.10.1/24"));
+    Eq(revision,l.Revision);
+    Run("ENABLE");Run("configure terminal");Run("interface gigabitethernet0/0");
+    Eq("RTR01(config-if)#",cli.Prompt);
+    T(!cli.Execute("ip address 10.77.10.2 255.0.255.0").Succeeded);
+    T(!cli.Execute("ip address 2001:db8::1 255.255.255.0").Succeeded);
+    T(!cli.Execute("interface Gi0/99").Succeeded);
+    Eq(revision,l.Revision);
+    Run("ip address 10.77.10.2 255.255.255.128");
+    Eq("10.77.10.2",cli.Interfaces()[0].IPv4);
+    Eq(25,cli.Interfaces()[0].Prefix);
+    Eq("2001:db8:10::1",l.Links.First(x=>x.Has(r.Id)).At(r.Id).Network.IPv6);
+    Run("shutdown");
+    T(!cli.Interfaces()[0].Enabled && !cli.Interfaces()[0].LinkUp);
+    T(!new NetworkEngine(l).Send(l.Find("PC01")!,"10.77.20.10").Success);
+    cli.ConfigureInterface("Gi0/0","10.77.10.1",24,true);
+    T(new NetworkEngine(l).Send(l.Find("PC01")!,"10.77.20.10").Success);
+    Run("end");Eq("RTR01#",cli.Prompt);
+    T(cli.Execute("show ip interface brief").Text.Contains("10.77.10.1/24"));
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    var saved=new RouterConsole(copy,copy.Find("RTR01")!);
+    Eq(cli.Interfaces()[0],saved.Interfaces()[0]);Eq("RTR01>",saved.Prompt);
+    Run("configure terminal");Run("interface Gi0/0");Run("no ip address");
+    Eq("",cli.Interfaces()[0].IPv4);
+    r.Online=false;T(!cli.Execute("no shutdown").Succeeded);
+    T(cli.Execute("?").Succeeded);
+    Reject(()=>cli.ConfigureInterface("Gi0/0","10.77.10.1",24,true));
+    var unconnected=l.Add(DeviceKind.Router,0,0);
+    T(new RouterConsole(l,unconnected).Execute("show ip interface brief").Text.StartsWith("No interfaces"));
+}
+static void RouterRouteConsole()
+{
+    var l=new LabState();var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.10.1.10";a.Network.Gateway4="10.10.1.1";
+    var b=l.Add(DeviceKind.Server,0,0);b.Network.IPv4="10.10.3.10";b.Network.Gateway4="10.10.3.1";
+    var r=l.Add(DeviceKind.Router,0,0);var peer=l.Add(DeviceKind.Router,0,0);
+    l.Connect(a,r).At(r.Id).Network.IPv4="10.10.1.1";
+    l.Connect(b,peer).At(peer.Id).Network.IPv4="10.10.3.1";
+    var wire=l.Connect(r,peer);wire.At(r.Id).Network.IPv4="10.10.2.1";wire.At(peer.Id).Network.IPv4="10.10.2.2";
+    peer.Routes.Add(new("10.10.1.0/24","10.10.2.1"));
+    r.Routes.Add(new("2001:db8:30::/64","2001:db8:20::2"));
+    var cli=new RouterConsole(l,r);var n=new NetworkEngine(l);
+    void Run(string command){var result=cli.Execute(command);T(result.Succeeded,result.Text);}
+    T(!n.Send(a,b.Name).Success);
+    Run("enable");Run("configure terminal");
+    Run("ip route 10.10.3.9 255.255.255.0 10.10.2.2");
+    T(n.Send(a,b.Name).Success);
+    T(r.Routes.Contains(new("10.10.3.0/24","10.10.2.2")));
+    var revision=l.Revision;
+    Run("ip route 10.10.3.9 255.255.255.0 10.10.2.2");
+    Eq(revision,l.Revision);
+    T(!cli.Execute("no ip route 10.10.3.0 255.255.255.0 10.10.2.3").Succeeded);
+    Eq(revision,l.Revision);
+    Run("exit");T(cli.Execute("show ip route").Text.Contains("S  10.10.3.0/24 via 10.10.2.2"));
+    wire.Enabled=false;T(cli.Execute("show ip route").Text.Contains("inactive"));
+    wire.Enabled=true;
+    Run("configure terminal");Run("no ip route 10.10.3.0 255.255.255.0 10.10.2.2");
+    T(!n.Send(a,b.Name).Success);
+    Run("ip route 0.0.0.0 0.0.0.0 10.10.2.2");
+    T(n.Send(a,b.Name).Success);
+    T(r.Routes.Any(route=>route.Network.Contains(':')));
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    T(new NetworkEngine(copy).Send(copy.Find(a.Name)!,b.Name).Success);
+}
+
 static void Loop()
 {
     var l=new LabState();var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.1.1.10";a.Network.Gateway4="10.1.1.1";

@@ -1,0 +1,57 @@
+<Window x:Class="Eits.Desktop.RouterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Router workspace" Width="670" Height="510" MinWidth="430" MinHeight="350"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <Grid Margin="16">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Grid Margin="0,0,0,11">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <Border Background="{StaticResource Raised}" CornerRadius="8" Width="48" Height="44" Margin="0,0,12,0">
+        <Image Source="{StaticResource DeviceIconRouter}" Width="30" Height="30"/>
+      </Border>
+      <StackPanel Grid.Column="1">
+        <TextBlock x:Name="DeviceHeading" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="DeviceStatus" Style="{StaticResource Caption}" Text="Router • offline simulation"/>
+      </StackPanel>
+    </Grid>
+    <TabControl Grid.Row="1" x:Name="WorkspaceTabs">
+      <TabItem Header="_Interfaces" x:Name="InterfaceTab">
+        <Grid Margin="11">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="138"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+          <ListBox x:Name="PortList" DisplayMemberPath="Alias" SelectionChanged="PortChanged" AutomationProperties.Name="Router interfaces"/>
+          <ScrollViewer Grid.Column="1" Margin="16,0,0,0" VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+              <TextBlock x:Name="PortDetails" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <StackPanel x:Name="PortEditor" Margin="0,9,0,0">
+                <TextBlock Text="IPv4 address" Style="{StaticResource Caption}"/>
+                <TextBox x:Name="Address" AutomationProperties.Name="IPv4 address" MaxLength="15" Margin="0,4,0,9"/>
+                <TextBlock Text="Prefix length (0–32)" Style="{StaticResource Caption}"/>
+                <TextBox x:Name="Prefix" AutomationProperties.Name="IPv4 prefix length" MaxLength="2" Margin="0,4,0,2"/>
+                <CheckBox x:Name="EnabledPort" Content="Administratively enabled"/>
+                <Button x:Name="ApplyInterface" HorizontalAlignment="Left" Click="ApplyClick" Content="Apply interface" Style="{StaticResource Primary}"/>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+      </TabItem>
+      <TabItem Header="_CLI" x:Name="CliTab">
+        <Grid Margin="11">
+          <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBox x:Name="Transcript" FontFamily="Consolas" FontSize="13" IsReadOnly="True" TextWrapping="NoWrap"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Router console output"/>
+          <TextBlock Grid.Row="1" x:Name="Prompt" FontFamily="Consolas" Foreground="{StaticResource Accent}" Margin="0,8,0,4" TextTrimming="CharacterEllipsis"/>
+          <DockPanel Grid.Row="2">
+            <Button DockPanel.Dock="Right" Content="Help" Click="HelpClick" Margin="6,0,0,0"/>
+            <Button x:Name="RunButton" DockPanel.Dock="Right" Content="Run" Click="RunClick" Margin="6,0,0,0" Style="{StaticResource Primary}"/>
+            <TextBox x:Name="Command" MaxLength="256" KeyDown="CommandKey" FontFamily="Consolas" AutomationProperties.Name="Router CLI command"/>
+          </DockPanel>
+        </Grid>
+      </TabItem>
+    </TabControl>
+    <DockPanel Grid.Row="2" Margin="0,10,0,0" LastChildFill="True">
+      <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Margin="10,0,0,0"/>
+      <TextBlock x:Name="Feedback" Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+    </DockPanel>
+  </Grid>
+</Window>

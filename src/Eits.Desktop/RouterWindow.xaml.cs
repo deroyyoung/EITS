@@ -1,0 +1,95 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Eits.Core;
+
+namespace Eits.Desktop;
+
+public partial class RouterWindow : Window
+{
+    readonly LabState lab;
+    readonly RouterConsole console;
+    readonly bool online;
+    public RouterWindow(LabState lab,Device device)
+    {
+        this.lab=lab;console=new(lab,device);online=device.Online;
+        InitializeComponent();
+        Title=DeviceHeading.Text=$"{device.Name} • Router";
+        DeviceStatus.Text=online?"Online • offline simulation":"Powered off • offline simulation";
+        Transcript.Text="Simulated router console. Type ? for commands in the current mode.";
+        Prompt.Text=console.Prompt;
+        RefreshInterfaces();
+    }
+
+    void RefreshInterfaces()
+    {
+        var alias=(PortList.SelectedItem as RouterConsole.InterfaceInfo)?.Alias;
+        var ports=console.Interfaces();
+        PortList.ItemsSource=ports;
+        PortList.SelectedItem=ports.FirstOrDefault(p=>p.Alias==alias)??ports.FirstOrDefault();
+        ShowSelected();
+    }
+    void PortChanged(object sender,SelectionChangedEventArgs e)=>ShowSelected();
+    void ShowSelected()
+    {
+        var port=PortList.SelectedItem as RouterConsole.InterfaceInfo;
+        PortEditor.Visibility=port is null?Visibility.Collapsed:Visibility.Visible;
+        PortEditor.IsEnabled=online;
+        PortDetails.Text=port is null?"Connect a cable in the topology to add an interface.":
+            $"{port.Alias} → {port.Peer} • {(port.LinkUp?"Link up":port.Enabled?"Link down":"Administratively down")}";
+        Address.Text=port?.IPv4??"";
+        Prefix.Text=port?.Prefix.ToString(CultureInfo.InvariantCulture)??"";
+        EnabledPort.IsChecked=port?.Enabled??false;
+    }
+    void ApplyClick(object sender,RoutedEventArgs e)
+    {
+        if(PortList.SelectedItem is not RouterConsole.InterfaceInfo port)return;
+        if(!int.TryParse(Prefix.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var prefix))
+        { Feedback.Text="Enter a prefix length from 0 to 32.";return; }
+        try
+        {
+            console.ConfigureInterface(port.Alias,Address.Text.Trim(),prefix,EnabledPort.IsChecked==true);
+            Feedback.Text=$"{port.Alias} configuration applied.";RefreshInterfaces();
+        }
+        catch(InvalidOperationException ex){Feedback.Text=ex.Message;}
+    }
+    void CommandKey(object sender,KeyEventArgs e){if(e.Key==Key.Enter){RunClick(sender,e);e.Handled=true;}}
+    void HelpClick(object sender,RoutedEventArgs e)=>Run("?");
+    void RunClick(object sender,RoutedEventArgs e)
+    {
+        var line=Command.Text.Trim();Command.Clear();
+        Run(line);
+    }
+    void Run(string line)
+    {
+        if(line.Length==0)return;
+        var before=lab.Revision;
+        var prompt=console.Prompt;
+        var result=console.Execute(line);
+        if(Transcript.Text.Length>16000)Transcript.Text=Transcript.Text[^8000..];
+        Transcript.AppendText($"\n{prompt} {line}"+(result.Text.Length==0?"":$"\n{(result.Succeeded?"":"% ")}{result.Text}"));
+        Transcript.ScrollToEnd();
+        Prompt.Text=console.Prompt;
+        Feedback.Text=result.Succeeded?"":result.Text;
+        if(lab.Revision!=before)RefreshInterfaces();
+        Command.Focus();
+    }
+    internal void Smoke()
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(PortList.Items.Count!=2)throw new InvalidOperationException("Router window did not list the two lab interfaces.");
+        var originalAddress=Address.Text;
+        Address.Text="10.77.10.2";
+        Click(ApplyInterface);
+        WorkspaceTabs.SelectedItem=CliTab;
+        Command.Text="show ip interface brief";Click(RunButton);
+        if(!Transcript.Text.Contains("10.77.10.2/24",StringComparison.Ordinal))
+            throw new InvalidOperationException("Router CLI did not see the IPv4 address applied from Interfaces.");
+        foreach(var line in new[]{"enable","configure terminal","interface Gi0/0","ip address "+originalAddress+" 255.255.255.0","shutdown"})
+        { Command.Text=line;Click(RunButton); }
+        WorkspaceTabs.SelectedItem=InterfaceTab;
+        if(Address.Text!=originalAddress || EnabledPort.IsChecked!=false || !PortDetails.Text.Contains("Administratively down",StringComparison.Ordinal))
+            throw new InvalidOperationException("Router Interfaces did not refresh after the CLI changed its shared settings.");
+    }
+}
