@@ -1,0 +1,17 @@
+using System.Windows;
+namespace Eits.Desktop;
+
+public partial class App : Application
+{
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        var window = new MainWindow();
+        MainWindow = window;
+        if (e.Args.Contains("--smoke",StringComparer.OrdinalIgnoreCase))
+            window.ContentRendered += (_,_) => {
+                try { window.Smoke(); Shutdown(0); } catch (Exception exception) { Console.Error.WriteLine(exception); Shutdown(1); }
+            };
+        window.Show();
+    }
+}

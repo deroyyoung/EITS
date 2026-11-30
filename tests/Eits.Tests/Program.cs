@@ -1,0 +1,220 @@
+using System.Text.Json;
+using Eits.Core;
+using NetAccess = Eits.Core.Access;
+
+var tests = new (string Name,Action Test)[] {
+    ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
+    ("endpoint and cable validation",ValidateTopology),
+    ("same VLAN IPv4 and IPv6 and disabled port",SameVlan),
+    ("VLAN isolation and mismatched trunk",Vlans),
+    ("IPv4 and IPv6 connected route with return path",Routing),
+    ("longest-prefix static route",Static),
+    ("routing loop is detected",Loop),
+    ("firewall default deny and ordered allow rules",Firewall),
+    ("duplicate on-link IP is rejected",Duplicate),
+    ("Office lab starter and complete console workflow",Office),
+    ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
+    ("DNS A/AAAA and unreachable DNS",Dns),
+    ("domain join cannot use wrong DNS domain or offline DC",Join),
+    ("lab password is hashed and authentication checked",Auth),
+    ("Group Policy follows computer or user OU",Policies),
+    ("effective share/NTFS access, group allows, deny precedence",Shares),
+    ("JSON round trip preserves cables, scopes, and directory, not sessions",RoundTrip),
+    ("invalid files, schema, broken links, duplicate IDs rejected",InvalidFiles),
+    ("console does not invoke shell or echo credentials",ShellSafety),
+    ("event log retention and grade is read-only",Events)
+};
+int failed=0;
+foreach(var test in tests)
+{
+    try {test.Test();Console.WriteLine("PASS " +test.Name);}
+    catch(Exception e) {failed++;Console.Error.WriteLine($"FAIL {test.Name}\n{e}");}
+}
+Console.WriteLine($"{tests.Length-failed}/{tests.Length} passed");
+return failed>0?1:0;
+
+static void T(bool ok,string? message=null){if(!ok) throw new Exception(message??"Expected true.");}
+static void Eq<TValue>(TValue expected,TValue actual){if(!EqualityComparer<TValue>.Default.Equals(expected,actual)) throw new Exception($"Expected {expected}; got {actual}.");}
+static void Reject(Action a)
+{
+    try{a();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException or JsonException or ArgumentException){return;}
+    throw new Exception("Expected rejection.");
+}
+static void Ip()
+{
+    T(IpMath.Cidr("10.77.10.149/26",out var n,out int bits));Eq("10.77.10.128",IpMath.FirstAddress(n,bits).ToString());
+    T(IpMath.Cidr("2001:db8:ab:77::1/56",out n,out bits));Eq("2001:db8:ab::",IpMath.FirstAddress(n,bits).ToString());
+    T(!IpMath.Cidr("10.0.0.1/33",out _,out _));T(!IpMath.Cidr("2001:db8::1/129",out _,out _));
+    T(!IpMath.Parse("127.1",out _));T(!IpMath.Parse("::ffff:192.0.2.1",out _));T(!IpMath.Parse("fe80::1%33",out _));
+}
+static (LabState l,Device a,Device b,Device s,Link first,Link second) Lan()
+{
+    var l=new LabState();
+    var a=l.Add(DeviceKind.Computer,0,0); a.Network.IPv4="10.0.1.10";a.Network.IPv6="2001:db8:1::10";
+    var b=l.Add(DeviceKind.Server,200,0); b.Network.IPv4="10.0.1.11";b.Network.IPv6="2001:db8:1::11";
+    var s=l.Add(DeviceKind.Switch,100,150);
+    return(l,a,b,s,l.Connect(a,s),l.Connect(b,s));
+}
+static void ValidateTopology()
+{
+    var (l,a,b,s,_,_)=Lan();Reject(()=>l.Connect(a,s));Reject(()=>l.Connect(a,b));Reject(()=>l.Connect(b,b));
+    Reject(()=>l.Connect(s,new Device{Name="ghost"}));Eq(2,l.Links.Count);
+}
+static void SameVlan()
+{
+    var (l,a,b,s,x,y)=Lan();x.At(s.Id).AccessVlan=100;y.At(s.Id).AccessVlan=100;
+    var n=new NetworkEngine(l);var p=n.Send(a,b.Network.IPv4);
+    T(p.Success,p.Message);T(p.Trace.Any(t=>t.Contains("VLAN 100")));T(n.Send(a,b.Network.IPv6).Success);
+    y.At(s.Id).Enabled=false;
+    T(!n.Send(a,b.Network.IPv4).Success);
+    y.At(s.Id).Enabled=true;b.Online=false;
+    T(!n.Send(a,b.Network.IPv6).Success);
+}
+static void Vlans()
+{
+    var (l,a,b,s,x,y)=Lan(); l.Links.Remove(y);var s2=l.Add(DeviceKind.Switch,300,200);
+    var trunk=l.Connect(s,s2);trunk.At(s.Id).TaggedVlans=[30,40];trunk.At(s2.Id).TaggedVlans=[40];
+    x.At(s.Id).AccessVlan=30;var access=l.Connect(s2,b);access.At(s2.Id).AccessVlan=30;
+    var n=new NetworkEngine(l);T(!n.Send(a,b.Network.IPv4).Success);
+    trunk.At(s2.Id).TaggedVlans.Add(30);T(n.Send(a,b.Network.IPv4).Success);
+    access.At(s2.Id).AccessVlan=40;T(!n.Send(a,b.Network.IPv4).Success);
+}
+static void Routing()
+{
+    var l=Exercises.Create(Exercises.Routing);
+    T(Exercises.Grade(l).All(x=>!x.Pass));l=Exercises.Create(Exercises.Routing,true);
+    var n=new NetworkEngine(l);var a=l.Find("PC01")!;var b=l.Find("SRV01")!;
+    T(Exercises.Grade(l).All(x=>x.Pass));T(n.Send(a,b.Network.IPv6).Trace.Any(x=>x.Contains("Neighbor Discovery")));
+    b.Network.Gateway4="";T(n.Send(a,b.Network.IPv4).Message.StartsWith("Reply failed"));T(n.Send(a,b.Network.IPv6).Success);
+    l.Links.First(x=>x.Has(l.Find("SW02")!.Id)&&x.Has(l.Find("RTR01")!.Id)).Enabled=false;
+    T(!n.Send(a,b.Network.IPv6).Success);
+}
+static void Static()
+{
+    var l=new LabState();var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.10.1.10";a.Network.Gateway4="10.10.1.1";
+    var b=l.Add(DeviceKind.Server,0,0);b.Network.IPv4="10.10.3.10";b.Network.Gateway4="10.10.3.1";
+    var r=l.Add(DeviceKind.Router,0,0);var s=l.Add(DeviceKind.Router,0,0);
+    l.Connect(a,r).At(r.Id).Network.IPv4="10.10.1.1";
+    l.Connect(b,s).At(s.Id).Network.IPv4="10.10.3.1";
+    var inter=l.Connect(r,s);inter.At(r.Id).Network.IPv4="10.10.2.1";inter.At(s.Id).Network.IPv4="10.10.2.2";
+    s.Routes.Add(new("10.10.1.0/24","10.10.2.1"));
+    r.Routes.Add(new("10.10.0.0/16","10.10.2.200"));
+    var n=new NetworkEngine(l);T(!n.Send(a,b.Name).Success);
+    r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
+    var p=n.Send(a,b.Name);T(p.Success,p.Message);T(p.Trace.Any(h=>h.Contains("10.10.2.2")));
+}
+static void Loop()
+{
+    var l=new LabState();var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.1.1.10";a.Network.Gateway4="10.1.1.1";
+    var r=l.Add(DeviceKind.Router,0,0);var s=l.Add(DeviceKind.Router,0,0);l.Connect(a,r).At(r.Id).Network.IPv4="10.1.1.1";
+    var wire=l.Connect(r,s);wire.At(r.Id).Network.IPv4="192.0.2.1";wire.At(s.Id).Network.IPv4="192.0.2.2";
+    r.Routes.Add(new("0.0.0.0/0","192.0.2.2"));s.Routes.Add(new("0.0.0.0/0","192.0.2.1"));
+    T(new NetworkEngine(l).Send(a,"203.0.113.9").Message.Contains("Routing loop"));
+}
+static void Firewall()
+{
+    var l=new LabState();var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.9.1.5";a.Network.Gateway4="10.9.1.1";
+    var b=l.Add(DeviceKind.Server,0,0);b.Network.IPv4="10.9.2.5";b.Network.Gateway4="10.9.2.1";
+    var f=l.Add(DeviceKind.Firewall,0,0);l.Connect(a,f).At(f.Id).Network.IPv4="10.9.1.1";l.Connect(b,f).At(f.Id).Network.IPv4="10.9.2.1";
+    var n=new NetworkEngine(l);T(n.Send(a,b.Name).Message.Contains("default deny"));
+    f.Rules.Add(new("10.9.1.0/24","10.9.2.0/24",Traffic.Icmp,true));T(n.Send(a,b.Name).Message.Contains("Reply failed"));
+    f.Rules.Add(new("10.9.2.0/24","10.9.1.0/24",Traffic.Icmp,true));T(n.Send(a,b.Name).Success);
+    T(!n.Send(a,b.Name,Traffic.Smb).Success);
+    f.Rules.Insert(0,new("*","*",Traffic.Icmp,false));T(n.Send(a,b.Name).Message.Contains("matched deny"));
+}
+static void Duplicate()
+{
+    var(l,a,b,s,_,_)=Lan();var other=l.Add(DeviceKind.Printer,0,0);other.Network.IPv4=b.Network.IPv4;l.Connect(other,s);
+    T(new NetworkEngine(l).Send(a,b.Name).Message.Contains("duplicate"));
+}
+static void Office()
+{
+    var l=Exercises.Create(Exercises.Office);T(Exercises.Grade(l).All(x=>!x.Pass));
+    var s=new LabShell(l);var a=l.Find("PC01");var b=l.Find("SRV01");
+    foreach(string cmd in new[]{"domain new corp.test","ou add Sales","user add sales1 Sales LabPass1","group add SalesStaff","group member SalesStaff sales1","dhcp scope 10.77.10.100 10.77.10.119 24 - 10.77.10.10","gpo link SalesDrive Sales DriveMap S","share add Sales","acl Sales share SalesStaff read allow","acl Sales ntfs SalesStaff read allow"})
+    { var answer=s.Run(b,cmd);T(!answer.StartsWith("ERROR:"),answer); }
+    foreach(string cmd in new[]{"ipconfig /renew","Add-Computer -DomainName corp.test","signin sales1 LabPass1","gpresult /r",@"net use \\SRV01\Sales"})
+    {var answer=s.Run(a,cmd);T(!answer.StartsWith("ERROR:"),answer);}
+    T(Exercises.Grade(l).All(x=>x.Pass));Eq("Access granted.",s.Run(a,@"net use \\SRV01\Sales"));
+}
+static void Dhcp()
+{
+    var(l,a,b,s,x,_)=Lan();var svc=new WindowsServices(l);
+    Reject(()=>svc.SetScope(b,"10.0.1.0","10.0.1.10",24,"","10.0.1.11"));
+    svc.SetScope(b,"10.0.1.11","10.0.1.12",24,"","10.0.1.11");
+    Eq("10.0.1.12",svc.Renew(a));Eq("10.0.1.12",svc.Renew(a));
+    var other = l.Add(DeviceKind.Printer,0,0);l.Connect(other,s);Reject(()=>svc.Renew(other));
+    x.At(s.Id).AccessVlan=42;Reject(()=>svc.Renew(a));
+}
+static void Dns()
+{
+    var(l,a,b,_,_,y)=Lan();var svc=new WindowsServices(l);svc.DnsEnable(b);
+    svc.DnsAdd(b,"app.corp.test","10.0.1.88");svc.DnsAdd(b,"app.corp.test","2001:db8:1::88");
+    a.Network.Dns=b.Network.IPv4;Eq(2,svc.Resolve(a,"APP.corp.test").Length);Eq(0,svc.Resolve(a,"none.corp.test").Length);
+    y.Enabled=false;Reject(()=>svc.Resolve(a,"app.corp.test"));
+}
+static (LabState l,Device a,Device b,WindowsServices svc) Happy()
+{
+    var l=Exercises.Create(Exercises.Office,true);return(l,l.Find("PC01")!,l.Find("SRV01")!,new WindowsServices(l));
+}
+static void Join()
+{
+    var (l,a,b,svc)=Happy();var c=l.Add(DeviceKind.Computer,0,0);l.Connect(c,l.Find("SW01")!);
+    c.Network.IPv4="10.77.10.40";c.Network.Dns=b.Network.IPv4;
+    Reject(()=>svc.Join(c,"wrong.test"));Reject(()=>svc.Join(c,"corp.test","Wrong OU"));
+    b.Online=false;Reject(()=>svc.Join(c,"corp.test"));b.Online=true;
+    svc.Join(c,"corp.test");Eq("corp.test",c.Domain);
+    a.Network.Dns="10.77.10.55";Reject(()=>svc.SignIn(a,"sales1","Demo-Sales-1"));
+}
+static void Auth()
+{
+    var(l,a,b,svc)=Happy();a.SignedIn="";Reject(()=>svc.SignIn(a,"sales1","Wrong-Pass"));
+    svc.SignIn(a,"SALES1","Demo-Sales-1");Eq("sales1",a.SignedIn);
+    T(!b.Server.Directory!.Users.Single().Password.Contains("Demo-Sales-1"));
+    T(!Persistence.Encode(l).Contains("Demo-Sales-1"));
+}
+static void Policies()
+{
+    var(_,a,b,svc)=Happy();
+    svc.SetPolicy(b,"Computer baseline","Computers","Baseline","On");
+    svc.SetPolicy(b,"Other policy","Users","Never","No");
+    Eq(2,svc.AppliedPolicies(a).Length);a.SignedIn="";Eq(1,svc.AppliedPolicies(a).Length);
+}
+static void Shares()
+{
+    var(_,a,b,svc)=Happy();
+    T(svc.AccessShare(a,b,"Sales",NetAccess.Read));T(!svc.AccessShare(a,b,"Sales",NetAccess.Write));
+    svc.SetAcl(b,"Sales",true,"Everyone",NetAccess.Read,false);T(!svc.AccessShare(a,b,"Sales",NetAccess.Read));
+    svc.SetAcl(b,"Sales",true,"Everyone",NetAccess.Read,true);
+    svc.SetAcl(b,"Sales",false,"SalesStaff",NetAccess.Read,false);T(!svc.AccessShare(a,b,"Sales",NetAccess.Read));
+}
+static void RoundTrip()
+{
+    var(l,_,_,_)=Happy();var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".eits.json");
+    try{
+        Persistence.Write(file,l);var copy=Persistence.Read(file);Eq(3,copy.Devices.Count);Eq(2,copy.Links.Count);
+        Eq("corp.test",copy.Find("SRV01")!.Server.Directory!.Name);Eq("",copy.Find("PC01")!.SignedIn);
+        var w=new WindowsServices(copy);w.SignIn(copy.Find("PC01")!,"sales1","Demo-Sales-1");T(Exercises.Grade(copy).All(x=>x.Pass));
+        copy.Name="Updated";Persistence.Write(file,copy);Eq("Updated",Persistence.Read(file).Name);
+    }finally{File.Delete(file);}
+}
+static void InvalidFiles()
+{
+    var(l,a,b,_,_,_)=Lan();Reject(()=>Persistence.Decode("{} { }"));Reject(()=>Persistence.Decode("""{"Devices":null}"""));Reject(()=>Persistence.Decode("""{"SchemaVersion":9}"""));
+    Reject(()=>Persistence.Decode(new string(' ',4_000_001)));
+    l.Links.Add(new Link{A=a.Id,B=Guid.NewGuid()});Reject(()=>Persistence.Decode(Persistence.Encode(l)));
+    l.Links.RemoveAt(l.Links.Count-1);l.Devices.Add(new Device {Name="dup",Id=b.Id});Reject(()=>Persistence.Decode(Persistence.Encode(l)));
+}
+static void ShellSafety()
+{
+    var(l,a,_,_)=Happy();var shell=new LabShell(l);
+    Eq("Command or arguments not supported. Enter help for the simulated command list.",shell.Run(a,"powershell -NoP -Command 'Get-Process'"));
+    T(LabShell.IsSecret("SiGnin sales1 abcDEF"));T(LabShell.IsSecret("user add a b abcDEF"));
+    T(!LabShell.IsSecret("help"));T(shell.Run(a,"subnet 10.77.10.129/26").StartsWith("10.77.10.128/26"));
+    T(shell.Run(a,"signin \"broken").StartsWith("ERROR:"));
+}
+static void Events()
+{
+    var(l,_,_,_)=Happy();var revision=l.Revision;_ = Exercises.Grade(l);Eq(revision,l.Revision);
+    for(int i=0;i<350;i++)l.Log("Test",i.ToString());Eq(300,l.Events.Count);Eq("349",l.Events.Last().Message);
+}

@@ -1,0 +1,22 @@
+# Development tracker
+
+## v0.1.0: simulator MVP
+- [x] C#/.NET core and WPF/XAML desktop split into separate projects.
+- [x] Editable topology and Ethernet ports; IPv4/IPv6, VLAN, static routing, stateless firewall, and packet traces.
+- [x] Simulated AD, DNS, DHCP, join/sign-in, OU policies, and layered file permission checks.
+- [x] Simulated console, log, versioned lab files, two scenarios, and automated grading.
+- [x] Twenty automated core/acceptance scenarios, including full Sales workflow and failure/recovery tests.
+- [x] Windows x64 self-contained publication and unsigned NSIS installer source.
+- [ ] Native Windows clean install, launch, visual drag-and-drop and uninstall validation. Linux compilation does not prove these; a Windows smoke script is provided.
+
+## Next milestones
+1. Native validation: normal-user installer, drag/drop and cable selection, resizing/DPI, both labs, save/reopen, uninstall preserving lab file.
+2. Networking depth: step-by-step playback, MAC learning, inter-switch diagnostics, more routing/VLAN labs, and richer DHCP/DNS trace.
+3. Windows roles depth: object lifecycle, GPO precedence, delegated admin labs, typed DNS zones, DHCP reservations/exclusions, and file permission inheritance. Add tests and grading for each feature.
+4. Optional Hyper-V adapter, separate from offline simulation. Opt-in, scoped to a named test VM/switch, with previews for host changes.
+
+## Architecture
+- Eits.Core: lab state, Ethernet and IP simulation, simulated Windows roles, fixed command parser, persistence and grading. No WPF, real packets or host shell invocation.
+- Eits.Desktop: WPF topology board, inspector, role forms, and diagnostics.
+- Eits.Tests: deterministic executable acceptance runner with nonzero exit for failures.
+- installer: per-user setup with explicit uninstall manifest and registered uninstall entry.

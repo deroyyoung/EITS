@@ -1,0 +1,113 @@
+<Window x:Class="Eits.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Enterprise IT Simulator" Icon="Assets/eits.ico" Height="900" Width="1440" MinHeight="650" MinWidth="1000"
+        WindowStartupLocation="CenterScreen">
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition Height="*"/><RowDefinition Height="29"/></Grid.RowDefinitions>
+    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1" Padding="18,0">
+      <DockPanel LastChildFill="True">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Content="_New" Click="NewClick"/><Button Content="_Open" Click="OpenClick"/><Button Content="_Save" Click="SaveClick"/>
+          <Button Content="Sales lab" Click="SalesClick"/><Button Content="Routing lab" Click="RoutingClick"/>
+          <Button Content="Grade" Click="GradeClick" Style="{StaticResource Primary}"/>
+        </StackPanel>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Border Background="#224742" CornerRadius="8" Width="43" Height="40" Margin="0,0,11,0"><TextBlock Text="EITS" FontWeight="Bold" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+          <StackPanel>
+            <TextBlock Text="Enterprise IT Simulator" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock x:Name="ProjectLabel" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="315" MinWidth="280"/></Grid.ColumnDefinitions>
+      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,1,0" Padding="12">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel>
+            <TextBlock Text="DEVICE PALETTE" Style="{StaticResource Caption}" Margin="0,3,0,12"/>
+            <StackPanel x:Name="Palette"/>
+            <Separator Background="{StaticResource Stroke}" Margin="0,10,0,13"/>
+            <TextBlock Text="TOPOLOGY TOOLS" Style="{StaticResource Caption}" Margin="0,0,0,9"/>
+            <Button x:Name="CableModeButton" Content="Connect cable" Click="CableModeClick" Margin="0,0,0,7"/>
+            <Button Content="Delete selected" Click="DeleteClick" Margin="0,0,0,10"/>
+            <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Text="Drag a device onto the canvas or select it here to add it. Click a cable to configure its two ports."/>
+          </StackPanel>
+        </ScrollViewer>
+      </Border>
+      <Grid Grid.Column="1">
+        <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="230" MinHeight="120"/></Grid.RowDefinitions>
+        <Border Background="{StaticResource Panel}" Padding="12,0">
+          <DockPanel VerticalAlignment="Center">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="−" ToolTip="Zoom out" Click="ZoomOutClick" Padding="8,2"/><TextBlock x:Name="ZoomLabel" Text="100%" Width="50" TextAlignment="Center" VerticalAlignment="Center"/><Button Content="+" ToolTip="Zoom in" Click="ZoomInClick" Padding="8,2"/></StackPanel>
+            <TextBlock x:Name="CanvasLabel" Text="TOPOLOGY" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+          </DockPanel>
+        </Border>
+        <ScrollViewer Grid.Row="1" x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
+          <Canvas x:Name="Board" Width="3830" Height="2690" AllowDrop="True" Drop="BoardDrop" DragOver="BoardDragOver" MouseLeftButtonDown="BoardClick">
+            <Canvas.Background>
+              <DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,24,24">
+                <DrawingBrush.Drawing><DrawingGroup>
+                  <GeometryDrawing Brush="#0D1522" Geometry="M 0,0 L 24,0 24,24 0,24 Z"/>
+                  <GeometryDrawing Brush="#26354A"><GeometryDrawing.Geometry><EllipseGeometry Center="2,2" RadiusX="0.75" RadiusY="0.75"/></GeometryDrawing.Geometry></GeometryDrawing>
+                </DrawingGroup></DrawingBrush.Drawing>
+              </DrawingBrush>
+            </Canvas.Background>
+            <Canvas.LayoutTransform><ScaleTransform x:Name="Zoom" ScaleX="1" ScaleY="1"/></Canvas.LayoutTransform>
+          </Canvas>
+        </ScrollViewer>
+        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" ResizeDirection="Rows" Background="{StaticResource Stroke}"/>
+        <TabControl x:Name="Workbench" Grid.Row="3">
+          <TabItem x:Name="LabTab" Header="Practice lab">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+              <StackPanel Margin="12,8"><TextBlock x:Name="Brief" TextWrapping="Wrap" LineHeight="20"/><TextBlock x:Name="GradeOutput" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/></StackPanel>
+            </ScrollViewer>
+          </TabItem>
+          <TabItem x:Name="ConsoleTab" Header="Console">
+            <DockPanel Margin="10">
+              <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0" HorizontalAlignment="Stretch">
+                <TextBox x:Name="CommandInput" Width="370" MaxLength="1024" KeyDown="CommandKey" ToolTip="Commands run only in the simulator. Use made-up credentials." AutomationProperties.Name="Simulated command"/>
+                <Button Content="Run" Click="RunCommandClick" Margin="7,0,3,0" Style="{StaticResource Primary}"/>
+                <Button Content="Help" Click="HelpClick"/><Button Content="Clear" Click="ClearClick"/>
+              </StackPanel>
+              <TextBox x:Name="ConsoleOutput" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Console output"/>
+            </DockPanel>
+          </TabItem>
+          <TabItem x:Name="PacketsTab" Header="Packet trace">
+            <DockPanel Margin="10">
+              <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,6">
+                <TextBlock Text="From selected device →" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                <TextBox x:Name="PacketTarget" Width="178" MaxLength="90" ToolTip="Destination IP or device name" AutomationProperties.Name="Packet destination" KeyDown="PacketKey"/>
+                <Button Content="Send ping" Click="PacketClick" Margin="7,0" Style="{StaticResource Primary}"/>
+              </StackPanel>
+              <TextBox x:Name="TraceOutput" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Packet trace output"/>
+            </DockPanel>
+          </TabItem>
+          <TabItem Header="Event log">
+            <ListBox x:Name="LogList" FontFamily="Consolas" FontSize="12" Margin="10" AutomationProperties.Name="Simulation events"/>
+          </TabItem>
+        </TabControl>
+      </Grid>
+      <GridSplitter Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" Background="{StaticResource Stroke}"/>
+      <Border Grid.Column="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1,0,0,0" Padding="11">
+        <DockPanel>
+          <StackPanel DockPanel.Dock="Top" Margin="2,1,2,12">
+            <TextBlock Text="INSPECTOR" Style="{StaticResource Caption}"/>
+            <TextBlock x:Name="SelectionTitle" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+            <TextBlock x:Name="SelectionDetail" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+          </StackPanel>
+          <TabControl x:Name="InspectorTabs">
+            <TabItem x:Name="ConfigTab" Header="Configure"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ConfigPane" Margin="10"/></ScrollViewer></TabItem>
+            <TabItem x:Name="ToolsTab" Header="Server / PC"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ToolsPane" Margin="10"/></ScrollViewer></TabItem>
+          </TabControl>
+        </DockPanel>
+      </Border>
+    </Grid>
+    <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,1,0,0" Padding="11,0">
+      <DockPanel>
+        <TextBlock DockPanel.Dock="Right" Text="SIMULATION ONLY   •   No connection to your host network" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+        <TextBlock x:Name="Status" Text="Ready" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

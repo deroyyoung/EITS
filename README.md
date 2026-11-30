@@ -1,2 +1,33 @@
-# EITA
-Enterprise IT simulator. For practicing system admin security and network engineering.
+# Enterprise IT Simulator (EITS) 0.1.0
+
+An offline Windows desktop practice lab. It simulates devices and Windows Server 2022 workflows; it does not run real Cisco firmware, modify the host, contact other machines, or require Hyper-V or a VM.
+
+## Start here
+
+1. On Windows 10/11 x64, unzip the release and run **EITS-Setup-0.1.0-x64.exe**. The installer is unsigned and per-user; no admin rights or .NET download are required. If Windows warns, verify the SHA-256 against the release checksum before deciding whether to run it. Follow your organization’s policies; do not disable security controls. Use Start → Enterprise IT Simulator. To remove it, use Settings → Installed apps.
+2. The **Sales onboarding** starter is open on first launch. Read the **Practice lab** tab. Click **SRV01**, switch the right inspector to **Server / PC**, and promote it to a domain controller for **corp.test**. Follow the lab brief, then click **Grade**.
+3. Click **Routing lab** for networking. Select the dashed red cable between **RTR01** and **SW02**, enable it, and apply. Add the two default gateways on both endpoints. Select PC01 and use **Packet trace** to ping the server's IPv4 and IPv6 addresses. Click **Grade** for live feedback.
+4. Use **New** to free-build. Drag devices from the palette or click to add one. Move devices on the canvas, toggle **Connect cable**, select two devices, then click the cable to configure its ports. Switch ports support access or tagged trunk VLANs. On routers and firewalls, set interface addressing on each cable. The inspector configures ordered firewall rules and next-hop static routes.
+5. Click **Save** for a versioned JSON lab file. Reopen with **Open**. Use invented credentials only. Active simulated sign-in sessions are not saved; sign in again after reopening. The console's **Help** lists supported commands. The graphical forms have password boxes.
+
+## What this version simulates
+
+- Ethernet links and ports, drag-and-drop, six device types, zoom, and save/open.
+- Static IPv4/IPv6 prefixes and default gateways, access VLANs and tagged switch trunks, connected/static routes, ordered stateless ACLs, and ICMP trace with failure and return path.
+- Windows Server: domain promotion, users/groups/membership/computers/flat OUs, join and sign-in, A/AAAA DNS, IPv4 DHCP address assignment, OU-scoped policy display, and share and NTFS allow/deny checks.
+- Simulated CMD and PowerShell-style commands, event log, guided Sales and Routing labs, automatic objective grading.
+
+Not a full Packet Tracer replacement, Cisco IOS implementation, or real Windows Server. No dynamic routing, STP, NAT, stateful firewall, IPv6 DHCP/SLAAC, DHCP relay, Active Directory replication/forests/nested OUs, real SMB/NTFS files, GPO enforcement or full shell. Printers are network endpoints, not driver/queue simulators. Packet traces are deterministic explanations rather than captures. Hyper-V is deferred.
+
+## Build from source
+
+Restore the Git bundle with:
+
+    git clone EITS-0.1.0-source.bundle EITS
+    cd EITS
+    dotnet run --project tests/Eits.Tests -c Release
+    dotnet build EITS.sln -c Release
+
+Use .NET 8 SDK version 8.0.428 or a later supported .NET 8 servicing SDK. Run the WPF app on Windows with dotnet run --project src/Eits.Desktop -c Release. The core and tests run on Linux. WPF can be compiled from Linux but must be launched on Windows.
+
+Use scripts/package.sh with Bash, .NET SDK, Python 3 and NSIS 3 to cross-publish to artifacts/win-x64 and create the per-user installer. scripts/Verify-Windows.ps1 runs an install/startup/uninstall test in a clean Windows account. See docs/PROGRESS.md for verification status and CLAUDE.md for agent collaboration.

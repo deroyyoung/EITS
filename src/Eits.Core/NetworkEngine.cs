@@ -1,0 +1,141 @@
+using System.Net;
+using System.Net.Sockets;
+
+namespace Eits.Core;
+
+public record PacketResult(bool Success, string Message, IReadOnlyList<string> Trace)
+{
+    public override string ToString() => $"{(Success ? "PASS" : "FAIL")}  {Message}";
+}
+public sealed class NetworkEngine(LabState lab)
+{
+    public record Interface(Device Device, Link? Cable, Addressing Address);
+    public record L2Hop(Interface Interface, IReadOnlyList<string> Path);
+    public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
+        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).Select(l => new Interface(d, l, l.At(d.Id).Network))
+        : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
+    bool Active(Link l) => l.Enabled && l.PortA.Enabled && l.PortB.Enabled && lab.Get(l.A).Online && lab.Get(l.B).Online;
+    // VLAN tags exist only on trunk wires; access ports classify incoming untagged traffic.
+    public IEnumerable<L2Hop> Neighbors(Interface origin)
+    {
+        var start = origin.Cable;
+        if (start is null || !Active(start)) yield break;
+        var seen = new HashSet<(Guid, int)>();
+        var found = new HashSet<(Guid, Guid)>();
+        var queue = new Queue<(Guid from, Link wire, int? tag, string[] path)>();
+        queue.Enqueue((origin.Device.Id, start, null, []));
+        while (queue.TryDequeue(out var frame))
+        {
+            var next = lab.Get(frame.wire.Other(frame.from));
+            var port = frame.wire.At(next.Id);
+            if (next.Kind != DeviceKind.Switch)
+            {
+                if (frame.tag is null && next != origin.Device && found.Add((next.Id, frame.wire.Id)))
+                    yield return new L2Hop(new Interface(next, frame.wire, next.IsGateway ? port.Network : next.Network), [..frame.path, next.Name]);
+                continue;
+            }
+            int vlan;
+            if (port.TaggedVlans.Count > 0)
+            {
+                if (frame.tag is not int tag || !port.TaggedVlans.Contains(tag)) continue;
+                vlan = tag;
+            }
+            else
+            {
+                if (frame.tag is not null) continue;
+                vlan = port.AccessVlan;
+            }
+            if (!seen.Add((next.Id, vlan))) continue;
+            var path = frame.path.Append($"{next.Name} [VLAN {vlan}]").ToArray();
+            foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l)))
+            {
+                var outgoing = wire.At(next.Id);
+                if (outgoing.TaggedVlans.Count > 0 && outgoing.TaggedVlans.Contains(vlan))
+                    queue.Enqueue((next.Id, wire, vlan, path));
+                else if (outgoing.TaggedVlans.Count == 0 && outgoing.AccessVlan == vlan)
+                    queue.Enqueue((next.Id, wire, null, path));
+            }
+        }
+    }
+    public PacketResult Send(Device source, string target, Traffic traffic = Traffic.Icmp)
+    {
+        var trace = new List<string>();
+        PacketResult Fail(string message) => new(false, message, trace);
+        if (!source.Online) return Fail($"{source.Name} is offline.");
+        if (!IpMath.Parse(target, out var destination))
+        {
+            var named = lab.Find(target);
+            if (named is null) return Fail($"Unknown destination '{target}'. Use an IP address or topology device name.");
+            destination = Interfaces(named).SelectMany(i => new[] { i.Address.IPv4, i.Address.IPv6 })
+                .Select(t => IpMath.Parse(t, out var ip) ? ip : null).FirstOrDefault(ip => ip is not null) ?? IPAddress.None;
+            if (destination.Equals(IPAddress.None)) return Fail($"{named.Name} has no address.");
+        }
+        bool v6 = destination.AddressFamily == AddressFamily.InterNetworkV6;
+        var initial = Select(source, destination, v6);
+        if (initial is null || !IpMath.Parse(initial.Value.output.Address.Ip(v6), out var origin))
+            return Fail($"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.");
+        if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]);
+        trace.Add($"{source.Name}  {origin} → {destination}  {traffic}");
+        var outbound = Walk(source, origin, destination, traffic, trace);
+        if (outbound.node is null) return Fail(outbound.error);
+        trace.Add("Reply");
+        var inbound = Walk(outbound.node, destination, origin, traffic, trace);
+        return inbound.node == source
+            ? new(true, $"{outbound.node.Name} replied from {destination}.", trace)
+            : Fail($"Reply failed: {(string.IsNullOrEmpty(inbound.error) ? "reply reached a different device" : inbound.error)}");
+    }
+    (Device? node, string error) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace)
+    {
+        var current = start;
+        var visited = new HashSet<Guid>();
+        bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
+        string resolution = v6 ? "Neighbor Discovery" : "ARP";
+        for (int hop = 0; hop < 24; hop++)
+        {
+            if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.");
+            var selection = Select(current, target, v6);
+            if (selection is not { } route) return (null, $"{current.Name} has no route to {target}.");
+            var candidates = Neighbors(route.output).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next)).Take(2).ToArray();
+            if (candidates.Length != 1)
+                return (null, $"{current.Name}: {resolution} for {route.next} {(candidates.Length == 0 ? "got no reply" : "found duplicate addresses")}.");
+            var next = candidates[0];
+            trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path)}");
+            current = next.Interface.Device;
+            if (route.next.Equals(target)) return (current, "");
+            if (!current.IsGateway) return (null, $"{current.Name} cannot forward packets.");
+            if (current.Kind == DeviceKind.Firewall)
+            {
+                var rule = current.Rules.FirstOrDefault(r => (r.Protocol is null || r.Protocol == protocol) &&
+                    MatchRule(r.Source, origin) && MatchRule(r.Destination, target));
+                if (rule?.Allow != true) return (null, $"{current.Name} blocked {protocol} ({(rule is null ? "default deny" : "matched deny")}).");
+                trace.Add($"{current.Name}: allowed {protocol}");
+            }
+        }
+        return (null, "Hop limit exceeded.");
+    }
+    static bool MatchRule(string pattern, IPAddress address) => pattern == "*" ||
+        (IpMath.Cidr(pattern, out var net, out var bits) && IpMath.Matches(address, net, bits));
+    (Interface output, IPAddress next)? Select(Device source, IPAddress target, bool v6)
+    {
+        var interfaces = Interfaces(source).Where(i => IpMath.Parse(i.Address.Ip(v6), out var ip) && ip.AddressFamily == target.AddressFamily).ToArray();
+        var candidates = new List<(Interface output, IPAddress next, int bits, bool connected)>();
+        foreach (var i in interfaces)
+        {
+            IpMath.Parse(i.Address.Ip(v6), out var ip);
+            if (IpMath.Matches(target, ip, i.Address.Prefix(v6))) candidates.Add((i, target, i.Address.Prefix(v6), true));
+            if (IpMath.Parse(i.Address.Gateway(v6), out var gateway) && IpMath.Matches(gateway, ip, i.Address.Prefix(v6)) && !gateway.Equals(ip))
+                candidates.Add((i, gateway, 0, false));
+        }
+        if (source.IsGateway)
+        foreach (var route in source.Routes)
+        {
+            if (!IpMath.Cidr(route.Network, out var net, out int bits) || !IpMath.Matches(target, net, bits) || !IpMath.Parse(route.NextHop, out var next)) continue;
+            var eligible = interfaces.Where(i => IpMath.Parse(i.Address.Ip(v6), out var ip) && !ip.Equals(next) && IpMath.Matches(next, ip, i.Address.Prefix(v6)))
+                .OrderByDescending(i => i.Address.Prefix(v6)).FirstOrDefault();
+            if (eligible is not null) candidates.Add((eligible, next, bits, false));
+        }
+        if (candidates.Count == 0) return null;
+        var best = candidates.OrderByDescending(c => c.bits).ThenByDescending(c => c.connected).First();
+        return (best.output, best.next);
+    }
+}

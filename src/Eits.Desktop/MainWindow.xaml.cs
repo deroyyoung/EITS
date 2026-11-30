@@ -1,0 +1,467 @@
+using System.Globalization;
+using System.IO;
+using System.Net.Sockets;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using Eits.Core;
+using Microsoft.Win32;
+
+namespace Eits.Desktop;
+
+public partial class MainWindow : Window
+{
+    LabState lab = new();
+    Device? device;
+    Link? link;
+    Device? cableStart;
+    bool cableMode;
+    string? path;
+    int savedRevision;
+    MouseDrag? drag;
+    readonly Dictionary<Guid, (Line Visible,Line Hit)> lines = [];
+    readonly Dictionary<Guid, Border> cards = [];
+    const double CardW = 132, CardH = 65;
+    sealed record MouseDrag(Device Device,Border Card,Point Down,double X,double Y);
+    static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
+    static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
+    static readonly string[] Addresses = ["","24","","","64","",""];
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        foreach (var kind in Enum.GetValues<DeviceKind>())
+        {
+            var chip = new Button {
+                Content = kind==DeviceKind.Server?"Windows Server":kind.ToString(), HorizontalContentAlignment=HorizontalAlignment.Left,
+                Margin=new Thickness(0,0,0,7),ToolTip=$"Click or drag to add a {kind}."
+            };
+            Point down = default; bool dragging = false;
+            chip.PreviewMouseLeftButtonDown += (_,e)=> {down=e.GetPosition(chip); dragging=false;};
+            chip.PreviewMouseMove += (_,e)=> {
+                var delta=e.GetPosition(chip)-down;
+                if (e.LeftButton==MouseButtonState.Pressed && !dragging && delta.Length>8)
+                {
+                    dragging=true; DragDrop.DoDragDrop(chip,new DataObject("EITS.DeviceKind",kind.ToString()),DragDropEffects.Copy);
+                }
+            };
+            chip.Click += (_,_)=> { if (!dragging) AddDevice(kind, VisiblePosition()); dragging=false; };
+            Palette.Children.Add(chip);
+        }
+        Replace(Exercises.Create(Exercises.Office),null);
+        Status.Text="Start with the Sales onboarding brief, or open a blank lab with New.";
+        Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
+    }
+    Brush Theme(string name) => (Brush)FindResource(name);
+    static Brush Hue(DeviceKind k) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(k switch {
+        DeviceKind.Router=>"#BCA4FF",DeviceKind.Switch=>"#73DDCF",DeviceKind.Firewall=>"#FFB781",DeviceKind.Server=>"#8EBFFF",DeviceKind.Computer=>"#A6DF9A",_=>"#EDB5DF"
+    }));
+    static string KindLabel(DeviceKind k) => k switch { DeviceKind.Server=>"SERVER 2022",DeviceKind.Computer=>"WORKSTATION",_=>k.ToString().ToUpperInvariant() };
+    void Say(string message)=>Status.Text=message;
+    void Guard(Action action)
+    {
+        try { action(); }
+        catch(Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or JsonException or UnauthorizedAccessException or System.Security.SecurityException)
+        { Say(ex.Message); MessageBox.Show(this,ex.Message,"Enterprise IT Simulator",MessageBoxButton.OK,MessageBoxImage.Warning); }
+    }
+    void Replace(LabState next,string? file)
+    {
+        lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
+        Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
+        GradeOutput.Text=""; TraceOutput.Text=""; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
+        CommandInput.Clear(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
+        Brief.Text=Exercises.Brief(lab.Exercise); Draw();
+        Say($"Opened {lab.Name}.");
+    }
+    bool CanReplace()
+    {
+        if (lab.Revision==savedRevision) return true;
+        return MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
+            "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+    }
+    void NewClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(new(),null); }
+    void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
+    void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
+    void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
+        if (!CanReplace()) return;
+        var dialog=new OpenFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json|JSON (*.json)|*.json",CheckFileExists=true};
+        if(dialog.ShowDialog(this)==true) Replace(Persistence.Read(dialog.FileName),dialog.FileName);
+    });
+    void SaveClick(object sender,RoutedEventArgs e)=>Guard(()=>{
+        if(path is null)
+        {
+            var dialog=new SaveFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json",DefaultExt=".eits.json",AddExtension=true,FileName=lab.Name,InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
+            if(dialog.ShowDialog(this)!=true) return;
+            Persistence.Write(dialog.FileName,lab); path=dialog.FileName;
+        }
+        else Persistence.Write(path,lab);
+        savedRevision=lab.Revision; Titles(); Say($"Saved {System.IO.Path.GetFileName(path)}.");
+    });
+    void Titles()
+    {
+        ProjectLabel.Text=$"{lab.Name}   •   v0.1.0{(lab.Revision!=savedRevision?"   •   Unsaved":"")}";
+        CanvasLabel.Text=$"TOPOLOGY     {lab.Devices.Count} DEVICES  /  {lab.Links.Count} CABLES";
+        if (cableMode) CanvasLabel.Text=cableStart is null?"CABLE MODE   •   PICK FIRST DEVICE":$"CABLE MODE   •   {cableStart.Name} → PICK SECOND DEVICE";
+    }
+    void UpdateLog()=>LogList.ItemsSource=lab.Events.AsEnumerable().Reverse().ToArray();
+    void Draw()
+    {
+        Board.Children.Clear(); lines.Clear(); cards.Clear();
+        foreach(var l in lab.Links)
+        {
+            var active=l.Enabled&&l.PortA.Enabled&&l.PortB.Enabled&&lab.Get(l.A).Online&&lab.Get(l.B).Online;
+            var stroke=link==l?Theme("Accent"):active?(Brush)new SolidColorBrush(Color.FromRgb(86,124,158)):Brushes.IndianRed;
+            var visible=new Line{Stroke=stroke,StrokeThickness=link==l?3:2,IsHitTestVisible=false};
+            if(!active) visible.StrokeDashArray=new DoubleCollection{5,3};
+            var hit=new Line{Stroke=Brushes.Transparent,StrokeThickness=15,Cursor=Cursors.Hand,ToolTip=$"{lab.Get(l.A).Name} ↔ {lab.Get(l.B).Name} · {(active?"up":"down")}"};
+            hit.MouseLeftButtonDown+=(_,e)=>{ e.Handled=true; ResetCable(); device=null; link=l; InspectorTabs.SelectedItem=ConfigTab; Draw(); };
+            lines[l.Id]=(visible,hit); Board.Children.Add(visible); Board.Children.Add(hit); Position(l);
+        }
+        foreach(var d in lab.Devices)
+        {
+            var accent=Hue(d.Kind);
+            var card=new Border {
+                Width=CardW,Height=CardH,Background=Theme("Raised"),BorderBrush=device==d||cableStart==d?accent:Theme("Stroke"),
+                BorderThickness=new Thickness(device==d||cableStart==d?2:1),CornerRadius=new CornerRadius(8),
+                Cursor=cableMode?Cursors.Cross:Cursors.SizeAll,Opacity=d.Online?1:0.60,Focusable=true,
+                ToolTip=$"{d.Name} • {KindLabel(d.Kind)}"
+            };
+            var stack=new StackPanel{Margin=new Thickness(9,6,7,1)};
+            stack.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=10,FontWeight=FontWeights.SemiBold});
+            stack.Children.Add(new TextBlock{Text=d.Name,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=10,TextTrimming=TextTrimming.CharacterEllipsis});
+            card.Child=stack; cards[d.Id]=card; Board.Children.Add(card); Place(d,card);
+            card.MouseLeftButtonDown+=(_,e)=>{e.Handled=true; if(cableMode){CablePick(d);return;} device=d;link=null; SelectionEmphasis(); Inspector(); var point=e.GetPosition(Board); drag=new(d,card,point,d.X,d.Y); card.Focus(); card.CaptureMouse();};
+            card.MouseMove+=(_,e)=> { if(drag is not { } move || move.Card!=card || e.LeftButton!=MouseButtonState.Pressed) return;
+                var offset=e.GetPosition(Board)-move.Down;
+                d.X=Math.Clamp(move.X+offset.X,0,3698);d.Y=Math.Clamp(move.Y+offset.Y,0,2600); Place(d,card);
+                foreach(var l in lab.Links.Where(x=>x.Has(d.Id))) Position(l);
+            };
+            card.MouseLeftButtonUp+=(_,e)=>{ if(drag?.Card!=card)return; e.Handled=true; FinishDrag(card); card.ReleaseMouseCapture(); };
+            card.LostMouseCapture+=(_,_)=>FinishDrag(card);
+            card.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){if(cableMode)CablePick(d);else{device=d;link=null;SelectionEmphasis();Inspector();} e.Handled=true;}};
+        }
+        Titles(); UpdateLog(); Inspector();
+    }
+    void FinishDrag(Border card)
+    {
+        if(drag is not { } move||move.Card!=card) return;
+        drag=null;
+        if(move.Device.X!=move.X||move.Device.Y!=move.Y){lab.Touch();Titles();}
+    }
+    void SelectionEmphasis()
+    {
+        foreach(var d in lab.Devices)
+        {
+            var card=cards[d.Id]; card.BorderBrush=device==d?Hue(d.Kind):Theme("Stroke");
+            card.BorderThickness=new Thickness(device==d?2:1);
+        }
+        foreach(var l in lab.Links)
+        {
+            var line=lines[l.Id].Visible;
+            var active=l.Enabled&&l.PortA.Enabled&&l.PortB.Enabled&&lab.Get(l.A).Online&&lab.Get(l.B).Online;
+            line.Stroke=active?new SolidColorBrush(Color.FromRgb(86,124,158)):Brushes.IndianRed;
+            line.StrokeThickness=2;
+        }
+    }
+    static void Place(Device d,Border card){Canvas.SetLeft(card,d.X);Canvas.SetTop(card,d.Y);}
+    void Position(Link l)
+    {
+        var a=lab.Get(l.A); var b=lab.Get(l.B); var p=lines[l.Id];
+        foreach (var v in new[]{p.Visible,p.Hit}) {v.X1=a.X+CardW/2;v.Y1=a.Y+CardH/2;v.X2=b.X+CardW/2;v.Y2=b.Y+CardH/2;}
+    }
+    Point VisiblePosition()
+    {
+        var origin=new Point(Viewport.HorizontalOffset/Zoom.ScaleX+22,Viewport.VerticalOffset/Zoom.ScaleY+25);
+        for(int i=0;i<128;i++)
+        {
+            var p=new Point(origin.X+(i%4)*142,origin.Y+(i/4)*75);
+            if(!lab.Devices.Any(d=>Math.Abs(d.X-p.X)<CardW&&Math.Abs(d.Y-p.Y)<CardH)) return p;
+        }
+        return origin;
+    }
+    void AddDevice(DeviceKind kind,Point position)
+    {
+        if(lab.Devices.Count>=128){Say("This lab already has the 128-device maximum.");return;}
+        ResetCable(); link=null;device=lab.Add(kind,Math.Clamp(position.X,0,3698),Math.Clamp(position.Y,0,2600));
+        InspectorTabs.SelectedItem=ConfigTab;Draw();Say($"Added {device.Name}.");
+    }
+    void BoardDragOver(object sender,DragEventArgs e) {e.Effects=e.Data.GetDataPresent("EITS.DeviceKind")?DragDropEffects.Copy:DragDropEffects.None;e.Handled=true;}
+    void BoardDrop(object sender,DragEventArgs e)
+    {
+        if(e.Data.GetData("EITS.DeviceKind") is string name && Enum.TryParse<DeviceKind>(name,out var kind) && Enum.IsDefined(kind))
+        { var point=e.GetPosition(Board);AddDevice(kind,new Point(point.X-CardW/2,point.Y-CardH/2));e.Handled=true; }
+    }
+    void BoardClick(object sender,MouseButtonEventArgs e){ device=null;link=null;ResetCable();Draw(); }
+    void ResetCable(){cableMode=false;cableStart=null;CableModeButton.Content="Connect cable";}
+    void CableModeClick(object sender,RoutedEventArgs e)
+    {
+        if(cableMode) ResetCable();
+        else {cableMode=true;cableStart=null; CableModeButton.Content="Cancel cable";link=null;}
+        Draw();
+    }
+    void CablePick(Device d)
+    {
+        if (cableStart is null) { cableStart=d;Draw();return; }
+        Guard(()=>{
+            if(lab.Links.Count>=512) throw new InvalidOperationException("This lab already has the 512-cable maximum.");
+            link=lab.Connect(cableStart,d);device=null;ResetCable();InspectorTabs.SelectedItem=ConfigTab;Draw();Say("Cable connected.");
+        });
+    }
+    void DeleteClick(object sender,RoutedEventArgs e)
+    {
+        if(link is { } l) {lab.Links.Remove(l);lab.Log("Topology","Removed selected cable.");}
+        else if(device is { } d)
+        {
+            if (MessageBox.Show(this,$"Remove {d.Name} and its cables?","Delete device",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            lab.Links.RemoveAll(x=>x.Has(d.Id));lab.Devices.Remove(d);
+            foreach(var node in lab.Devices){node.Server.Scope?.Leases.Remove(d.Id);node.Server.Directory?.Computers.RemoveAll(c=>c.Id==d.Id);}
+            lab.Log("Topology",$"Removed {d.Name} and its cables.");
+        }
+        else {Say("Select a device or cable to delete.");return;}
+        device=null;link=null;ResetCable();Draw();
+    }
+    void SetZoom(double value){Zoom.ScaleX=Zoom.ScaleY=Math.Clamp(value,0.5,1.75);ZoomLabel.Text=$"{Zoom.ScaleX:P0}";}
+    void ZoomInClick(object sender,RoutedEventArgs e)=>SetZoom(Zoom.ScaleX+0.125);
+    void ZoomOutClick(object sender,RoutedEventArgs e)=>SetZoom(Zoom.ScaleX-0.125);
+    void GradeClick(object sender,RoutedEventArgs e)
+    {
+        var result=Exercises.Grade(lab);Workbench.SelectedItem=LabTab;
+        GradeOutput.Text=result.Count==0?"Free build has no grade. Open a practice lab."
+            :$"{result.Count(x=>x.Pass)} / {result.Count} objectives met\n"+string.Join("\n",result.Select(x=>$"{(x.Pass?"PASS":"TODO")}  {x.Label}"));
+        UpdateLog();Titles();Say("Grade updated.");
+    }
+    void PacketKey(object sender,KeyEventArgs e){if(e.Key==Key.Enter){PacketClick(sender,e);e.Handled=true;}}
+    void PacketClick(object sender,RoutedEventArgs e)
+    {
+        if(device is not {} d){Say("Select a source device first.");return;}
+        if(string.IsNullOrWhiteSpace(PacketTarget.Text)){Say("Enter the destination address or device name.");return;}
+        var p=new NetworkEngine(lab).Send(d,PacketTarget.Text.Trim());
+        TraceOutput.Text=p+Environment.NewLine+string.Join(Environment.NewLine,p.Trace);Workbench.SelectedItem=PacketsTab;
+        lab.Log(d.Name,p.ToString());UpdateLog();Titles();Say(p.ToString());
+    }
+    void CommandKey(object sender,KeyEventArgs e){if(e.Key==Key.Enter){RunCommandClick(sender,e);e.Handled=true;}}
+    void RunCommandClick(object sender,RoutedEventArgs e)
+    {
+        var command=CommandInput.Text.Trim();CommandInput.Clear();
+        if(command.Length==0)return;
+        var output=new LabShell(lab).Run(device,command);
+        PrintConsole($"> {(LabShell.IsSecret(command)?"[credential command hidden]":command)}\n{output}");
+        Draw();CommandInput.Focus(); Say(output.Split('\n')[0]);
+    }
+    void PrintConsole(string output)
+    {
+        if(ConsoleOutput.Text.Length>35000)ConsoleOutput.Text=ConsoleOutput.Text[^18000..];
+        ConsoleOutput.AppendText(Environment.NewLine+output+Environment.NewLine);ConsoleOutput.ScrollToEnd();
+    }
+    void HelpClick(object sender,RoutedEventArgs e)=>PrintConsole(LabShell.Help);
+    void ClearClick(object sender,RoutedEventArgs e)=>ConsoleOutput.Clear();
+
+    void Label(StackPanel panel,string text,bool header=false)
+    {
+        var label=new TextBlock{Text=text,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,header?11:4,0,3)};
+        if(header)label.Style=(Style)FindResource("Caption");
+        panel.Children.Add(label);
+    }
+    void ActionButton(StackPanel panel,string title,Action action)
+    {
+        var b=new Button{Content=title,Margin=new Thickness(0,8,0,4),HorizontalContentAlignment=HorizontalAlignment.Left};
+        b.Click+=(_,_)=>Guard(action);panel.Children.Add(b);
+    }
+    Func<string> Field(StackPanel panel,string label,string initial="",bool secret=false)
+    {
+        Label(panel,label,true);
+        if(secret)
+        {
+            var box=new PasswordBox{MaxLength=128};System.Windows.Automation.AutomationProperties.SetName(box,label);panel.Children.Add(box);
+            return ()=>box.Password;
+        }
+        var tb=new TextBox{Text=initial,MaxLength=256};System.Windows.Automation.AutomationProperties.SetName(tb,label);panel.Children.Add(tb);
+        return ()=>tb.Text.Trim();
+    }
+    static void Need(bool ok,string error){if(!ok)throw new InvalidOperationException(error);}
+    Func<Addressing> AddressEditor(StackPanel panel,Addressing existing)
+    {
+        string[] values=[existing.IPv4,existing.Prefix4.ToString(Invariant),existing.Gateway4,existing.IPv6,existing.Prefix6.ToString(Invariant),existing.Gateway6,existing.Dns];
+        var fields=AddressLabels.Select((label,i)=>Field(panel,label,values[i])).ToArray();
+        return ()=>{
+            var v=fields.Select(f=>f()).ToArray();
+            bool Family(string t,AddressFamily family)=>t.Length==0||IpMath.Parse(t,out var ip)&&ip.AddressFamily==family;
+            Need(Family(v[0],AddressFamily.InterNetwork)&&Family(v[2],AddressFamily.InterNetwork),"Enter valid IPv4 addresses.");
+            Need(Family(v[3],AddressFamily.InterNetworkV6)&&Family(v[5],AddressFamily.InterNetworkV6),"Enter valid IPv6 addresses.");
+            Need(v[6]==""||IpMath.Parse(v[6],out _),"Enter a valid DNS server IP.");
+            Need(int.TryParse(v[1],out int a)&&a is >=0 and <=32,"IPv4 prefix must be 0–32.");
+            Need(int.TryParse(v[4],out int b)&&b is >=0 and <=128,"IPv6 prefix must be 0–128.");
+            return new Addressing{IPv4=v[0],Prefix4=a,Gateway4=v[2],IPv6=v[3],Prefix6=b,Gateway6=v[5],Dns=v[6]};
+        };
+    }
+    void Inspector()
+    {
+        ConfigPane.Children.Clear();ToolsPane.Children.Clear();
+        if(link is { } selected)
+        {
+            var a=lab.Get(selected.A);var b=lab.Get(selected.B);
+            SelectionTitle.Text="Ethernet cable";SelectionDetail.Text=$"{a.Name} ↔ {b.Name}";
+            var enabled=new CheckBox{Content="Cable connected",IsChecked=selected.Enabled}; ConfigPane.Children.Add(enabled);
+            var left=PortEditor(a,selected.PortA);var right=PortEditor(b,selected.PortB);
+            ActionButton(ConfigPane,"Apply cable & ports",()=>{
+                var x=left();var y=right();
+                selected.Enabled=enabled.IsChecked==true;selected.PortA=x;selected.PortB=y;
+                lab.Log("Topology",$"Updated cable {a.Name} ↔ {b.Name}.");Draw();Say("Cable settings saved.");
+            });
+            Label(ToolsPane,"Select a server or endpoint for role and client tools.");
+            return;
+        }
+        if(device is not {} d){SelectionTitle.Text="Nothing selected";SelectionDetail.Text="Select a device or cable on the canvas.";Label(ConfigPane,"Device and port settings show here.");Label(ToolsPane,"Server and workstation tools show here.");return;}
+        SelectionTitle.Text=d.Name;SelectionDetail.Text=$"{KindLabel(d.Kind)}  •  {(d.Online?"Online":"Offline")}"+(d.Domain!=""?$"  •  {d.Domain}":"");
+        var name=Field(ConfigPane,"Device name",d.Name);
+        var online=new CheckBox{Content="Power on",IsChecked=d.Online};ConfigPane.Children.Add(online);
+        Func<Addressing>? address=null;
+        if(d.IsGateway) Label(ConfigPane,"Set interface addresses on each cable. Static routes use next hops on a directly connected subnet.");
+        else if(d.Kind==DeviceKind.Switch) Label(ConfigPane,"Set VLANs on each cable port. Leave tagged VLANs blank for access mode.");
+        else address=AddressEditor(ConfigPane,d.Network);
+        ActionButton(ConfigPane,"Apply device configuration",()=>{
+            var updated=name();
+            Need(updated.Length is >0 and <=64&&updated.All(c=>char.IsAsciiLetterOrDigit(c)||c is '-' or '_'),"Use a device name up to 64 letters, numbers, hyphens or underscores.");
+            Need(lab.Find(updated) is null || lab.Find(updated)==d,"A device already has that name.");
+            var assigned=address?.Invoke();
+            if(assigned is not null)d.Network=assigned;
+            if(d.Name!=updated)
+                foreach(var domain in lab.Devices.Select(n=>n.Server.Directory).OfType<DirectoryDomain>())
+                    for(var i=0;i<domain.Computers.Count;i++)if(domain.Computers[i].Id==d.Id)domain.Computers[i]=domain.Computers[i] with {Name=updated};
+            d.Name=updated;d.Online=online.IsChecked==true;
+            if(!d.Online)d.SignedIn="";
+            lab.Log(d.Name,"Updated device configuration.");Draw();Say("Device settings saved.");
+        });
+        if(d.IsGateway) GatewayEditor(d);
+        AdminTools(d);
+    }
+    Func<Port> PortEditor(Device owner,Port port)
+    {
+        Label(ConfigPane,owner.Name.ToUpperInvariant()+" PORT",true);
+        var enabled=new CheckBox{Content="Port enabled",IsChecked=port.Enabled};ConfigPane.Children.Add(enabled);
+        Func<string>? access=null,tagged=null;
+        if(owner.Kind==DeviceKind.Switch)
+        {
+            access=Field(ConfigPane,"Access VLAN",port.AccessVlan.ToString(Invariant));
+            tagged=Field(ConfigPane,"Tagged VLANs, comma-separated",string.Join(",",port.TaggedVlans));
+        }
+        var ip=owner.IsGateway?AddressEditor(ConfigPane,port.Network):null;
+        return ()=>{
+            int vlan=1;var tags=new List<int>();
+            if(access is not null && tagged is not null)
+            {
+                Need(int.TryParse(access(),out vlan)&&vlan is >=1 and <=4094,"Access VLAN must be 1–4094.");
+                foreach(var t in tagged().Split(',',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries))
+                {
+                    Need(int.TryParse(t,out var parsed)&&parsed is >=1 and <=4094,"Tagged VLANs must be comma-separated IDs from 1 to 4094.");
+                    if(!tags.Contains(parsed)) tags.Add(parsed);
+                }
+            }
+            return new Port{Enabled=enabled.IsChecked==true,AccessVlan=vlan,TaggedVlans=tags,Network=ip?.Invoke()??port.Network};
+        };
+    }
+    void GatewayEditor(Device d)
+    {
+        Label(ConfigPane,"STATIC ROUTES",true);
+        var i=0;
+        foreach(var route in d.Routes.ToArray())
+        {
+            var index=i++;ActionButton(ConfigPane,$"Remove {route.Network} via {route.NextHop}",()=>{d.Routes.RemoveAt(index);lab.Log(d.Name,"Removed static route.");Draw();});
+        }
+        var cidr=Field(ConfigPane,"Destination prefix","");var hop=Field(ConfigPane,"Next-hop IP","");
+        ActionButton(ConfigPane,"Add static route",()=>{
+            var destination=cidr();var next=hop();
+            Need(IpMath.Cidr(destination,out var network,out var bits)&&IpMath.Parse(next,out var nextIp)&&network.AddressFamily==nextIp.AddressFamily,"Enter a valid prefix and a next hop in the same address family.");
+            var canonical=$"{IpMath.FirstAddress(network,bits)}/{bits}";
+            d.Routes.RemoveAll(r=>r.Network==canonical);d.Routes.Add(new(canonical,next));lab.Log(d.Name,$"Added route {canonical} via {next}.");Draw();
+        });
+        if(d.Kind!=DeviceKind.Firewall)return;
+        Label(ConfigPane,"FIREWALL • FIRST MATCH, DEFAULT DENY",true);
+        foreach(var rule in d.Rules.ToArray())
+            ActionButton(ConfigPane,$"Remove {(rule.Allow?"Allow":"Deny")} {rule.Protocol?.ToString()??"Any"}\n{rule.Source} → {rule.Destination}",()=>{d.Rules.Remove(rule);lab.Log(d.Name,"Removed firewall rule.");Draw();});
+        var from=Field(ConfigPane,"Source CIDR or *","*");var to=Field(ConfigPane,"Destination CIDR or *","*");
+        var protocol=Field(ConfigPane,"Protocol (*, Icmp, Dns, Directory, Smb)","Icmp");
+        var allow=new CheckBox{Content="Allow matching packets",IsChecked=true};ConfigPane.Children.Add(allow);
+        ActionButton(ConfigPane,"Append rule",()=>{
+            var s=from();var t=to();var p=protocol();Traffic? traffic=null;
+            Need((s=="*"||IpMath.Cidr(s,out _,out _))&&(t=="*"||IpMath.Cidr(t,out _,out _)),"Use * or a valid CIDR prefix.");
+            if(p!="*"){Need(Enum.TryParse<Traffic>(p,true,out var requested)&&Enum.IsDefined(requested),"Unknown protocol.");traffic=requested;}
+            d.Rules.Add(new(s,t,traffic,allow.IsChecked==true));lab.Log(d.Name,"Appended firewall rule.");Draw();
+        });
+    }
+
+    void AdminTools(Device d)
+    {
+        var svc=new WindowsServices(lab);
+        void Change(string title,string[] labels,string[] initial,Action<string[]> action,int secret=-1)
+        {
+            var expandable=new Expander{Header=title,Foreground=Theme("Text"),Margin=new Thickness(0,7,0,3)};
+            var box=new StackPanel{Margin=new Thickness(4,2,0,4)};expandable.Content=box;ToolsPane.Children.Add(expandable);
+            var f=labels.Select((n,i)=>Field(box,n,initial.Length>i?initial[i]:"",i==secret)).ToArray();
+            ActionButton(box,"Apply",()=>{action(f.Select(x=>x()).ToArray());Draw();Say($"{title}: done.");});
+        }
+        void Builtin(string title,string command)
+        {ActionButton(ToolsPane,title,()=>{Workbench.SelectedItem=ConsoleTab;PrintConsole($"> {command}\n{new LabShell(lab).Run(d,command)}");UpdateLog();Titles();});}
+        if(d.Kind==DeviceKind.Server)
+        {
+            Label(ToolsPane,$"Roles: {(d.Server.Directory is null?"No AD DS":d.Server.Directory.Name)} · DNS {(d.Server.DnsEnabled?"on":"off")} · DHCP {(d.Server.Scope is null?"off":"on")} · {d.Server.Shares.Count} share(s)");
+            if(d.Server.Directory is null)Change("Promote to domain controller",["Domain DNS name"],["corp.test"],x=>svc.CreateDomain(d,x[0]));
+            else
+            {
+                var a=d.Server.Directory;
+                Label(ToolsPane,$"{a.Ous.Count} OUs · {a.Users.Count} users · {a.Groups.Count} groups · {a.Computers.Count} computers",true);
+                Change("Create organizational unit",["OU"],[],x=>svc.AddOu(d,x[0]));
+                Change("Create lab user",["Username","OU","Invented lab password"],["","Users"],x=>svc.AddUser(d,x[0],x[1],x[2]),2);
+                Change("Create security group",["Group"],[],x=>svc.AddGroup(d,x[0]));
+                Change("Add group member",["Group","User"],[],x=>svc.AddMember(d,x[0],x[1]));
+                Change("Create and link Group Policy",["Policy name","OU","Setting key","Setting value"],[],x=>svc.SetPolicy(d,x[0],x[1],x[2],x[3]));
+            }
+            if(!d.Server.DnsEnabled)ActionButton(ToolsPane,"Enable DNS",()=>{svc.DnsEnable(d);Draw();});
+            Change("Add DNS A / AAAA record",["DNS name","Address"],[],x=>svc.DnsAdd(d,x[0],x[1]));
+            Change("Configure IPv4 DHCP scope",["Start IP","End IP","Prefix","Gateway (optional)","DNS (optional)"],["","","24","",d.Network.IPv4],x=>{
+                Need(int.TryParse(x[2],out var bits),"Prefix must be a number.");svc.SetScope(d,x[0],x[1],bits,x[3],x[4]);});
+            Change("Create file share",["Share name"],[],x=>svc.Share(d,x[0]));
+            Change("Set share or NTFS permission",["Share name","Layer: Share or NTFS","User, group, or Everyone","Right: Read or Write","Effect: Allow or Deny"],["","Share","","Read","Allow"],x=>{
+                Need(x[1].Equals("Share",StringComparison.OrdinalIgnoreCase)||x[1].Equals("NTFS",StringComparison.OrdinalIgnoreCase),"Use Share or NTFS.");
+                Need(Enum.TryParse<Access>(x[3],true,out var right)&&Enum.IsDefined(right),"Use Read or Write.");
+                Need(x[4].Equals("Allow",StringComparison.OrdinalIgnoreCase)||x[4].Equals("Deny",StringComparison.OrdinalIgnoreCase),"Use Allow or Deny.");
+                svc.SetAcl(d,x[0],x[1].Equals("NTFS",StringComparison.OrdinalIgnoreCase),x[2],right,x[4].Equals("Allow",StringComparison.OrdinalIgnoreCase));
+            });
+            Builtin("Show DNS records","Get-DnsServerResourceRecord");
+            Builtin("Show DHCP scope","Get-DhcpServerv4Scope");
+            Builtin("Show shares","Get-SmbShare");
+        }
+        if(d.Kind is DeviceKind.Computer or DeviceKind.Printer || d.Kind==DeviceKind.Server&&d.Server.Directory is null)
+        {
+            if(d.Kind!=DeviceKind.Server)ActionButton(ToolsPane,"Renew IPv4 DHCP lease",()=>{var ip=svc.Renew(d);Draw();Say($"Lease received: {ip}.");});
+            if(d.Kind!=DeviceKind.Printer)
+            {
+                Label(ToolsPane,d.SignedIn==""?"No user signed in.":$"Signed in as {d.SignedIn}.");
+                Change("Join simulated domain",["Domain","Computer OU"],["corp.test","Computers"],x=>svc.Join(d,x[0],x[1]));
+                Change("Sign in with lab account",["Username","Invented lab password"],[],x=>svc.SignIn(d,x[0],x[1]),1);
+                if(d.SignedIn!="")ActionButton(ToolsPane,"Sign out",()=>{d.SignedIn="";Draw();});
+                Builtin("Show applied policy","gpresult /r");
+                Change("Check file share access",["Server device name","Share name","Right: Read or Write"],["SRV01","Sales","Read"],x=>{
+                    var server=lab.Find(x[0])??throw new InvalidOperationException("Server not found.");
+                    Need(Enum.TryParse<Access>(x[2],true,out var right)&&Enum.IsDefined(right),"Use Read or Write.");
+                    var ok=svc.AccessShare(d,server,x[1],right);PrintConsole(ok?"Access granted.":"Access denied.");Workbench.SelectedItem=ConsoleTab;
+                });
+            }
+        }
+        if(d.Kind is DeviceKind.Switch or DeviceKind.Router or DeviceKind.Firewall)Label(ToolsPane,"Use Configure for device settings or select an Ethernet cable to configure its ports.");
+    }
+    public void Smoke()
+    {
+        if(lab.Devices.Count!=3||cards.Count!=3||lines.Count!=2)throw new InvalidOperationException("Startup topology did not render.");
+        var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
+        device=lab.Find("PC01");PacketTarget.Text="SRV01";PacketClick(this,new RoutedEventArgs());
+        if(!TraceOutput.Text.StartsWith("PASS",StringComparison.Ordinal))throw new InvalidOperationException("Packet UI did not report connectivity.");
+        GradeClick(this,new RoutedEventArgs());
+        if(!GradeOutput.Text.StartsWith("6 / 6",StringComparison.Ordinal))throw new InvalidOperationException("Grade UI failed.");
+        savedRevision=lab.Revision;
+    }
+}

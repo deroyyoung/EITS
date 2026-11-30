@@ -1,0 +1,133 @@
+using System.Text;
+using System.Net.Sockets;
+
+namespace Eits.Core;
+
+public sealed class LabShell(LabState lab)
+{
+    readonly WindowsServices svc = new(lab);
+    readonly NetworkEngine net = new(lab);
+    public const string Help = """
+        EITS command console • No host commands or network traffic are executed.
+        Select a topology device before running a command. Quote names with spaces.
+        CMD: ipconfig | ipconfig /all | ipconfig /renew | ping <IP|device> | tracert <IP|device>
+             nslookup <DNS name> | whoami | gpresult /r | net use \\SERVER\SHARE [read|write]
+        PowerShell-style aliases: Get-NetIPConfiguration, Test-Connection, Resolve-DnsName,
+             Add-Computer -DomainName <name>, Get-ADUser, Get-ADGroup, Get-ADComputer,
+             Get-ADOrganizationalUnit, Get-GPO, Get-SmbShare, Get-DnsServerResourceRecord,
+             Get-DhcpServerv4Scope, Get-WinEvent
+        SIMULATOR SERVER ADMIN (on selected server):
+             domain new <domain>               ou add <ou>
+             user add <user> <ou> <lab-password>
+             group add <group>                 group member <group> <user>
+             dns enable                        dns add <name> <ip>
+             dhcp scope <first IPv4> <last IPv4> <prefix> <gateway|-> <dns|->
+             gpo link <name> <ou> <key> <value>
+             share add <name>
+             acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>
+        SIMULATOR CLIENT ADMIN:
+             join <domain> [ou]                signin <user> <lab-password>
+             signout                           gpresult
+        OTHER: roles | subnet <ip/prefix> | help
+        Use invented credentials only. Passwords are never echoed in the console.
+        """;
+    public static bool IsSecret(string command)
+    {
+        try
+        {
+            var p = Tokens(command);
+            return p.Count > 0 && (p[0].Equals("signin",StringComparison.OrdinalIgnoreCase) ||
+                p.Count > 1 && p[0].Equals("user",StringComparison.OrdinalIgnoreCase) && p[1].Equals("add",StringComparison.OrdinalIgnoreCase));
+        }
+        catch (InvalidOperationException) { return true; }
+    }
+    static List<string> Tokens(string line)
+    {
+        if (line.Length > 1024) throw new InvalidOperationException("Command exceeds 1,024 characters.");
+        var result = new List<string>();
+        var word = new StringBuilder(); bool quote = false, started = false;
+        foreach (char c in line)
+        {
+            if (c == '"') { quote = !quote; started = true; continue; }
+            if (!quote && char.IsWhiteSpace(c))
+            {
+                if (started) { result.Add(word.ToString()); word.Clear(); started = false; }
+            }
+            else { word.Append(c); started = true; }
+        }
+        if (quote) throw new InvalidOperationException("Close the quotation marks.");
+        if (started) result.Add(word.ToString());
+        return result;
+    }
+    public string Run(Device? device,string line)
+    {
+        try
+        {
+            var p = Tokens(line);
+            if (p.Count == 0) return "";
+            string Token(int i) => p[i].ToLowerInvariant();
+            if (Token(0) is "help" or "?") return Help;
+            if (Token(0) == "subnet" && p.Count == 2 && IpMath.Cidr(p[1],out var subnet,out var bits))
+            {
+                var netIp = IpMath.FirstAddress(subnet,bits);
+                return $"{netIp}/{bits}  •  {subnet.GetAddressBytes().Length * 8 - bits} host bits";
+            }
+            if (device is null) return "Select a topology device.";
+            var d = device;
+            string List<T>(IEnumerable<T> entries) { var a=entries.ToArray(); return a.Length==0 ? "(none)" : string.Join(Environment.NewLine,a); }
+            static string Optional(string value) => value == "-" ? "" : value;
+            static Access Right(string value) => value.ToLowerInvariant() switch { "read"=>Access.Read,"write"=>Access.Write,_=>throw new InvalidOperationException("Use read or write.") };
+            switch (Token(0))
+            {
+                case "ping" or "tracert" or "test-connection" when p.Count == 2:
+                    var packet = net.Send(d,p[1]); lab.Log(d.Name,packet.ToString());
+                    return packet + Environment.NewLine + List(packet.Trace);
+                case "ipconfig" when p.Count == 2 && Token(1)=="/renew":
+                    return $"DHCP lease: {svc.Renew(d)}";
+                case "ipconfig" or "get-netipconfiguration" when p.Count == 1 || p.Count == 2 && Token(1)=="/all":
+                    return List(net.Interfaces(d).Select((i,n)=>$"Interface {n+1}  IPv4 {i.Address.IPv4}/{i.Address.Prefix4}  GW {i.Address.Gateway4} | IPv6 {i.Address.IPv6}/{i.Address.Prefix6}  GW {i.Address.Gateway6} | DNS {i.Address.Dns}"));
+                case "domain" when p.Count == 3 && Token(1)=="new": return $"Domain {svc.CreateDomain(d,p[2]).Name} ready.";
+                case "ou" when p.Count == 3 && Token(1)=="add": svc.AddOu(d,p[2]); return "OU created.";
+                case "user" when p.Count == 5 && Token(1)=="add": svc.AddUser(d,p[2],p[3],p[4]); return "User created.";
+                case "group" when p.Count == 3 && Token(1)=="add": svc.AddGroup(d,p[2]); return "Group created.";
+                case "group" when p.Count == 4 && Token(1)=="member": svc.AddMember(d,p[2],p[3]); return "Membership set.";
+                case "dns" when p.Count == 2 && Token(1)=="enable": svc.DnsEnable(d); return "DNS enabled.";
+                case "dns" when p.Count == 4 && Token(1)=="add": svc.DnsAdd(d,p[2],p[3]); return "Record added.";
+                case "nslookup" or "resolve-dnsname" when p.Count==2: return List(svc.Resolve(d,p[1]).Select(r=>$"{r.Name} → {r.Address}"));
+                case "dhcp" when p.Count==7 && Token(1)=="scope" && int.TryParse(p[4],out var prefix):
+                    svc.SetScope(d,p[2],p[3],prefix,Optional(p[5]),Optional(p[6])); return "DHCP scope enabled.";
+                case "join" when p.Count is 2 or 3: svc.Join(d,p[1],p.Count==3?p[2]:"Computers"); return $"Joined {d.Domain}.";
+                case "add-computer" when p.Count==3 && Token(1)=="-domainname": svc.Join(d,p[2]); return $"Joined {d.Domain}.";
+                case "signin" when p.Count==3: svc.SignIn(d,p[1],p[2]); return $"Signed in as {d.SignedIn}.";
+                case "signout" when p.Count==1: d.SignedIn=""; return "Signed out.";
+                case "whoami" when p.Count==1: return d.SignedIn=="" ? "No simulated session." : $"{d.Domain}\\{d.SignedIn}";
+                case "gpo" when p.Count==6 && Token(1)=="link": svc.SetPolicy(d,p[2],p[3],p[4],p[5]); return "Policy linked.";
+                case "gpresult" when p.Count==1 || p.Count==2 && Token(1)=="/r":
+                    return List(svc.AppliedPolicies(d).Select(x=>$"{x.Name}  {x.Ou}  {x.Key}={x.Value}"));
+                case "share" when p.Count==3 && Token(1)=="add": svc.Share(d,p[2]); return "Share created.";
+                case "acl" when p.Count==6 && Token(2) is "share" or "ntfs" && Token(5) is "allow" or "deny":
+                    svc.SetAcl(d,p[1],Token(2)=="ntfs",p[3],Right(p[4]),Token(5)=="allow"); return "ACL updated.";
+                case "net" when p.Count is 3 or 4 && Token(1)=="use":
+                    if (!p[2].StartsWith(@"\\",StringComparison.Ordinal)) return @"Use \\SERVER\SHARE.";
+                    var unc = p[2][2..].Split('\\');
+                    if (unc.Length!=2 || lab.Find(unc[0]) is not { } server) return @"Unknown \\SERVER\SHARE.";
+                    return svc.AccessShare(d,server,unc[1],p.Count==4?Right(p[3]):Access.Read) ? "Access granted." : "Access denied.";
+                case "get-aduser" when p.Count==1: return List(svc.DomainOn(d).Users.Select(u=>$"{u.Name}  OU={u.Ou}  Enabled={u.Enabled}"));
+                case "get-adgroup" when p.Count==1: return List(svc.DomainOn(d).Groups.Select(g=>$"{g.Name}: {string.Join(", ",g.Users)}"));
+                case "get-adcomputer" when p.Count==1: return List(svc.DomainOn(d).Computers.Select(c=>$"{c.Name}  OU={c.Ou}"));
+                case "get-adorganizationalunit" when p.Count==1: return List(svc.DomainOn(d).Ous);
+                case "get-gpo" when p.Count==1: return List(svc.DomainOn(d).Policies);
+                case "get-dnsserverresourcerecord" when p.Count==1: return List(d.Server.Records);
+                case "get-dhcpserverv4scope" when p.Count==1:
+                    var s = d.Server.Scope; return s is null ? "(none)" : $"{s.Start}–{s.End}/{s.Prefix}; {s.Leases.Count} lease(s)";
+                case "get-smbshare" when p.Count==1:
+                    return List(d.Server.Shares.Select(s=>$"{s.Name}  Share={s.ShareAcl.Count} ACE(s)  NTFS={s.NtfsAcl.Count} ACE(s)"));
+                case "get-winevent" when p.Count==1: return List(lab.Events.Where(e=>e.Source==d.Name).TakeLast(30).Reverse());
+                case "roles" when p.Count==1:
+                    return $"Domain controller: {d.Server.Directory?.Name??"(none)"} | DNS: {d.Server.DnsEnabled} | DHCP: {d.Server.Scope is not null} | Shares: {d.Server.Shares.Count} | Joined: {(d.Domain==""?"(none)":d.Domain)}";
+                default: return "Command or arguments not supported. Enter help for the simulated command list.";
+            }
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { return $"ERROR: {ex.Message}"; }
+    }
+}
