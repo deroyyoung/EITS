@@ -8,6 +8,7 @@
 - [x] Twenty automated core/acceptance scenarios, including full Sales workflow and failure/recovery tests.
 - [x] Windows x64 self-contained publication and unsigned NSIS installer source.
 - [x] Hosted Windows smoke on main (run 46430303422): 24 acceptance tests, clean Release build, x64 packaging, install, WPF startup and uninstall.
+- [x] Hosted Windows smoke on main (run 46446113019): 25 tests, clean Release build, install, WPF startup, uninstall, and download of the verified installer and matching SHA-256.
 - [ ] Visual drag-and-drop, high-DPI interaction, and full manual lab workflows are not covered by that run.
 
 ## Next milestones
@@ -30,4 +31,10 @@
 
 ## Unreleased: device icons
 - [x] Six original vector icons in palette and canvas, with accessible text labels.
-- [x] Native smoke assertions cover icon loading and next-step replay; the combined build still needs a native Windows run.
+- [x] Native smoke assertions cover icon loading and next-step replay; the combined build passed native Windows smoke (run 46435098434).
+
+
+## Unreleased: DNS/DHCP troubleshooting lab
+- [x] Same-switch client, DHCP/DNS server, and printer with separate lease, IP reachability, and DNS objectives.
+- [x] Acceptance test exercises the console repair, partial credit, read-only grading, and save/reopen.
+- [ ] Live Windows toolbar and lab walkthrough.

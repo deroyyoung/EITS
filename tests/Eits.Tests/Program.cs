@@ -16,6 +16,7 @@ var tests = new (string Name,Action Test)[] {
     ("duplicate on-link IP is rejected",Duplicate),
     ("packet steps follow the topology and locate failures",PacketSteps),
     ("Office lab starter and complete console workflow",Office),
+    ("DNS/DHCP lab grades repair stages and save/reopen",ClientConnectivity),
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
     ("DNS A/AAAA and unreachable DNS",Dns),
     ("domain join cannot use wrong DNS domain or offline DC",Join),
@@ -187,6 +188,33 @@ static void Office()
     {var answer=s.Run(a,cmd);T(!answer.StartsWith("ERROR:"),answer);}
     T(Exercises.Grade(l).All(x=>x.Pass));Eq("Access granted.",s.Run(a,@"net use \\SRV01\Sales"));
 }
+static void ClientConnectivity()
+{
+    var lab=Exercises.Create(Exercises.ClientConnectivity);
+    var pc=lab.Find("PC01")!; var srv=lab.Find("SRV01")!;
+    var shell=new LabShell(lab);
+    string Score()=>string.Concat(Exercises.Grade(lab).Select(item=>item.Pass ? '1' : '0'));
+
+    Eq("000",Score());
+    Eq("DHCP lease: 10.77.30.100",shell.Run(pc,"ipconfig /renew"));
+    Eq("110",Score());
+    Eq("DHCP scope enabled.",shell.Run(srv,"dhcp scope 10.77.30.100 10.77.30.119 24 - 10.77.30.10"));
+    Eq("010",Score()); // The new scope has not leased anything and PC01 still holds the wrong DNS option.
+    Eq("DHCP lease: 10.77.30.100",shell.Run(pc,"ipconfig /renew"));
+    Eq("print.corp.test → 10.77.30.20",shell.Run(pc,"nslookup print.corp.test"));
+    Eq("111",Score());
+    var saved=Persistence.Encode(lab);
+    Eq("111",Score()); Eq(saved,Persistence.Encode(lab)); // Grading must not alter the lab.
+    T(Exercises.Grade(Persistence.Decode(saved)).All(item=>item.Pass));
+    T(Exercises.Grade(Exercises.Create(Exercises.ClientConnectivity,true)).All(item=>item.Pass));
+
+    lab.Links.Single(link=>link.Has(lab.Find("PRN01")!.Id)).Enabled=false;
+    Eq("101",Score()); // A valid lease and name resolution do not imply that the printer is reachable.
+    srv.Server.Scope!.Leases[pc.Id]="10.77.30.200";
+    pc.Network.IPv4="10.77.30.200";
+    Eq("001",Score()); // A forged/out-of-pool lease is not credit.
+}
+
 static void Dhcp()
 {
     var(l,a,b,s,x,_)=Lan();var svc=new WindowsServices(l);
