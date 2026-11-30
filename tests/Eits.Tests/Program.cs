@@ -11,6 +11,8 @@ var tests = new (string Name,Action Test)[] {
     ("longest-prefix static route",Static),
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
+    ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
+    ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
     ("Office lab starter and complete console workflow",Office),
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
@@ -123,6 +125,30 @@ static void Firewall()
     f.Rules.Add(new("10.9.2.0/24","10.9.1.0/24",Traffic.Icmp,true));T(n.Send(a,b.Name).Success);
     T(!n.Send(a,b.Name,Traffic.Smb).Success);
     f.Rules.Insert(0,new("*","*",Traffic.Icmp,false));T(n.Send(a,b.Name).Message.Contains("matched deny"));
+}
+static void GatewayInterfaces()
+{
+    var l=Exercises.Create(Exercises.Routing,true);var n=new NetworkEngine(l);var pc=l.Find("PC01")!;var srv=l.Find("SRV01")!;
+    foreach(var (from,ip) in new[]{(pc,"10.77.20.1"),(pc,"2001:db8:20::1"),(pc,"10.77.10.1"),(srv,"10.77.10.1"),(srv,"2001:db8:10::1")})
+    { var p=n.Send(from,ip);T(p.Success,$"{from.Name} -> {ip}: {p.Message}");T(p.Message.StartsWith("RTR01 replied"),p.Message); }
+    l.Links.First(x=>x.Has(l.Find("SW02")!.Id)&&x.Has(l.Find("RTR01")!.Id)).Enabled=false;
+    T(!n.Send(pc,"10.77.20.1").Success);T(n.Send(pc,"10.77.10.1").Success);
+}
+static void FirewallSelf()
+{
+    var l=new LabState();var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.9.1.5";a.Network.Gateway4="10.9.1.1";
+    var b=l.Add(DeviceKind.Server,0,0);b.Network.IPv4="10.9.2.5";b.Network.Gateway4="10.9.2.1";
+    var f=l.Add(DeviceKind.Firewall,0,0);l.Connect(a,f).At(f.Id).Network.IPv4="10.9.1.1";l.Connect(b,f).At(f.Id).Network.IPv4="10.9.2.1";
+    var n=new NetworkEngine(l);
+    T(n.Send(a,"10.9.1.1").Message.Contains("default deny"));T(n.Send(a,"10.9.1.1",Traffic.Smb).Message.Contains("default deny"));
+    T(n.Send(a,"10.9.2.1").Message.Contains("default deny"));
+    f.Rules.Add(new("10.9.1.0/24","10.9.1.1/32",Traffic.Icmp,true));
+    var p=n.Send(a,"10.9.1.1");T(p.Success,p.Message);T(p.Trace.Any(t=>t.Contains("FW01: allowed Icmp")));
+    T(!n.Send(a,"10.9.1.1",Traffic.Smb).Success);T(n.Send(a,"10.9.2.1").Message.Contains("default deny"));
+    f.Rules.Add(new("10.9.1.0/24","10.9.2.1/32",Traffic.Icmp,true));p=n.Send(a,"10.9.2.1");T(p.Success,p.Message);
+    f.Rules.Insert(0,new("*","10.9.1.1/32",null,false));T(n.Send(a,"10.9.1.1").Message.Contains("matched deny"));
+    T(!n.Send(a,b.Name).Success);f.Rules.Add(new("10.9.1.0/24","10.9.2.0/24",Traffic.Icmp,true));f.Rules.Add(new("10.9.2.0/24","10.9.1.0/24",Traffic.Icmp,true));
+    T(n.Send(a,b.Name).Success);
 }
 static void Duplicate()
 {
