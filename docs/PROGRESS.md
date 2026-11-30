@@ -37,4 +37,5 @@
 ## Unreleased: DNS/DHCP troubleshooting lab
 - [x] Same-switch client, DHCP/DNS server, and printer with separate lease, IP reachability, and DNS objectives.
 - [x] Acceptance test exercises the console repair, partial credit, read-only grading, and save/reopen.
-- [ ] Live Windows toolbar and lab walkthrough.
+- [x] Windows startup smoke exercises the real toolbar and Console button handlers and checks rendered grades at every repair stage.
+- [ ] Execute the expanded smoke on Windows; real mouse input and high-DPI interaction are separate.

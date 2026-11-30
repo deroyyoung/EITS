@@ -9,8 +9,8 @@
         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
           <Button Content="_New" Click="NewClick"/><Button Content="_Open" Click="OpenClick"/><Button Content="_Save" Click="SaveClick"/>
           <Button Content="Sales lab" Click="SalesClick"/><Button Content="Routing lab" Click="RoutingClick"/>
-          <Button Content="DNS/DHCP lab" Click="ConnectivityClick"/>
-          <Button Content="Grade" Click="GradeClick" Style="{StaticResource Primary}"/>
+          <Button x:Name="ConnectivityLabButton" Content="DNS/DHCP lab" Click="ConnectivityClick"/>
+          <Button x:Name="GradeButton" Content="Grade" Click="GradeClick" Style="{StaticResource Primary}"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Border Background="#224742" CornerRadius="8" Width="43" Height="40" Margin="0,0,11,0"><TextBlock Text="EITS" FontWeight="Bold" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
@@ -68,7 +68,7 @@
             <DockPanel Margin="10">
               <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0" HorizontalAlignment="Stretch">
                 <TextBox x:Name="CommandInput" Width="370" MaxLength="1024" KeyDown="CommandKey" ToolTip="Commands run only in the simulator. Use made-up credentials." AutomationProperties.Name="Simulated command"/>
-                <Button Content="Run" Click="RunCommandClick" Margin="7,0,3,0" Style="{StaticResource Primary}"/>
+                <Button x:Name="RunCommandButton" Content="Run" Click="RunCommandClick" Margin="7,0,3,0" Style="{StaticResource Primary}"/>
                 <Button Content="Help" Click="HelpClick"/><Button Content="Clear" Click="ClearClick"/>
               </StackPanel>
               <TextBox x:Name="ConsoleOutput" IsReadOnly="True" FontFamily="Consolas" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Console output"/>

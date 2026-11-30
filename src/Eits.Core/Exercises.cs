@@ -110,9 +110,9 @@ public static class Exercises
             var printer = l.Find("PRN01");
             var clientScope = srv?.Server.Scope;
             return [
-                new("DHCP lease: PC01 holds an address from SRV01's expected /24 pool",
-                    pc is not null && clientScope is { Start:ClientPoolStart, End:ClientPoolEnd, Prefix:24 }
-                    && pc.Network.Prefix4 == clientScope.Prefix
+                new("DHCP lease: PC01 holds an address from SRV01's expected /24 pool with no default gateway",
+                    pc is not null && clientScope is { Start:ClientPoolStart, End:ClientPoolEnd, Prefix:24, Gateway:"" }
+                    && pc.Network.Prefix4 == clientScope.Prefix && pc.Network.Gateway4 == ""
                     && clientScope.Leases.TryGetValue(pc.Id,out var lease) && lease == pc.Network.IPv4
                     && IpMath.Parse(lease,out var leaseIp) && leaseIp.GetAddressBytes() is [10,77,30,>=100 and <=119]),
                 new("IP reachability: PC01 can ping PRN01 at " + ClientServiceIp,
