@@ -1,0 +1,111 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Eits.Core;
+
+namespace Eits.Desktop;
+
+public partial class PcWindow : Window
+{
+    const string ClientHelp = """
+        ipconfig /all             Show addresses, gateway and DNS
+        ipconfig /renew           Request a simulated DHCP lease
+        ping <IP|device>          Test reachability in the topology
+        tracert <IP|device>       Explain the simulated packet path
+        nslookup <name>           Query the PC's configured lab DNS server
+        whoami                    Show the current simulated user
+        join <domain> [OU]        Join a simulated domain
+        signin <user> <password>  Use invented lab credentials only
+        signout                   End the lab session
+        gpresult /r               Show applied simulated policies
+        net use \\SERVER\SHARE    Check simulated share access
+        clear                     Clear this terminal
+        """;
+    readonly Device pc;
+    readonly LabShell shell;
+
+    public PcWindow(LabState lab,Device pc)
+    {
+        if(pc.Kind!=DeviceKind.Computer||lab.Devices.All(d=>!ReferenceEquals(d,pc)))
+            throw new ArgumentException("Select a PC from this lab.",nameof(pc));
+        this.pc=pc; shell=new(lab);
+        InitializeComponent();
+        Title=Heading.Text=$"{pc.Name} • Desktop";
+        Prompt.Text=$"{pc.Name}>";
+        Transcript.Text="Simulated PC terminal. Type help for commands. No Windows shell or live network access.";
+        RefreshStatus();
+    }
+
+    void RefreshStatus()
+    {
+        PowerStatus.Text=pc.Online?"Powered on • offline simulation":"Powered off • offline simulation";
+        OpenTerminal.IsEnabled=Terminal.IsEnabled=pc.Online;
+        static string Present(string value)=>value.Length>0?value:"Not configured";
+        NetworkStatus.Text=pc.Online
+            ? $"IPv4  {Present(pc.Network.IPv4)}\nIPv6  {Present(pc.Network.IPv6)}\nDNS   {Present(pc.Network.Dns)}"
+            : "Power this PC on in the topology inspector to use its desktop apps.";
+    }
+    void OpenTerminalClick(object sender,RoutedEventArgs e)
+    {
+        if(!pc.Online)return;
+        Apps.SelectedItem=Terminal;
+        Command.Focus();
+    }
+    void CommandKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Enter){RunClick(sender,e);e.Handled=true;}
+    }
+    void HelpClick(object sender,RoutedEventArgs e)=>Run("help");
+    void RunClick(object sender,RoutedEventArgs e)
+    {
+        var line=Command.Text.Trim(); Command.Clear(); Run(line);
+    }
+    void Run(string line)
+    {
+        if(!pc.Online||line.Length==0)return;
+        if(line.Equals("clear",StringComparison.OrdinalIgnoreCase))Transcript.Clear();
+        else
+        {
+            var output=line.Equals("help",StringComparison.OrdinalIgnoreCase)||line=="?"?ClientHelp:shell.Run(pc,line);
+            if(Transcript.Text.Length>20000)Transcript.Text=Transcript.Text[^10000..];
+            var echo=LabShell.IsSecret(line)?"[credential command hidden]":line;
+            Transcript.AppendText($"\n{Prompt.Text} {echo}\n{output}\n");
+            Transcript.ScrollToEnd();
+        }
+        RefreshStatus(); Command.Focus();
+    }
+
+    // Uses the same WPF button events as the visible terminal.
+    internal void Smoke()
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void Execute(string line){Command.Text=line;Click(RunButton);}
+        Click(OpenTerminal);
+        if(Apps.SelectedItem!=Terminal)throw new InvalidOperationException("PC desktop did not open Terminal.");
+        Click(HelpButton);
+        if(!Transcript.Text.Contains("Query the PC's configured lab DNS server",StringComparison.Ordinal))
+            throw new InvalidOperationException("PC Terminal did not show its contextual help.");
+        Execute("ipconfig /renew");
+        if(!pc.Network.IPv4.StartsWith("10.77.30.",StringComparison.Ordinal)||
+           !NetworkStatus.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
+            throw new InvalidOperationException("PC Terminal did not update the live PC lease and desktop status.");
+        Execute("ping 10.77.30.20");
+        if(!Transcript.Text.Contains("PASS",StringComparison.Ordinal))
+            throw new InvalidOperationException("PC Terminal did not reach the printer on the simulated network.");
+        Execute("signin sample fake-password-for-smoke");
+        if(!Transcript.Text.Contains("[credential command hidden]",StringComparison.Ordinal)||
+           Transcript.Text.Contains("fake-password-for-smoke",StringComparison.Ordinal))
+            throw new InvalidOperationException("PC Terminal echoed a practice password.");
+        Execute("clear");
+        if(Transcript.Text.Length!=0)throw new InvalidOperationException("PC Terminal clear did not clear the output.");
+    }
+
+    internal void SmokePoweredOff()
+    {
+        if(OpenTerminal.IsEnabled||Terminal.IsEnabled)throw new InvalidOperationException("Powered-off PC exposes apps.");
+        var before=Transcript.Text;
+        Command.Text="ipconfig /renew"; RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(Transcript.Text!=before||pc.Network.IPv4.Length!=0)
+            throw new InvalidOperationException("Powered-off PC accepted a DHCP command.");
+    }
+}
