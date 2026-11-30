@@ -208,6 +208,14 @@ static void ClientConnectivity()
     T(Exercises.Grade(Persistence.Decode(saved)).All(item=>item.Pass));
     T(Exercises.Grade(Exercises.Create(Exercises.ClientConnectivity,true)).All(item=>item.Pass));
 
+    srv.Server.Scope!.Gateway="10.77.30.1";
+    Eq("011",Score()); // Incorrect advertised gateway even though PC01's current gateway is blank.
+    srv.Server.Scope.Gateway="";
+    pc.Network.Gateway4="10.77.30.1";
+    Eq("011",Score()); // Incorrect applied gateway even though the scope is correct.
+    pc.Network.Gateway4="";
+    Eq("111",Score());
+
     lab.Links.Single(link=>link.Has(lab.Find("PRN01")!.Id)).Enabled=false;
     Eq("101",Score()); // A valid lease and name resolution do not imply that the printer is reachable.
     srv.Server.Scope!.Leases[pc.Id]="10.77.30.200";

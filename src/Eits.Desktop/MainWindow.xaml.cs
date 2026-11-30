@@ -518,5 +518,44 @@ public partial class MainWindow : Window
         GradeClick(this,new RoutedEventArgs());
         if(!GradeOutput.Text.StartsWith("6 / 6",StringComparison.Ordinal))throw new InvalidOperationException("Grade UI failed.");
         savedRevision=lab.Revision;
+        SmokeConnectivityLab();
+        savedRevision=lab.Revision;
+    }
+
+    void SmokeConnectivityLab()
+    {
+        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void ExpectGrade(int passed)
+        {
+            Click(GradeButton);
+            if (Workbench.SelectedItem != LabTab ||
+                !GradeOutput.Text.StartsWith($"{passed} / 3 objectives met\n",StringComparison.Ordinal))
+                throw new InvalidOperationException($"DNS/DHCP lab expected {passed} / 3, got: {GradeOutput.Text}");
+        }
+        void Command(string target,string command,string expectedOutput)
+        {
+            device = lab.Find(target) ?? throw new InvalidOperationException($"DNS/DHCP lab is missing {target}.");
+            link = null;
+            Draw();
+            Workbench.SelectedItem = ConsoleTab;
+            CommandInput.Text = command;
+            Click(RunCommandButton);
+            if (!Status.Text.TrimEnd().Equals(expectedOutput,StringComparison.Ordinal))
+                throw new InvalidOperationException($"DNS/DHCP lab command did not return {expectedOutput}: {Status.Text}");
+        }
+
+        Click(ConnectivityLabButton);
+        if (lab.Exercise != Exercises.ClientConnectivity || Workbench.SelectedItem != LabTab ||
+            !Brief.Text.StartsWith("CONNECTIVITY 01",StringComparison.Ordinal) || cards.Count != 4 || lines.Count != 3)
+            throw new InvalidOperationException("The DNS/DHCP toolbar button did not open and render the expected lab.");
+
+        ExpectGrade(0);
+        Command("PC01","ipconfig /renew","DHCP lease: 10.77.30.100");
+        ExpectGrade(2);
+        Command("SRV01","dhcp scope 10.77.30.100 10.77.30.119 24 - 10.77.30.10","DHCP scope enabled.");
+        ExpectGrade(1);
+        Command("PC01","ipconfig /renew","DHCP lease: 10.77.30.100");
+        Command("PC01","nslookup print.corp.test","print.corp.test → 10.77.30.20");
+        ExpectGrade(3);
     }
 }
