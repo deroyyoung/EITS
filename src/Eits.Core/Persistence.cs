@@ -5,13 +5,33 @@ namespace Eits.Core;
 
 public static class Persistence
 {
-    static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = 32, Converters = { new JsonStringEnumConverter(allowIntegerValues: false) } };
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = 32, Converters = { new StrictEnumConverter() } };
+    // JsonStringEnumConverter still accepts numeric strings ("7") and flag lists ("Read, Write"),
+    // which yield undefined or silently changed values. Accept only a single declared member name.
+    sealed class StrictEnumConverter : JsonConverterFactory
+    {
+        public override bool CanConvert(Type type) => type.IsEnum;
+        public override JsonConverter CreateConverter(Type type, JsonSerializerOptions options) =>
+            (JsonConverter)Activator.CreateInstance(typeof(Strict<>).MakeGenericType(type))!;
+        sealed class Strict<T> : JsonConverter<T> where T : struct, Enum
+        {
+            public override T Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+            {
+                var text = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                foreach (var name in Enum.GetNames<T>())
+                    if (string.Equals(name, text, StringComparison.OrdinalIgnoreCase)) return Enum.Parse<T>(name);
+                throw new JsonException($"Unsupported {typeof(T).Name} value.");
+            }
+            public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options) =>
+                writer.WriteStringValue(Enum.IsDefined(value) ? value.ToString() : throw new JsonException($"Unsupported {typeof(T).Name} value."));
+        }
+    }
     public static string Encode(LabState lab) => JsonSerializer.Serialize(lab, Options);
     public static LabState Decode(string text)
     {
         if (text.Length > 4_000_000) throw new InvalidDataException("Lab exceeds the 4 MB limit.");
         var lab = JsonSerializer.Deserialize<LabState>(text, Options) ?? throw new InvalidDataException("Missing lab.");
-        if (lab.SchemaVersion != 1 || lab.Devices is null || lab.Links is null || lab.Events is null || lab.Devices.Count > 128 || lab.Links.Count > 512 || lab.Events.Count > 300)
+        if (lab.SchemaVersion != 1 || lab.Name is null || lab.Exercise is null || lab.Devices is null || lab.Links is null || lab.Events is null || lab.Devices.Count > 128 || lab.Links.Count > 512 || lab.Events.Count > 300)
             throw new InvalidDataException("Unsupported lab version or size.");
         if (lab.Devices.Any(d => d is null || d.Id == Guid.Empty || string.IsNullOrWhiteSpace(d.Name) || d.Name.Length > 64 || !double.IsFinite(d.X) || !double.IsFinite(d.Y) || d.X < 0 || d.Y < 0 || d.X > 3700 || d.Y > 2600
             || d.Network is null || d.Server is null || d.Routes is null || d.Rules is null || d.Domain is null || !ValidAddress(d.Network) || !d.Server.Valid() || d.Routes.Any(r => r is null || r.Network is null || r.NextHop is null) || d.Rules.Any(r => r is null || r.Source is null || r.Destination is null)))

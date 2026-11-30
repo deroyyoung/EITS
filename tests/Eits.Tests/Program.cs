@@ -21,6 +21,8 @@ var tests = new (string Name,Action Test)[] {
     ("effective share/NTFS access, group allows, deny precedence",Shares),
     ("JSON round trip preserves cables, scopes, and directory, not sessions",RoundTrip),
     ("invalid files, schema, broken links, duplicate IDs rejected",InvalidFiles),
+    ("malformed enum, name, exercise and lease values rejected",MalformedImports),
+    ("valid save with every enum value reopens unchanged",ValidImportRoundTrip),
     ("console does not invoke shell or echo credentials",ShellSafety),
     ("event log retention and grade is read-only",Events)
 };
@@ -204,6 +206,56 @@ static void InvalidFiles()
     Reject(()=>Persistence.Decode(new string(' ',4_000_001)));
     l.Links.Add(new Link{A=a.Id,B=Guid.NewGuid()});Reject(()=>Persistence.Decode(Persistence.Encode(l)));
     l.Links.RemoveAt(l.Links.Count-1);l.Devices.Add(new Device {Name="dup",Id=b.Id});Reject(()=>Persistence.Decode(Persistence.Encode(l)));
+}
+static string Mutate(string json,string from,string to)
+{
+    var i=json.IndexOf(from,StringComparison.Ordinal);T(i>=0,$"Fixture text not found: {from}");
+    return json[..i]+to+json[(i+from.Length)..];
+}
+static LabState EnumLab()
+{
+    var l=Exercises.Create(Exercises.Office,true);var srv=l.Find("SRV01")!;
+    foreach(var kind in new[]{DeviceKind.Router,DeviceKind.Firewall,DeviceKind.Printer})l.Add(kind,10,10);
+    var fw=l.Find("FW01")!;
+    fw.Rules.Add(new("*","*",null,false));fw.Rules.Add(new("10.0.0.0/8","*",Traffic.Icmp,true));
+    foreach(var t in new[]{Traffic.Dns,Traffic.Dhcp,Traffic.Directory,Traffic.Smb})fw.Rules.Add(new("*","*",t,true));
+    new WindowsServices(l).SetAcl(srv,"Sales",true,"Everyone",NetAccess.Write,false);
+    return l;
+}
+static void MalformedImports()
+{
+    var json=Persistence.Encode(EnumLab());Persistence.Decode(json);
+    foreach(var bad in new[]{
+        Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": \"Server, Computer\""),
+        Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": \"7\""),
+        Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": \"1\""),
+        Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": \"\""),
+        Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": 4"),
+        Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": null"),
+        Mutate(json,"\"Right\": \"Read\"","\"Right\": \"Read, Write\""),
+        Mutate(json,"\"Right\": \"Read\"","\"Right\": \"-1\""),
+        Mutate(json,"\"Protocol\": \"Icmp\"","\"Protocol\": \"Icmp, Smb\""),
+        Mutate(json,"\"Protocol\": \"Icmp\"","\"Protocol\": \"9\""),
+        Mutate(json,"\"Name\": \"Sales office walkthrough\"","\"Name\": null"),
+        Mutate(json,"\"Exercise\": \"office-01\"","\"Exercise\": null"),
+        Mutate(json,"\"Kind\": \"Computer\",",""),
+        Mutate(json,"\"Right\": \"Read\",","")})
+        Reject(()=>Persistence.Decode(bad));
+    var lease=EnumLab();var leases=lease.Find("SRV01")!.Server.Scope!.Leases;
+    leases[leases.Keys.Single()]=null!;Reject(()=>Persistence.Decode(Persistence.Encode(lease)));
+}
+static void ValidImportRoundTrip()
+{
+    var l=EnumLab();var json=Persistence.Encode(l);var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".eits.json");
+    try{
+        Persistence.Write(file,l);var copy=Persistence.Read(file);Eq(json,Persistence.Encode(copy));
+        Eq(Enum.GetValues<DeviceKind>().Length,copy.Devices.Select(d=>d.Kind).Distinct().Count());
+        T(copy.Find("FW01")!.Rules.Any(r=>r.Protocol is null)&&copy.Find("FW01")!.Rules.Any(r=>r.Protocol==Traffic.Smb));
+        T(copy.Find("SRV01")!.Server.Shares[0].NtfsAcl.Any(a=>a is {Right:NetAccess.Write,Allow:false}));
+        new WindowsServices(copy).SignIn(copy.Find("PC01")!,"sales1","Demo-Sales-1");T(Exercises.Grade(copy).All(x=>x.Pass));
+        var lower=Persistence.Decode(Mutate(json,"\"Kind\": \"Computer\"","\"Kind\": \"computer\""));Eq(DeviceKind.Computer,lower.Find("PC01")!.Kind);
+        var anyProtocol=Persistence.Decode(Mutate(json,"\"Protocol\": null,",""));T(anyProtocol.Find("FW01")!.Rules[0].Protocol is null);
+    }finally{File.Delete(file);}
 }
 static void ShellSafety()
 {

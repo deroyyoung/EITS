@@ -24,7 +24,7 @@ public sealed class Device
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string Name { get; set; } = "";
-    public DeviceKind Kind { get; init; }
+    [JsonRequired] public DeviceKind Kind { get; init; }
     public double X { get; set; }
     public double Y { get; set; }
     public bool Online { get; set; } = true;
