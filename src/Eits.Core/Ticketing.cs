@@ -19,6 +19,9 @@ public sealed class LabTicket
     public DateTimeOffset Opened { get; init; }
     public List<TicketNote> Notes { get; init; } = [];
     public string Resolution { get; set; } = "";
+    /// <summary>Marks the seeded practice incident; identity does not depend on the title.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Sample { get; init; }
     [JsonIgnore] public bool IsOpen => Status is TicketStatus.New or TicketStatus.InProgress;
     [JsonIgnore] public string Summary => $"#{Number}  {Priority}  {Label(Status)}  {Title}";
     public static string Label(TicketStatus status) => status == TicketStatus.InProgress ? "In progress" : status.ToString();
@@ -28,7 +31,11 @@ public sealed class LabTicket
 public sealed class TicketDesk(LabState lab)
 {
     public const int MaxTickets = 50, MaxNotes = 50, TitleMax = 80, DescriptionMax = 1000, NoteMax = 500,
-        ResolutionMax = 500, AuthorMax = 32, DeviceMax = 64, FirstNumber = 1001;
+        ResolutionMax = 500, AuthorMax = 32, DeviceMax = 64, FirstNumber = 1001, MaxNumber = 999_999;
+    /// <summary>Prefix of the note that keeps a reopened ticket's full previous resolution.</summary>
+    public const string ReopenPrefix = "Reopened. Previous resolution: ";
+    /// <summary>Stored notes may hold a full resolution plus the reopen prefix; typed notes stay within <see cref="NoteMax"/>.</summary>
+    static readonly int StoredNoteMax = NoteMax + ReopenPrefix.Length;
     public const string SampleTitle = "User cannot open the help desk portal";
 
     public IReadOnlyList<LabTicket> Queue => lab.Tickets ?? [];
@@ -40,7 +47,10 @@ public sealed class TicketDesk(LabState lab)
     public LabTicket Get(int number) =>
         Queue.FirstOrDefault(t => t.Number == number) ?? throw new InvalidOperationException($"Ticket #{number} was not found.");
 
-    public LabTicket Open(string title, string description, TicketPriority priority, string device = "")
+    public LabTicket Open(string title, string description, TicketPriority priority, string device = "") =>
+        Create(title, description, priority, device, sample: false);
+
+    LabTicket Create(string title, string description, TicketPriority priority, string device, bool sample)
     {
         title = title.Trim(); description = description.Trim(); device = device.Trim();
         Need(Enum.IsDefined(priority), "Choose a ticket priority.");
@@ -51,24 +61,38 @@ public sealed class TicketDesk(LabState lab)
             device = (lab.Find(device) ?? throw new InvalidOperationException("Affected device not found in this lab.")).Name;
         var ticket = new LabTicket
         {
-            Number = Queue.Count == 0 ? FirstNumber : Queue.Max(t => t.Number) + 1,
-            Title = title, Description = description, Device = device, Priority = priority, Opened = DateTimeOffset.Now
+            Number = NextNumber(),
+            Title = title, Description = description, Device = device, Priority = priority, Opened = DateTimeOffset.Now,
+            Sample = sample
         };
         (lab.Tickets ??= []).Add(ticket);
         lab.Log("Tickets", $"Opened #{ticket.Number} ({priority}): {title}");
         return ticket;
     }
 
-    /// <summary>Seeds one realistic incident for practice. Works in any lab and changes nothing else.</summary>
+    /// <summary>Next number after the highest in use, or the lowest free in-range number once the top is reached.</summary>
+    int NextNumber()
+    {
+        if (Queue.Count == 0) return FirstNumber;
+        var next = Queue.Max(t => t.Number) + 1;
+        if (next <= MaxNumber) return next;
+        var used = Queue.Select(t => t.Number).ToHashSet();
+        // At most MaxTickets numbers are in use, so a free number from FirstNumber upward always exists.
+        return Enumerable.Range(FirstNumber, MaxNumber - FirstNumber + 1).First(n => !used.Contains(n));
+    }
+
+    /// <summary>Seeds one realistic incident for practice. Works in any lab and changes nothing else.
+    /// Only one sample may be active (not closed) at a time.</summary>
     public LabTicket OpenSample()
     {
-        Need(Queue.All(t => t.Title != SampleTitle || !t.IsOpen), "The sample incident is already open in this queue.");
+        Need(Queue.All(t => !t.Sample || t.Status == TicketStatus.Closed),
+            "The sample incident is already in this queue. Close it before loading another copy.");
         var pc = lab.Devices.FirstOrDefault(d => d.Kind == DeviceKind.Computer)?.Name ?? "";
-        return Open(SampleTitle,
+        return Create(SampleTitle,
             "A user reports the internal help desk portal will not load. Coworkers on the same floor can reach it. " +
             "Confirm the scope, check addressing, name resolution and connectivity from the affected PC, record each finding " +
             "as a note, then resolve the ticket with a summary of the cause and fix.",
-            TicketPriority.High, pc);
+            TicketPriority.High, pc, sample: true);
     }
 
     public void Start(int number)
@@ -124,8 +148,7 @@ public sealed class TicketDesk(LabState lab)
         author = author.Trim();
         Need(Text(author, AuthorMax, false), $"Enter an author name of 1–{AuthorMax} characters.");
         Need(t.Notes.Count < MaxNotes, $"#{number} already has the {MaxNotes}-note maximum.");
-        var previous = "Reopened. Previous resolution: " + t.Resolution;
-        t.Notes.Add(new(DateTimeOffset.Now, author, previous.Length <= NoteMax ? previous : previous[..NoteMax]));
+        t.Notes.Add(new(DateTimeOffset.Now, author, ReopenPrefix + t.Resolution)); // the full summary is kept
         t.Resolution = "";
         t.Status = TicketStatus.InProgress;
         lab.Log("Tickets", $"#{number} reopened by {author}.");
@@ -143,11 +166,12 @@ public sealed class TicketDesk(LabState lab)
 
     internal static bool Valid(List<LabTicket>? tickets) => tickets is null ||
         tickets.Count <= MaxTickets && tickets.All(t => t is not null &&
-            t.Number is >= 1 and <= 999_999 && Text(t.Title, TitleMax, false) && Text(t.Description, DescriptionMax, true) &&
+            t.Number is >= 1 and <= MaxNumber && Text(t.Title, TitleMax, false) && Text(t.Description, DescriptionMax, true) &&
             t.Device is not null && t.Device.Length <= DeviceMax && !t.Device.Any(char.IsControl) &&
             Enum.IsDefined(t.Priority) && Enum.IsDefined(t.Status) && t.Opened != default &&
             t.Resolution is not null && (t.IsOpen ? t.Resolution.Length == 0 : Text(t.Resolution, ResolutionMax, true)) &&
             t.Notes is not null && t.Notes.Count <= MaxNotes &&
-            t.Notes.All(n => n is not null && n.Time != default && Text(n.Author, AuthorMax, false) && Text(n.Text, NoteMax, true)))
-        && tickets.Select(t => t.Number).Distinct().Count() == tickets.Count;
+            t.Notes.All(n => n is not null && n.Time != default && Text(n.Author, AuthorMax, false) && Text(n.Text, StoredNoteMax, true)))
+        && tickets.Select(t => t.Number).Distinct().Count() == tickets.Count
+        && tickets.Count(t => t.Sample && t.Status != TicketStatus.Closed) <= 1;
 }

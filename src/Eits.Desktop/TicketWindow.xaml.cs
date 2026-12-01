@@ -9,6 +9,8 @@ namespace Eits.Desktop;
 public partial class TicketWindow : Window
 {
     readonly TicketDesk desk;
+    int? shownTicket;
+    bool rebinding;
 
     public TicketWindow(LabState lab)
     {
@@ -25,20 +27,28 @@ public partial class TicketWindow : Window
     {
         var keep=select??Selected?.Number;
         var queue=desk.Queue.OrderBy(t=>t.IsOpen?0:1).ThenByDescending(t=>t.Priority).ThenBy(t=>t.Number).ToArray();
-        TicketList.ItemsSource=null;
-        TicketList.ItemsSource=queue;
-        TicketList.SelectedItem=queue.FirstOrDefault(t=>t.Number==keep)??queue.FirstOrDefault();
+        rebinding=true; // rebinding clears the selection; don't treat that as the user leaving the ticket
+        try
+        {
+            TicketList.ItemsSource=null;
+            TicketList.ItemsSource=queue;
+            TicketList.SelectedItem=queue.FirstOrDefault(t=>t.Number==keep)??queue.FirstOrDefault();
+        }
+        finally { rebinding=false; }
         var open=queue.Count(t=>t.IsOpen);
         QueueStatus.Text=$"{queue.Length} ticket(s) • {open} open • saved with this lab • no real accounts or notifications";
         ShowSelected();
     }
 
-    void TicketChanged(object sender,SelectionChangedEventArgs e)=>ShowSelected();
+    void TicketChanged(object sender,SelectionChangedEventArgs e){ if(!rebinding)ShowSelected(); }
 
     void ShowSelected()
     {
         var t=Selected;
         TicketEditor.Visibility=t is null?Visibility.Collapsed:Visibility.Visible;
+        // Keep an unsaved resolution draft while the same open ticket stays selected (notes and priority changes refresh the view).
+        bool keepDraft=t is {IsOpen:true} && shownTicket==t.Number;
+        shownTicket=t?.Number;
         if(t is null)
         {
             TicketHeading.Text="No ticket selected";
@@ -53,7 +63,7 @@ public partial class TicketWindow : Window
         Priority.SelectedItem=t.Priority;
         NotesView.Text=t.Notes.Count==0?"(no notes yet)":string.Join(Environment.NewLine+Environment.NewLine,
             t.Notes.Select(n=>$"{n.Time.ToLocalTime().ToString("g",CultureInfo.CurrentCulture)}  {n.Author}{Environment.NewLine}{n.Text}"));
-        ResolutionText.Text=t.Resolution;
+        if(!keepDraft)ResolutionText.Text=t.Resolution;
         ResolutionText.IsReadOnly=!t.IsOpen;
         StartButton.IsEnabled=t.Status==TicketStatus.New;
         Priority.IsEnabled=PriorityButton.IsEnabled=NoteText.IsEnabled=AddNoteButton.IsEnabled=ResolveButton.IsEnabled=t.IsOpen;
@@ -98,7 +108,10 @@ public partial class TicketWindow : Window
         NoteText.Text="Checked addressing on the affected PC.";Click(AddNoteButton);
         if(sample.Status!=TicketStatus.InProgress||!NotesView.Text.Contains("Checked addressing on the affected PC.",StringComparison.Ordinal)||NoteText.Text.Length!=0)
             throw new InvalidOperationException("Ticket note did not save and start work.");
+        ResolutionText.Text="Draft kept";NoteText.Text="Second check.";Click(AddNoteButton);
+        if(ResolutionText.Text!="Draft kept")throw new InvalidOperationException("Adding a note discarded the resolution draft.");
         Priority.SelectedItem=TicketPriority.Critical;Click(PriorityButton);
+        if(ResolutionText.Text!="Draft kept")throw new InvalidOperationException("Changing priority discarded the resolution draft.");
         if(sample.Priority!=TicketPriority.Critical||!TicketMeta.Text.Contains("Critical priority",StringComparison.Ordinal))
             throw new InvalidOperationException("Ticket priority did not update.");
         ResolutionText.Text="";Click(ResolveButton);
