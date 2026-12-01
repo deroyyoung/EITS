@@ -24,6 +24,7 @@ var tests = new (string Name,Action Test)[] {
     ("DNS A/AAAA and unreachable DNS",Dns),
     ("simulated browser resolves lab DNS and distinguishes service and path failures",Web),
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
+    ("served web image makes a separate simulated HTTP request and persists",WebImageHttp),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
     ("ticket queue lifecycle, notes, resolution and save/reopen",Tickets),
@@ -489,6 +490,51 @@ static void WebDnsFallback()
     var count=l.Events.Count;
     Eq(WebOutcome.DnsFailed,web.Open(client,"unknown.corp.test").Outcome);
     Eq(count,l.Events.Count);
+}
+static void WebImageHttp()
+{
+    var lab=Exercises.Create(Exercises.ServiceDesk,true);
+    var pc=lab.Find("PC01")!;var srv=lab.Find("SRV01")!;var fw=lab.Find("FW01")!;
+    var web=new WebSimulation(lab);
+    string host=Exercises.ServiceDeskHost;
+    var plain=web.Open(pc,host);
+    Eq(WebOutcome.Ok,plain.Outcome);T(!plain.HasImage);T(plain.Image is null);
+    Eq(WebOutcome.NotFound,web.OpenPageImage(pc,plain).Outcome);
+    Reject(()=>web.ConfigureImage(pc,new(1,1,[0,0,255,255])));
+    Reject(()=>web.ConfigureImage(srv,new(513,1,new byte[513*4])));
+    Reject(()=>web.ConfigureImage(srv,new(1,1,[0,0,255])));
+
+    var pixels=new byte[]{0,0,255,255,0,255,0,255};
+    web.ConfigureImage(srv,new(2,1,pixels));
+    pixels[0]=255;
+    var home=web.Open(pc,host);
+    Eq(WebOutcome.Ok,home.Outcome);T(home.HasImage);T(home.Image is null);
+    var asset=web.OpenPageImage(pc,home);
+    Eq(WebOutcome.Ok,asset.Outcome);Eq(srv.Id,asset.Packet?.ResponderId);
+    T(asset.Page is null&&asset.Image?.Width==2&&asset.Image.Bgra[0]==0);
+    T(web.Open(pc,host+WebSimulation.ImagePath).Image?.Bgra.SequenceEqual(asset.Image!.Bgra)==true);
+    Eq(WebOutcome.NotFound,web.Open(pc,host+"/wrong-image").Outcome);
+
+    fw.Rules.Insert(0,new("*","*",Traffic.Http,false));
+    var denied=web.OpenPageImage(pc,home);
+    Eq(WebOutcome.NetworkFailed,denied.Outcome);T(denied.Image is null);
+    T(denied.Detail.Contains("blocked Http"));
+    Eq(WebOutcome.NetworkFailed,web.Open(pc,host+WebSimulation.ImagePath).Outcome);
+    fw.Rules.RemoveAt(0);
+
+    web.Configure(srv,new("Edited","The home page text changed."));
+    var copy=Persistence.Decode(Persistence.Encode(lab));var reopened=new WebSimulation(copy);
+    var copyPc=copy.Find("PC01")!;
+    var reloadedHome=reopened.Open(copyPc,host);
+    Eq("Edited",reloadedHome.Page?.Title);
+    T(reopened.OpenPageImage(copyPc,reloadedHome).Image?.Bgra.SequenceEqual(asset.Image!.Bgra)==true);
+    web.ConfigureImage(srv,null);
+    Eq(WebOutcome.NotFound,web.OpenPageImage(pc,home).Outcome);
+    web.Configure(srv,null);
+    Eq(WebOutcome.ServiceOff,web.Open(pc,host+WebSimulation.ImagePath).Outcome);
+
+    copy.Find("SRV01")!.Server.WebImage=new(1,1,[0,0,255]);
+    Reject(()=>Persistence.Decode(Persistence.Encode(copy)));
 }
 static void WebFirewall()
 {

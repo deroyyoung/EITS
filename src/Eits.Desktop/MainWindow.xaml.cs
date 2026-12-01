@@ -78,11 +78,11 @@ public partial class MainWindow : Window
     }));
     static string KindLabel(DeviceKind k) => k switch { DeviceKind.Server=>"SERVER 2022",DeviceKind.Computer=>"WORKSTATION",_=>k.ToString().ToUpperInvariant() };
     void Say(string message)=>Status.Text=message;
-    void Guard(Action action)
+    void Guard(Action action,bool showDialog=true)
     {
         try { action(); }
-        catch(Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or JsonException or UnauthorizedAccessException or System.Security.SecurityException)
-        { Say(ex.Message); MessageBox.Show(this,ex.Message,"Enterprise IT Simulator",MessageBoxButton.OK,MessageBoxImage.Warning); }
+        catch(Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or InvalidDataException or JsonException or UnauthorizedAccessException or System.Security.SecurityException)
+        { Say(ex.Message); if(showDialog)MessageBox.Show(this,ex.Message,"Enterprise IT Simulator",MessageBoxButton.OK,MessageBoxImage.Warning); }
     }
     void Replace(LabState next,string? file)
     {
@@ -507,7 +507,26 @@ public partial class MainWindow : Window
             Change("Publish HTTP home page",["Page title (1–80 characters)","Plain text (1–256 characters)"],
                 [home?.Title??"Lab portal",home?.Body??"Welcome to this simulated server."],
                 x=>new WebSimulation(lab).Configure(d,new(x[0],x[1])));
-            if(home is not null)ActionButton(ToolsPane,"Stop simulated HTTP",()=>{new WebSimulation(lab).Configure(d,null);Draw();Say("Simulated HTTP stopped.");});
+            if(home is not null)
+            {
+                var web=new WebSimulation(lab);
+                if(d.Server.WebImage is { } attached)
+                    Label(ToolsPane,$"Web image: {attached.Width} × {attached.Height} · {WebSimulation.ImagePath}");
+                ActionButton(ToolsPane,d.Server.WebImage is null?"Import PNG for home page":"Replace home page PNG",()=>{
+                    var dialog=new OpenFileDialog{Filter="PNG image (*.png)|*.png",CheckFileExists=true,Multiselect=false};
+                    if(dialog.ShowDialog(this)!=true)return;
+                    var pixels=WebImageImporter.FromFile(dialog.FileName);
+                    web.ConfigureImage(d,pixels);Draw();Say("Added a simulated HTTP image.");
+                });
+                if(d.Server.WebImage is not null)
+                    ActionButton(ToolsPane,"Remove home page image",()=>{web.ConfigureImage(d,null);Draw();Say("Web image removed.");});
+                ActionButton(ToolsPane,"Stop simulated HTTP",()=>{
+                    if(d.Server.WebImage is not null &&
+                       MessageBox.Show(this,"Stop HTTP and remove the published home page and image?","Stop simulated HTTP",
+                           MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                    web.Configure(d,null);Draw();Say("Simulated HTTP stopped.");
+                });
+            }
             var mail=new MailSimulation(lab);
             if(d.Server.Mail is not { } mailRole)
                 Change("Set up simulated mail",["Lab mail domain (.test)"],["corp.test"],x=>mail.Configure(d,x[0],true));
@@ -558,6 +577,12 @@ public partial class MainWindow : Window
            Palette.Children.OfType<Button>().Any(b=>b.Content is not StackPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
            cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
             throw new InvalidOperationException("Device icons did not load in both the palette and canvas.");
+        Guard(()=>WebImageImporter.FromPng([0]),showDialog:false);
+        if(!Status.Text.Contains("valid PNG file",StringComparison.Ordinal))
+            throw new InvalidOperationException("A malformed PNG did not report an import error.");
+        Guard(()=>Persistence.Decode("{\"SchemaVersion\":9}"),showDialog:false);
+        if(!Status.Text.Contains("Unsupported lab version",StringComparison.Ordinal))
+            throw new InvalidOperationException("An invalid lab did not report a load error.");
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");PacketTarget.Text="SRV01";PacketClick(this,new RoutedEventArgs());
         if(!TraceOutput.Text.StartsWith("PASS",StringComparison.Ordinal)||!ReplayNext.IsEnabled)throw new InvalidOperationException("Packet UI did not report connectivity and replay.");
@@ -582,6 +607,12 @@ public partial class MainWindow : Window
             desktop.SmokeBrowser("http://10.77.30.10");
             pc.Network.Dns=server.Network.IPv4;
             new WindowsServices(clientLab).DnsAdd(server,"portal.corp.test",server.Network.IPv4);
+            desktop.SmokeBrowser("http://portal.corp.test");
+            var web=new WebSimulation(clientLab);
+            web.ConfigureImage(server,WebImageImporter.FromPng(Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwHwQBEPgD/U6VwW8AAAAASUVORK5CYII=")));
+            desktop.SmokeWebImage("http://portal.corp.test");
+            web.ConfigureImage(server,null);
             desktop.SmokeBrowser("http://portal.corp.test");
             var peer=clientLab.Add(DeviceKind.Computer,250,80);
             clientLab.Connect(peer,clientLab.Find("SW01")!);
