@@ -35,6 +35,7 @@ var tests = new (string Name,Action Test)[] {
     ("invalid files, schema, broken links, duplicate IDs rejected",InvalidFiles),
     ("malformed enum, name, exercise and lease values rejected",MalformedImports),
     ("valid save with every enum value reopens unchanged",ValidImportRoundTrip),
+    ("terminal history is bounded, restores drafts and skips credentials",TerminalHistorySafety),
     ("console does not invoke shell or echo credentials",ShellSafety),
     ("event log retention and grade is read-only",Events)
 };
@@ -581,6 +582,24 @@ static void MailFirewall()
     Reject(()=>mail.Read(pc,server.Network.IPv4));
     fw.Rules.Add(new("*","*",Traffic.Pop3,true));
     Eq("alice@corp.test",mail.Read(pc,server.Network.IPv4).Address);
+}
+static void TerminalHistorySafety()
+{
+    var h=new TerminalHistory();
+    Eq("draft",h.Previous("draft"));Eq("draft",h.Next("draft"));
+    h.Record("  ipconfig /all  ");h.Record("ipconfig /all");
+    h.Record("SIGNIN alice do-not-store");h.Record("user add bob Users another-secret");
+    h.Record("signin \"unfinished");h.Record("ping SRV01");
+    Eq("ping SRV01",h.Previous("nslookup "));
+    Eq("ipconfig /all",h.Previous(""));
+    Eq("ipconfig /all",h.Previous(""));
+    Eq("ping SRV01",h.Next(""));Eq("nslookup ",h.Next(""));
+    Eq("ping SRV01",h.Previous("signin alice do-not-store-draft"));
+    Eq("",h.Next(""));
+    for(var n=0;n<60;n++)h.Record("ping PC"+n);
+    for(var n=59;n>=10;n--)Eq("ping PC"+n,h.Previous(""));
+    Eq("ping PC10",h.Previous(""));
+    h.ResetNavigation();Eq("ping PC59",h.Previous(""));
 }
 static void ShellSafety()
 {

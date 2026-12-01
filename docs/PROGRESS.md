@@ -73,3 +73,8 @@
 - [x] Acceptance tests cover staged repairs, offline mail delivery, grading and save/reopen.
 - [x] WPF smoke assertions verify toolbar, grade progression, named email delivery and a successful empty inbox read.
 - [ ] Native Windows installer smoke with the new scenario.
+
+## Unreleased: PC terminal usability
+- [x] Windows-style inline prompt, familiar editing and clipboard shortcuts, keyboard history, hostname and clear commands.
+- [x] Bounded session history excludes credential and malformed commands.
+- [x] Added acceptance coverage and enhanced WPF startup assertions; native keyboard interactions remain to verify.

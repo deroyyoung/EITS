@@ -14,7 +14,7 @@
         <TextBlock x:Name="PowerStatus" Style="{StaticResource Caption}"/>
       </StackPanel>
     </DockPanel>
-    <TabControl x:Name="Apps" Grid.Row="1">
+    <TabControl x:Name="Apps" Grid.Row="1" SelectionChanged="TerminalSelected">
       <TabItem Header="_Desktop">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="17">
@@ -50,18 +50,22 @@
       </TabItem>
       <TabItem x:Name="Terminal" Header="_Terminal">
         <Grid Margin="11">
-          <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <TextBox x:Name="Transcript" IsReadOnly="True" FontFamily="Consolas" FontSize="13"
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBlock Text="EITS COMMAND PROMPT · SIMULATED" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
+          <TextBox Grid.Row="1" x:Name="Transcript" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="13"
                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="PC terminal output"/>
-          <TextBlock x:Name="Prompt" Grid.Row="1" FontFamily="Consolas" Foreground="{StaticResource Accent}"
-                     Margin="0,8,0,4" TextTrimming="CharacterEllipsis"/>
-          <DockPanel Grid.Row="2">
+          <DockPanel Grid.Row="2" Margin="0,6,0,4">
+            <TextBlock DockPanel.Dock="Left" x:Name="Prompt" FontFamily="Cascadia Mono, Consolas"
+                       Foreground="{StaticResource Accent}" Margin="0,0,8,0" MaxWidth="148"
+                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             <Button x:Name="HelpButton" DockPanel.Dock="Right" Click="HelpClick" Content="Help" Margin="6,0,0,0"/>
             <Button x:Name="RunButton" DockPanel.Dock="Right" Click="RunClick" Content="Run"
                     Margin="6,0,0,0" Style="{StaticResource Primary}"/>
             <TextBox x:Name="Command" MaxLength="1024" KeyDown="CommandKey" FontFamily="Consolas"
                      AutomationProperties.Name="PC terminal command"/>
           </DockPanel>
+          <TextBlock Grid.Row="3" Text="↑/↓ History  ·  Ctrl+L Clear  ·  Ctrl+C/Ctrl+V Copy/Paste"
+                     TextWrapping="Wrap" Style="{StaticResource Caption}"/>
         </Grid>
       </TabItem>
       <TabItem x:Name="Browser" Header="_Browser">

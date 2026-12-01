@@ -8,6 +8,7 @@ namespace Eits.Desktop;
 public partial class PcWindow : Window
 {
     const string ClientHelp = """
+        hostname                  Display this simulated PC name
         ipconfig /all             Show addresses, gateway and DNS
         ipconfig /renew           Request a simulated DHCP lease
         ping <IP|device>          Test reachability in the topology
@@ -19,10 +20,11 @@ public partial class PcWindow : Window
         signout                   End the lab session
         gpresult /r               Show applied simulated policies
         net use \\SERVER\SHARE    Check simulated share access
-        clear                     Clear this terminal
+        cls or clear              Clear this terminal
         """;
     readonly Device pc;
     readonly LabShell shell;
+    readonly TerminalHistory history=new();
     readonly WebSimulation web;
     readonly MailSimulation mail;
 
@@ -33,8 +35,9 @@ public partial class PcWindow : Window
         this.pc=pc; shell=new(lab); web=new(lab); mail=new(lab);
         InitializeComponent();
         Title=Heading.Text=$"{pc.Name} • Desktop";
-        Prompt.Text=$"{pc.Name}>";
-        Transcript.Text="Simulated PC terminal. Type help for commands. No Windows shell or live network access.";
+        Prompt.Text=$"{pc.Name} C:\\>";
+        Transcript.Text="EITS Simulated Command Prompt"+Environment.NewLine+
+            "Type help for supported lab commands. No host shell or live network access.";
         RefreshStatus();
     }
 
@@ -102,9 +105,35 @@ public partial class PcWindow : Window
         }
         catch(InvalidOperationException ex){MailStatus.Text=ex.Message;}
     }
+    void TerminalSelected(object sender,SelectionChangedEventArgs e)
+    {
+        if(!ReferenceEquals(e.OriginalSource,Apps) || Terminal is null || Apps.SelectedItem!=Terminal)return;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,new Action(()=>{
+            if(IsVisible && Apps.SelectedItem==Terminal && pc.Online)Command.Focus();
+        }));
+    }
     void CommandKey(object sender,KeyEventArgs e)
     {
-        if(e.Key==Key.Enter){RunClick(sender,e);e.Handled=true;}
+        switch(e.Key)
+        {
+            case Key.Enter:
+                RunClick(sender,e);break;
+            case Key.Up when Keyboard.Modifiers==ModifierKeys.None:
+                Recall(history.Previous(Command.Text));break;
+            case Key.Down when Keyboard.Modifiers==ModifierKeys.None:
+                Recall(history.Next(Command.Text));break;
+            case Key.Escape when Command.Text.Length>0:
+                Command.Clear();history.ResetNavigation();break;
+            case Key.L when Keyboard.Modifiers==ModifierKeys.Control:
+                Transcript.Clear();break;
+            default:return; // WPF handles editing, selection, and clipboard shortcuts.
+        }
+        e.Handled=true;
+    }
+    void Recall(string text)
+    {
+        Command.Text=text;
+        Command.CaretIndex=text.Length;
     }
     void HelpClick(object sender,RoutedEventArgs e)=>Run("help");
     void RunClick(object sender,RoutedEventArgs e)
@@ -114,13 +143,17 @@ public partial class PcWindow : Window
     void Run(string line)
     {
         if(!pc.Online||line.Length==0)return;
-        if(line.Equals("clear",StringComparison.OrdinalIgnoreCase))Transcript.Clear();
+        history.Record(line);
+        if(line.Equals("clear",StringComparison.OrdinalIgnoreCase)||line.Equals("cls",StringComparison.OrdinalIgnoreCase))
+            Transcript.Clear();
         else
         {
-            var output=line.Equals("help",StringComparison.OrdinalIgnoreCase)||line=="?"?ClientHelp:shell.Run(pc,line);
+            var output=line.Equals("help",StringComparison.OrdinalIgnoreCase)||line=="?"?ClientHelp:
+                line.Equals("hostname",StringComparison.OrdinalIgnoreCase)?pc.Name:shell.Run(pc,line);
             if(Transcript.Text.Length>20000)Transcript.Text=Transcript.Text[^10000..];
             var echo=LabShell.IsSecret(line)?"[credential command hidden]":line;
-            Transcript.AppendText($"\n{Prompt.Text} {echo}\n{output}\n");
+            var nl=Environment.NewLine;
+            Transcript.AppendText($"{nl}{Prompt.Text} {echo}{nl}{output}{nl}");
             Transcript.ScrollToEnd();
         }
         RefreshStatus(); Command.Focus();
@@ -147,8 +180,12 @@ public partial class PcWindow : Window
         if(!Transcript.Text.Contains("[credential command hidden]",StringComparison.Ordinal)||
            Transcript.Text.Contains("fake-password-for-smoke",StringComparison.Ordinal))
             throw new InvalidOperationException("PC Terminal echoed a practice password.");
-        Execute("clear");
-        if(Transcript.Text.Length!=0)throw new InvalidOperationException("PC Terminal clear did not clear the output.");
+        Execute("hostname");
+        if(!Transcript.Text.EndsWith(Environment.NewLine+pc.Name+Environment.NewLine,StringComparison.Ordinal) ||
+           history.Previous("")!="hostname" || history.Previous("")!="ping 10.77.30.20")
+            throw new InvalidOperationException("PC Terminal failed to report hostname or recalled a credential command.");
+        Execute("cls");
+        if(Transcript.Text.Length!=0)throw new InvalidOperationException("PC Terminal cls did not clear the output.");
     }
 
     internal void SmokeBrowser(string target)
