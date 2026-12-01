@@ -73,3 +73,8 @@
 - [x] Acceptance tests cover staged repairs, offline mail delivery, grading and save/reopen.
 - [x] WPF smoke assertions verify toolbar, grade progression, named email delivery and a successful empty inbox read.
 - [ ] Native Windows installer smoke with the new scenario.
+
+## Unreleased: router route table
+- [x] Shared IPv4/IPv6 table for connected, static, and default routes with next-hop eligibility.
+- [x] Added acceptance tests and compiled WPF smoke for route removal after interface shutdown.
+- [ ] Native Windows runtime and visual checks.

@@ -29,6 +29,7 @@ public partial class RouterWindow : Window
         PortList.ItemsSource=ports;
         PortList.SelectedItem=ports.FirstOrDefault(p=>p.Alias==alias)??ports.FirstOrDefault();
         ShowSelected();
+        RouteGrid.ItemsSource=console.Routes();
     }
     void PortChanged(object sender,SelectionChangedEventArgs e)=>ShowSelected();
     void ShowSelected()
@@ -79,6 +80,10 @@ public partial class RouterWindow : Window
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(PortList.Items.Count!=2)throw new InvalidOperationException("Router window did not list the two lab interfaces.");
+        WorkspaceTabs.SelectedItem=RoutesTab;
+        if(!RouteGrid.Items.OfType<RouterConsole.RouteInfo>().Any(r=>r.Destination=="2001:db8:10::/64"))
+            throw new InvalidOperationException("Routing table did not show the connected IPv6 subnet.");
+        WorkspaceTabs.SelectedItem=InterfaceTab;
         var originalAddress=Address.Text;
         Address.Text="10.77.10.2";
         Click(ApplyInterface);
@@ -88,6 +93,9 @@ public partial class RouterWindow : Window
             throw new InvalidOperationException("Router CLI did not see the IPv4 address applied from Interfaces.");
         foreach(var line in new[]{"enable","configure terminal","interface Gi0/0","ip address "+originalAddress+" 255.255.255.0","shutdown"})
         { Command.Text=line;Click(RunButton); }
+        WorkspaceTabs.SelectedItem=RoutesTab;
+        if(RouteGrid.Items.OfType<RouterConsole.RouteInfo>().Any(r=>r.Destination=="2001:db8:10::/64"))
+            throw new InvalidOperationException("Routing table retained a connected route after its port was shut down.");
         WorkspaceTabs.SelectedItem=InterfaceTab;
         if(Address.Text!=originalAddress || EnabledPort.IsChecked!=false || !PortDetails.Text.Contains("Administratively down",StringComparison.Ordinal))
             throw new InvalidOperationException("Router Interfaces did not refresh after the CLI changed its shared settings.");
