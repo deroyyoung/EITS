@@ -48,6 +48,31 @@
           </DockPanel>
         </Grid>
       </TabItem>
+      <TabItem Header="_Routing table" x:Name="RoutesTab">
+        <DockPanel Margin="11">
+          <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,9"
+                     Text="IPv4 and IPv6 connected, static, and gateway routes. Eligible means the next hop is on-link, not that it replied."/>
+          <DataGrid x:Name="RouteGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                    CanUserAddRows="False" Background="{StaticResource Panel}" RowBackground="{StaticResource Bg}"
+                    AlternatingRowBackground="{StaticResource Raised}" Foreground="{StaticResource Text}"
+                    GridLinesVisibility="None" AutomationProperties.Name="Router routing table">
+            <DataGrid.ColumnHeaderStyle>
+              <Style TargetType="DataGridColumnHeader">
+                <Setter Property="Background" Value="{StaticResource Raised}"/>
+                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                <Setter Property="Padding" Value="6,4"/>
+              </Style>
+            </DataGrid.ColumnHeaderStyle>
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Type" Binding="{Binding Kind}" Width="76"/>
+              <DataGridTextColumn Header="Destination" Binding="{Binding Destination}" Width="150"/>
+              <DataGridTextColumn Header="Next hop" Binding="{Binding NextHop}" Width="125"/>
+              <DataGridTextColumn Header="Port" Binding="{Binding Interface}" Width="56"/>
+              <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="158"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </DockPanel>
+      </TabItem>
     </TabControl>
     <DockPanel Grid.Row="2" Margin="0,10,0,0" LastChildFill="True">
       <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Margin="10,0,0,0"/>
