@@ -498,7 +498,26 @@ public partial class MainWindow : Window
             Change("Publish HTTP home page",["Page title (1–80 characters)","Plain text (1–256 characters)"],
                 [home?.Title??"Lab portal",home?.Body??"Welcome to this simulated server."],
                 x=>new WebSimulation(lab).Configure(d,new(x[0],x[1])));
-            if(home is not null)ActionButton(ToolsPane,"Stop simulated HTTP",()=>{new WebSimulation(lab).Configure(d,null);Draw();Say("Simulated HTTP stopped.");});
+            if(home is not null)
+            {
+                var web=new WebSimulation(lab);
+                if(d.Server.WebImage is { } attached)
+                    Label(ToolsPane,$"Web image: {attached.Width} × {attached.Height} · {WebSimulation.ImagePath}");
+                ActionButton(ToolsPane,d.Server.WebImage is null?"Import PNG for home page":"Replace home page PNG",()=>{
+                    var dialog=new OpenFileDialog{Filter="PNG image (*.png)|*.png",CheckFileExists=true,Multiselect=false};
+                    if(dialog.ShowDialog(this)!=true)return;
+                    var pixels=WebImageImporter.FromFile(dialog.FileName);
+                    web.ConfigureImage(d,pixels);Draw();Say("Added a simulated HTTP image.");
+                });
+                if(d.Server.WebImage is not null)
+                    ActionButton(ToolsPane,"Remove home page image",()=>{web.ConfigureImage(d,null);Draw();Say("Web image removed.");});
+                ActionButton(ToolsPane,"Stop simulated HTTP",()=>{
+                    if(d.Server.WebImage is not null &&
+                       MessageBox.Show(this,"Stop HTTP and remove the published home page and image?","Stop simulated HTTP",
+                           MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+                    web.Configure(d,null);Draw();Say("Simulated HTTP stopped.");
+                });
+            }
             var mail=new MailSimulation(lab);
             if(d.Server.Mail is not { } mailRole)
                 Change("Set up simulated mail",["Lab mail domain (.test)"],["corp.test"],x=>mail.Configure(d,x[0],true));
@@ -573,6 +592,12 @@ public partial class MainWindow : Window
             desktop.SmokeBrowser("http://10.77.30.10");
             pc.Network.Dns=server.Network.IPv4;
             new WindowsServices(clientLab).DnsAdd(server,"portal.corp.test",server.Network.IPv4);
+            desktop.SmokeBrowser("http://portal.corp.test");
+            var web=new WebSimulation(clientLab);
+            web.ConfigureImage(server,WebImageImporter.FromPng(Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4nGP4z8DwHwQBEPgD/U6VwW8AAAAASUVORK5CYII=")));
+            desktop.SmokeWebImage("http://portal.corp.test");
+            web.ConfigureImage(server,null);
             desktop.SmokeBrowser("http://portal.corp.test");
             var peer=clientLab.Add(DeviceKind.Computer,250,80);
             clientLab.Connect(peer,clientLab.Find("SW01")!);

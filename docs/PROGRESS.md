@@ -59,6 +59,8 @@
 - [x] PC browser uses simulated DNS, routing and bidirectional HTTP ACLs, with distinct DNS, network, stopped service and 404 results.
 - [x] Cross-platform tests for HTTP routing, DNS, IPv4/v6, ACLs and save/load; added WPF browser smoke assertions.
 - [x] Fix DNS fallback when a name has multiple A/AAAA records and its first address cannot serve HTTP.
+- [x] Import one bounded PNG per site and render the image via a second routed HTTP request; save only decoded pixels.
+- [x] Exercise missing and blocked assets, direct image navigation, save/reopen, and stale image clearing.
 - [ ] Native Windows smoke and manual browser walkthrough.
 - [ ] Later slice: simulated external ISP/WAN.
 
