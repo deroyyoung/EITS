@@ -62,6 +62,16 @@ Double-click a firewall with **Connect cable** off, or select **Open firewall wo
 
 Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands. Use ↑/↓ to recall commands, Ctrl+C/Ctrl+V to copy or paste, and `cls`, `clear`, or Ctrl+L to clear the transcript. History excludes credential commands. Closing and reopening a PC within the same loaded lab restores its tab, transcript, command history, and non-credential drafts. Practice lab instructions are selectable and copyable. Workspace state is not saved to the lab file. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets.
 
+### Practice: map the Sales drive
+
+1. Click **Drive lab**. PC01 is already joined to the lab domain, and the Sales and Accounting users already exist.
+2. Double-click **SRV01**. In **File Shares**, create **Sales** and allow **SalesStaff** Read on both the Share and NTFS lists.
+3. In **Drive Policy**, save **SalesDrive** for the **Sales** OU and map **S:** to `\\SRV01\Sales`.
+4. Double-click **PC01**, open **Drives**, and sign in as **sales1** with the practice password **Demo-Drive-1**. Select **S:**, choose **Open selected drive**, and check for **Read access granted**.
+5. Click **Grade**. To verify policy scope, sign out of PC01 and sign in as **accounting1** with the same practice password. Accounting should not see S:. Sign back in as **sales1** before grading.
+
+The drive opens only a simulated SMB read check, not a Windows drive or folder. Drive policies and ACLs save with the lab; sign in again after reopening. The server and workstation use original EITS assets and styling.
+
 ### Open a simulated website
 
 1. In **DNS/DHCP lab**, select **SRV01** and open **Server / PC**. Expand **Publish HTTP home page**, add a title and plain text, and choose **Apply**.

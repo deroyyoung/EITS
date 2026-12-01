@@ -121,6 +121,7 @@ public partial class MainWindow : Window
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
     void ConnectivityClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ClientConnectivity),null); }
     void ServicesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ServiceDesk),null); }
+    void SalesDriveLabClick(object sender,RoutedEventArgs e) { if(CanReplace()) Replace(Exercises.Create(SalesDriveLab.Id),null); }
     void BranchOutageClick(object sender,RoutedEventArgs e) { if(CanReplace()) Replace(Exercises.Create(BranchOutage.Id),null); }
     void TicketsClick(object sender,RoutedEventArgs e)
     {
@@ -706,6 +707,7 @@ public partial class MainWindow : Window
         SmokeServerWorkspace();
         SmokeSwitchWorkspace();
         SmokeFirewallWorkspace();
+        SmokeSalesDriveLab();
         savedRevision=lab.Revision;
         BranchOutageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -720,6 +722,41 @@ public partial class MainWindow : Window
         finally { tickets.Close(); }
         if(ticketLab.Tickets is not {Count:2}||Persistence.Decode(Persistence.Encode(ticketLab)).Tickets is not {Count:2})
             throw new InvalidOperationException("Tickets did not save with the lab.");
+    }
+
+    void SmokeSalesDriveLab()
+    {
+        savedRevision=lab.Revision;
+        SalesDriveLabButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=SalesDriveLab.Id || !GradeOutput.Text.StartsWith("0 / 5 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("The mapped drive exercise did not load a clean starter.");
+        void Inspect<T>(string target,string label,Action<T> check) where T:Window
+        {
+            device=lab.Find(target);
+            Draw();
+            var open=ConfigPane.Children.OfType<Button>().Single(b=>Equals(b.Content,label));
+            bool inspected=false;
+            Exception? failure=null;
+            var inspect=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+                var window=OwnedWindows.OfType<T>().SingleOrDefault();
+                if(window is null)return;
+                try{check(window);inspected=true;}
+                catch(Exception ex){failure=ex;}
+                finally{window.Close();}
+            }));
+            open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(!inspected)
+            {
+                inspect.Abort();
+                throw new InvalidOperationException($"{target} did not pass the Sales drive workspace smoke.",failure);
+            }
+        }
+        Inspect<ServerWindow>("SRV01","Open server workspace",w=>w.SmokeSalesShare());
+        Inspect<PcWindow>("PC01","Open PC desktop",w=>w.SmokeSalesDrive());
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!GradeOutput.Text.StartsWith("5 / 5 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("The completed Sales mapped drive exercise did not earn all five checks.");
     }
 
     void SmokeFirewallWorkspace()

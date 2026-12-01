@@ -2,7 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Server workspace" Width="780" Height="550" MinWidth="470" MinHeight="390"
-        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}">
   <Grid Margin="16">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,12">
@@ -56,6 +57,49 @@
             <TextBlock Text="DNS server (optional)"/>
             <TextBox x:Name="ScopeDns" AutomationProperties.Name="DHCP DNS server" MaxLength="15" Margin="0,4,0,7"/>
             <Button x:Name="ApplyScope" Content="Apply scope" Click="ApplyScopeClick" HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem x:Name="FileSharesTab" Header="_File Shares">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12">
+            <TextBlock Text="FILE SHARES  /  STORAGE AND ACCESS" Style="{StaticResource Caption}"/>
+            <TextBox x:Name="ShareInventory" IsReadOnly="True" TextWrapping="Wrap" MinHeight="80" MaxHeight="140"
+                     VerticalScrollBarVisibility="Auto" Margin="0,7,0,12" AutomationProperties.Name="Shares and permissions"/>
+            <TextBlock Text="Share name"/>
+            <TextBox x:Name="ShareName" MaxLength="64" Margin="0,4,0,6" AutomationProperties.Name="Share name"/>
+            <Button x:Name="CreateShare" Content="Create share" Click="CreateShareClick"
+                    HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
+            <TextBlock Text="READ PERMISSIONS" Style="{StaticResource Caption}" Margin="0,10,0,5"/>
+            <TextBlock Text="Use the share name above. Read must be allowed on both lists." TextWrapping="Wrap"/>
+            <TextBlock Text="User or group (for example, SalesStaff)" Margin="0,7,0,0"/>
+            <TextBox x:Name="SharePrincipal" MaxLength="64" Margin="0,4,0,6" AutomationProperties.Name="Share user or group"/>
+            <CheckBox x:Name="AllowRead" IsChecked="True" Content="Allow Read (uncheck to deny)" Foreground="{StaticResource Text}" Margin="0,3,0,8"/>
+            <WrapPanel>
+              <Button x:Name="SaveShareRead" Content="Set Share permission" Click="SaveShareReadClick"/>
+              <Button x:Name="SaveNtfsRead" Content="Set NTFS permission" Click="SaveNtfsReadClick"/>
+            </WrapPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem x:Name="DrivePolicyTab" Header="Drive _Policy">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12">
+            <TextBlock Text="GROUP POLICY  /  DRIVE MAPPINGS" Style="{StaticResource Caption}"/>
+            <TextBox x:Name="PolicyInventory" IsReadOnly="True" TextWrapping="Wrap" MinHeight="60" MaxHeight="108"
+                     VerticalScrollBarVisibility="Auto" Margin="0,7,0,10" AutomationProperties.Name="Configured drive policies"/>
+            <StackPanel x:Name="DrivePolicyEditor">
+              <TextBlock Text="Policy name"/>
+              <TextBox x:Name="DrivePolicyName" MaxLength="64" Margin="0,4,0,6" AutomationProperties.Name="Drive policy name"/>
+              <TextBlock Text="Target organizational unit (OU)"/>
+              <TextBox x:Name="DrivePolicyOu" MaxLength="64" Margin="0,4,0,6" AutomationProperties.Name="Target organizational unit"/>
+              <TextBlock Text="Drive letter (for example, S:)"/>
+              <TextBox x:Name="DriveLetter" MaxLength="2" Margin="0,4,0,6" AutomationProperties.Name="Drive letter"/>
+              <TextBlock Text="Simulated share path (for example, \\SRV01\Sales)" TextWrapping="Wrap"/>
+              <TextBox x:Name="DrivePath" MaxLength="132" Margin="0,4,0,7" AutomationProperties.Name="Simulated share path"/>
+              <Button x:Name="SaveDrivePolicy" Content="Save drive policy" Click="SaveDrivePolicyClick"
+                      HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
+            </StackPanel>
           </StackPanel>
         </ScrollViewer>
       </TabItem>

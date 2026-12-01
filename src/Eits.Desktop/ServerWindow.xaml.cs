@@ -61,6 +61,7 @@ public partial class ServerWindow : Window
             ScopeGateway.Text=scope?.Gateway??"";
             ScopeDns.Text=scope?.Dns??"";
         }
+        RefreshFileTools();
         EnableDns.IsEnabled=server.Online&&!roles.DnsEnabled;
         AddRecord.IsEnabled=server.Online&&roles.DnsEnabled;
         ApplyScope.IsEnabled=RunButton.IsEnabled=Command.IsEnabled=server.Online;

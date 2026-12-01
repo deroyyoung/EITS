@@ -11,6 +11,7 @@
           <Button Content="Sales lab" Click="SalesClick"/><Button Content="Routing lab" Click="RoutingClick"/>
           <Button x:Name="ConnectivityLabButton" Content="DNS/DHCP lab" Click="ConnectivityClick"/>
           <Button x:Name="ServicesLabButton" Content="Services lab" Click="ServicesClick"/>
+          <Button x:Name="SalesDriveLabButton" Content="Drive lab" Click="SalesDriveLabClick" ToolTip="Practice setting up a Sales mapped drive"/>
           <Button x:Name="BranchOutageButton" Content="Branch outage" Click="BranchOutageClick"/>
           <Button x:Name="TicketsButton" Content="_Tickets" Click="TicketsClick" ToolTip="Open this lab's help desk ticket queue"/>
           <Button x:Name="GradeButton" Content="Grade" Click="GradeClick" Style="{StaticResource Primary}"/>
