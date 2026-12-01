@@ -1,0 +1,84 @@
+<Window x:Class="Eits.Desktop.ServerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Server workspace" Width="780" Height="550" MinWidth="470" MinHeight="390"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <Grid Margin="16">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,12">
+      <Border DockPanel.Dock="Left" Width="48" Height="44" Background="{StaticResource Raised}" CornerRadius="8" Margin="0,0,12,0">
+        <Image Source="{StaticResource DeviceIconServer}" Width="28" Height="28"/>
+      </Border>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock x:Name="Heading" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="Power" Style="{StaticResource Caption}"/>
+      </StackPanel>
+    </DockPanel>
+    <TabControl x:Name="WorkspaceTabs" Grid.Row="1">
+      <TabItem Header="_Overview">
+        <Grid Margin="12">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <TextBlock Text="LOCAL SERVER  /  NETWORK AND ROLES" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+          <TextBox x:Name="Overview" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                   AutomationProperties.Name="Server network and role overview" Padding="12"/>
+        </Grid>
+      </TabItem>
+      <TabItem Header="_DNS">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12">
+            <TextBlock x:Name="DnsStatus" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <Button x:Name="EnableDns" Content="Enable DNS" Click="EnableDnsClick" HorizontalAlignment="Left" Margin="0,8,0,8"/>
+            <TextBox x:Name="DnsRecords" IsReadOnly="True" TextWrapping="Wrap" Height="92" VerticalScrollBarVisibility="Auto"
+                     AutomationProperties.Name="DNS records"/>
+            <TextBlock Text="NEW A OR AAAA RECORD" Style="{StaticResource Caption}" Margin="0,12,0,6"/>
+            <TextBlock Text="DNS hostname"/>
+            <TextBox x:Name="RecordName" AutomationProperties.Name="New DNS hostname" MaxLength="253" Margin="0,4,0,7"/>
+            <TextBlock Text="IPv4 or IPv6 address"/>
+            <TextBox x:Name="RecordAddress" AutomationProperties.Name="New DNS record address" MaxLength="45" Margin="0,4,0,7"/>
+            <Button x:Name="AddRecord" Content="Add record" Click="AddRecordClick" HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="_DHCP">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12">
+            <TextBlock x:Name="DhcpStatus" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock Text="Configure the local IPv4 scope. Changing it clears the server's lease list; renew affected clients afterward."
+                       TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,5,0,9"/>
+            <TextBlock Text="First IPv4"/>
+            <TextBox x:Name="FirstAddress" AutomationProperties.Name="First DHCP IPv4" MaxLength="15" Margin="0,4,0,7"/>
+            <TextBlock Text="Last IPv4"/>
+            <TextBox x:Name="LastAddress" AutomationProperties.Name="Last DHCP IPv4" MaxLength="15" Margin="0,4,0,7"/>
+            <TextBlock Text="Prefix length"/>
+            <TextBox x:Name="ScopePrefix" AutomationProperties.Name="DHCP prefix length" MaxLength="2" Margin="0,4,0,7"/>
+            <TextBlock Text="Default gateway (optional)"/>
+            <TextBox x:Name="ScopeGateway" AutomationProperties.Name="DHCP default gateway" MaxLength="15" Margin="0,4,0,7"/>
+            <TextBlock Text="DNS server (optional)"/>
+            <TextBox x:Name="ScopeDns" AutomationProperties.Name="DHCP DNS server" MaxLength="15" Margin="0,4,0,7"/>
+            <Button x:Name="ApplyScope" Content="Apply scope" Click="ApplyScopeClick" HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="_Console" x:Name="ConsoleTab">
+        <Grid Margin="12">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBlock Text="SIMULATED POWERSHELL-STYLE AND CMD COMMANDS" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
+          <TextBox Grid.Row="1" x:Name="Transcript" IsReadOnly="True" FontFamily="Consolas" FontSize="13"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Server console transcript"/>
+          <DockPanel Grid.Row="2" Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="Help" Click="HelpClick" Margin="6,0,0,0"/>
+            <Button DockPanel.Dock="Right" x:Name="RunButton" Content="Run" Click="RunClick" Margin="6,0,0,0" Style="{StaticResource Primary}"/>
+            <TextBlock DockPanel.Dock="Left" x:Name="Prompt" FontFamily="Consolas" Foreground="{StaticResource Accent}"
+                       MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <TextBox x:Name="Command" MaxLength="1024" KeyDown="CommandKey" FontFamily="Consolas" AutomationProperties.Name="Server console command"/>
+          </DockPanel>
+        </Grid>
+      </TabItem>
+    </TabControl>
+    <DockPanel Grid.Row="2" Margin="0,10,0,0">
+      <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Margin="8,0,0,0"/>
+      <TextBlock x:Name="Feedback" Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center"
+                 AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+  </Grid>
+</Window>

@@ -99,3 +99,10 @@
 - [x] Bounded session history excludes credential and malformed commands.
 - [x] Added acceptance coverage and enhanced WPF startup assertions; native keyboard interactions remain to verify.
 - [x] Preserve a PC workspace across close/reopen while its lab is loaded; make lab instructions copyable.
+
+## Unreleased: simulated server workspace
+- [x] Open a Server 2022 administration-inspired workspace from the server card or its inspector.
+- [x] Inspect local networking and configured roles; edit DNS A/AAAA and IPv4 DHCP through shared lab services.
+- [x] Run supported simulated PowerShell-style/CMD commands in a copyable console without invoking host tools.
+- [x] Cover inspector modal launch, DNS-to-console state, DHCP refresh/validation and credential redaction in WPF startup assertions.
+- [ ] Native Windows runtime verification.
