@@ -180,10 +180,16 @@ public partial class MainWindow : Window
         }
         Titles(); UpdateLog(); Inspector(); PaintReplay();
     }
-    static bool HasWorkspace(Device d)=>d.Kind is DeviceKind.Router or DeviceKind.Computer;
+    static bool HasWorkspace(Device d)=>d.Kind is DeviceKind.Router or DeviceKind.Computer or DeviceKind.Server;
     void OpenWorkspace(Device target)
     {
-        Window window=target.Kind==DeviceKind.Router?new RouterWindow(lab,target):new PcWindow(lab,target);
+        Window window=target.Kind switch
+        {
+            DeviceKind.Router=>new RouterWindow(lab,target),
+            DeviceKind.Computer=>new PcWindow(lab,target),
+            DeviceKind.Server=>new ServerWindow(lab,target),
+            _=>throw new InvalidOperationException("This device has no workspace.")
+        };
         window.Owner=this;
         var workArea=SystemParameters.WorkArea;
         window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,workArea.Width-28));
@@ -406,6 +412,7 @@ public partial class MainWindow : Window
         });
         if(d.Kind==DeviceKind.Router) ActionButton(ConfigPane,"Open router workspace",()=>OpenWorkspace(d));
         if(d.Kind==DeviceKind.Computer) ActionButton(ConfigPane,"Open PC desktop",()=>OpenWorkspace(d));
+        if(d.Kind==DeviceKind.Server) ActionButton(ConfigPane,"Open server workspace",()=>OpenWorkspace(d));
         if(d.IsGateway) GatewayEditor(d);
         AdminTools(d);
     }
@@ -591,7 +598,37 @@ public partial class MainWindow : Window
         finally { offlineDesktop.Close(); }
         savedRevision=lab.Revision;
         SmokeServiceDeskLab();
+        SmokeServerWorkspace();
         savedRevision=lab.Revision;
+    }
+
+    void SmokeServerWorkspace()
+    {
+        var project=new LabState();
+        var server=project.Add(DeviceKind.Server,100,100);
+        server.Network.IPv4="10.77.30.10";
+        Replace(project,null);
+        device=server;
+        Draw();
+        var open=ConfigPane.Children.OfType<Button>().Single(b=>Equals(b.Content,"Open server workspace"));
+        if(!HasWorkspace(server))throw new InvalidOperationException("Server card is not enabled for workspace double-click.");
+        bool inspected=false;
+        Exception? failure=null;
+        var inspect=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+            var workspace=OwnedWindows.OfType<ServerWindow>().SingleOrDefault();
+            if(workspace is null)return;
+            try{workspace.Smoke();inspected=true;}
+            catch(Exception ex){failure=ex;}
+            finally{workspace.Close();}
+        }));
+        open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!inspected)
+        {
+            inspect.Abort();
+            throw new InvalidOperationException("Server workspace did not pass the inspector launch smoke.",failure);
+        }
+        if(server.Server.Scope is null || !server.Server.Records.Any(r=>r.Name=="workspace.corp.test"))
+            throw new InvalidOperationException("Server workspace did not update the same lab as the inspector.");
     }
 
     void SmokeServiceDeskLab()

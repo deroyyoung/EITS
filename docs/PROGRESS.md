@@ -73,3 +73,10 @@
 - [x] Acceptance tests cover staged repairs, offline mail delivery, grading and save/reopen.
 - [x] WPF smoke assertions verify toolbar, grade progression, named email delivery and a successful empty inbox read.
 - [ ] Native Windows installer smoke with the new scenario.
+
+## Unreleased: simulated server workspace
+- [x] Open a Server 2022 administration-inspired workspace from the server card or its inspector.
+- [x] Inspect local networking and configured roles; edit DNS A/AAAA and IPv4 DHCP through shared lab services.
+- [x] Run supported simulated PowerShell-style/CMD commands in a copyable console without invoking host tools.
+- [x] Cover inspector modal launch, DNS-to-console state, DHCP refresh/validation and credential redaction in WPF startup assertions.
+- [ ] Native Windows runtime verification.
