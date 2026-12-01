@@ -82,6 +82,10 @@
             <StackPanel>
               <TextBlock x:Name="PageTitle" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <TextBlock x:Name="PageBody" TextWrapping="Wrap" Margin="0,8,0,0"/>
+              <TextBlock x:Name="PageImageStatus" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
+              <Image x:Name="PageImage" HorizontalAlignment="Left" Stretch="Uniform" StretchDirection="DownOnly"
+                     MaxWidth="512" MaxHeight="512" Margin="0,8,0,0" Visibility="Collapsed"
+                     AutomationProperties.Name="Image hosted by the simulated server"/>
             </StackPanel>
           </ScrollViewer>
         </Grid>

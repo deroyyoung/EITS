@@ -13,7 +13,7 @@ An offline Windows desktop practice lab. It simulates devices and Windows Server
 
 ## Router workspace
 
-Double-click a router on the canvas, or select it and choose **Open router workspace** in the inspector. Connect cables first: Gi0/0, Gi0/1, and so on are labels assigned to the router's present cable ends in lab order. Removing a cable can renumber later labels the next time the workspace opens. **Interfaces** edits IPv4 address, prefix, and administrative state; it reads the same saved settings as the CLI. Use the existing cable inspector for IPv6.
+Double-click a router on the canvas, or select it and choose **Open router workspace** in the inspector. Connect cables first: Gi0/0, Gi0/1, and so on are labels assigned to the router's present cable ends in lab order. Removing a cable can renumber later labels the next time the workspace opens. **Interfaces** edits IPv4 address, prefix, and administrative state; it reads the same saved settings as the CLI. Use the existing cable inspector for IPv6. **Routing table** lists both families, including connected subnets and configured static/default routes. A route marked eligible has an active on-link interface; it does not prove the next-hop device replies.
 
 Type **?** at any prompt for available commands. Example in the simulated Branch routing lab:
 
@@ -41,7 +41,7 @@ Double-click a computer on the canvas, or select it and click **Open PC desktop*
 3. To use a name, correct the lab's DHCP DNS address to SRV01, renew the PC lease, and add an A record such as `portal.corp.test` → `10.77.30.10` on SRV01. Open `http://portal.corp.test/` from the PC.
 4. Try `/missing` for a 404. Stop simulated HTTP from the server inspector to practice telling a stopped service from a DNS or routing failure. If your lab uses a firewall, permit **Http** (and **Dns** for named requests) in both directions; the rules are stateless.
 
-The browser displays a single plain-text home page per server, over simulated HTTP port 80. It does not run scripts, fetch actual sites, or support HTTPS. Published pages and firewall rules are saved in the lab. For a DNS name with multiple records, the browser tries up to 16 unique addresses and stops at the first HTTP response.
+The browser displays a single home page per server, over simulated HTTP port 80. After publishing, select **Import PNG for home page** on the server to attach one image. Each PNG can be up to 512 × 512 pixels and 1 MiB on disk; the combined decoded images in a lab may use up to 2 MiB. The browser makes a separate simulated HTTP request for the image, and also supports opening `/image` directly. You can replace or remove the image in the server inspector. Images are embedded as decoded pixels when saving the lab; the original file is not needed to reopen it. Stopping HTTP removes the published page and image. It does not run scripts, fetch actual sites, or support HTTPS. Published pages and firewall rules are saved in the lab. For a DNS name with multiple records, the browser tries up to 16 unique addresses and stops at the first HTTP response.
 
 ### Send email inside the lab
 
@@ -49,6 +49,15 @@ The browser displays a single plain-text home page per server, over simulated HT
 2. On the server's **Server / PC** tab, choose **Set up simulated mail** (e.g., `corp.test`). Assign mailboxes **alice** to **PC01** and **bob** to **PC02**.
 3. Open **Email** on PC01. Enter the server IP (or a name configured on lab DNS), address a message to `bob@corp.test`, then choose **Send lab mail**. Open **Email** on PC02, enter the same server, and click **Refresh inbox**.
 4. On routed firewall labs, allow **Smtp** for sends and **Pop3** for inbox checks. Rules are stateless and must allow both directions. A DNS name additionally requires permitted **Dns**. **Stop simulated mail** preserves inboxes while disabling access.
+
+### Help desk tickets
+
+Each lab has its own offline ticket queue, saved in the lab file. Nothing is sent anywhere; there are no accounts or notifications.
+
+1. Click **Tickets** on the toolbar, then **Load sample incident** (or open a **New ticket** with a title, priority, optional affected device and description).
+2. Record what you check as **investigation notes**. Adding the first note moves a new ticket to *In progress*. Adjust the priority while the ticket is open.
+3. Enter a **resolution summary** and click **Resolve**, then **Close ticket**. **Reopen** returns a resolved ticket to work and keeps the earlier resolution as a note.
+4. Save the lab; the queue reopens with it.
 
 Each mail server is isolated, binds at most one mailbox to each PC, and retains the newest 20 messages per mailbox when you save the lab. Messages are plain text and are not removed when read. Deleting a PC also removes its mailboxes. No real accounts, credentials, messages outside the lab, attachments, or server-to-server relay.
 

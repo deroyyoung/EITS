@@ -106,6 +106,20 @@ public partial class PcWindow : Window
         BrowserStatus.Text=result.Detail;
         PageTitle.Text=result.Page?.Title??"";
         PageBody.Text=result.Page?.Body??(result.Packet is {Success:false} p?string.Join(Environment.NewLine,p.Trace):"");
+        PageImage.Source=null;
+        PageImage.Visibility=PageImageStatus.Visibility=Visibility.Collapsed;
+        PageImageStatus.Text="";
+        var imageReply=result.HasImage?web.OpenPageImage(pc,result):result;
+        if(imageReply.Image is { } image)
+        {
+            PageImage.Source=WebImageImporter.ForDisplay(image);
+            PageImage.Visibility=Visibility.Visible;
+        }
+        else if(result.HasImage)
+        {
+            PageImageStatus.Text=$"Image unavailable: {imageReply.Detail}";
+            PageImageStatus.Visibility=Visibility.Visible;
+        }
         Location.Focus();
     }
     void OpenMailClick(object sender,RoutedEventArgs e)
@@ -244,8 +258,27 @@ public partial class PcWindow : Window
         if(!BrowserStatus.Text.StartsWith("HTTP 200",StringComparison.Ordinal)||PageTitle.Text!="Lab portal"||PageBody.Text!="Hello from SRV01.")
             throw new InvalidOperationException("Browser did not render the simulated server's page.");
         Location.Text=target+"/missing";Click(GoButton);
-        if(!BrowserStatus.Text.StartsWith("HTTP 404",StringComparison.Ordinal)||PageTitle.Text.Length!=0||PageBody.Text.Length!=0)
+        if(!BrowserStatus.Text.StartsWith("HTTP 404",StringComparison.Ordinal)||PageTitle.Text.Length!=0||PageBody.Text.Length!=0||PageImage.Source is not null)
             throw new InvalidOperationException("Browser did not clear the prior page and render its HTTP error.");
+    }
+
+    internal void SmokeWebImage(string target)
+    {
+        void Navigate(string address)
+        {
+            Location.Text=address;
+            GoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        Navigate(target);
+        if(PageImage.Source is not System.Windows.Media.Imaging.BitmapSource {PixelWidth:2,PixelHeight:1} ||
+           PageImage.Visibility!=Visibility.Visible || PageTitle.Text!="Lab portal")
+            throw new InvalidOperationException("Browser did not render the served image on the home page.");
+        Navigate(target+WebSimulation.ImagePath);
+        if(PageImage.Source is null || PageTitle.Text.Length!=0 || !BrowserStatus.Text.StartsWith("HTTP 200",StringComparison.Ordinal))
+            throw new InvalidOperationException("Browser did not open the direct image response.");
+        Navigate(target+"/missing");
+        if(PageImage.Source is not null||PageImage.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Browser did not clear the image after navigating away.");
     }
 
     internal void SmokeMail(PcWindow recipient,string host,string subject="Smoke message")
