@@ -24,6 +24,8 @@ var tests = new (string Name,Action Test)[] {
     ("simulated browser resolves lab DNS and distinguishes service and path failures",Web),
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
+    ("lab mail preserves isolated inboxes and validates saved ownership",MailRoundTrip),
+    ("SMTP and POP3 follow separate stateless ACLs",MailFirewall),
     ("domain join cannot use wrong DNS domain or offline DC",Join),
     ("lab password is hashed and authentication checked",Auth),
     ("Group Policy follows computer or user OU",Policies),
@@ -381,7 +383,7 @@ static LabState EnumLab()
     foreach(var kind in new[]{DeviceKind.Router,DeviceKind.Firewall,DeviceKind.Printer})l.Add(kind,10,10);
     var fw=l.Find("FW01")!;
     fw.Rules.Add(new("*","*",null,false));fw.Rules.Add(new("10.0.0.0/8","*",Traffic.Icmp,true));
-    foreach(var t in new[]{Traffic.Dns,Traffic.Dhcp,Traffic.Directory,Traffic.Smb})fw.Rules.Add(new("*","*",t,true));
+    foreach(var t in Enum.GetValues<Traffic>().Where(t=>t!=Traffic.Icmp))fw.Rules.Add(new("*","*",t,true));
     new WindowsServices(l).SetAcl(srv,"Sales",true,"Everyone",NetAccess.Write,false);
     return l;
 }
@@ -490,6 +492,62 @@ static void WebFirewall()
     Eq(WebOutcome.Ok,web.Open(pc,"portal.test").Outcome);
     var copy=Persistence.Decode(Persistence.Encode(l));
     Eq(WebOutcome.Ok,new WebSimulation(copy).Open(copy.Find("PC01")!,"portal.test").Outcome);
+}
+static void MailRoundTrip()
+{
+    var l=Exercises.Create(Exercises.ClientConnectivity,true);
+    var alice=l.Find("PC01")!;var srv=l.Find("SRV01")!;var sw=l.Find("SW01")!;
+    var bob=l.Add(DeviceKind.Computer,0,0);l.Connect(bob,sw);
+    bob.Network=new(){IPv4="10.77.30.21",Dns=srv.Network.IPv4};
+    var guest=l.Add(DeviceKind.Computer,0,0);l.Connect(guest,sw);guest.Network.IPv4="10.77.30.22";
+    var dns=new WindowsServices(l); dns.DnsAdd(srv,"mail.corp.test",srv.Network.IPv4);
+    var mail=new MailSimulation(l);
+    Reject(()=>mail.Configure(srv,"example.com",true));
+    mail.Configure(srv,"corp.test",true);
+    mail.AddMailbox(srv,alice,"alice");mail.AddMailbox(srv,bob,"bob");
+    Reject(()=>mail.AddMailbox(srv,guest,"BOB"));
+    Reject(()=>mail.Read(guest,srv.Network.IPv4));
+    Reject(()=>mail.Send(alice,"mail.corp.test","bob@example.com","Outside","Must not relay."));
+    Reject(()=>mail.Send(alice,"mail.corp.test","bob@corp.test","Bad\nsubject","Body"));
+    Eq("bob@corp.test",mail.Send(alice,"mail.corp.test","BOB@corp.test","First","Inside only."));
+    Eq(0,mail.Read(alice,"mail.corp.test").Messages.Count);
+    var before=l.Revision;
+    var inbox=mail.Read(bob,"mail.corp.test");Eq(1,inbox.Messages.Count);Eq("alice@corp.test",inbox.Messages[0].From);
+    Eq(before,l.Revision);
+    mail.Configure(srv,"corp.test",false);
+    Reject(()=>mail.Read(bob,"mail.corp.test"));
+    mail.Configure(srv,"corp.test",true);
+    for(int n=0;n<MailRole.MaxInbox;n++)mail.Send(alice,"mail.corp.test","bob@corp.test",$"Message {n}","Lab message");
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    var copyInbox=new MailSimulation(copy).Read(copy.Find("PC02")!,"mail.corp.test");
+    Eq(MailRole.MaxInbox,copyInbox.Messages.Count);Eq("Message 19",copyInbox.Messages[0].Subject);
+    T(copyInbox.Messages.All(m=>m.Subject!="First"));
+    bob.Online=false;Reject(()=>mail.Read(bob,srv.Network.IPv4));
+    srv.Server.Mail!.Mailboxes.Add(new(){PcId=Guid.NewGuid(),User="orphan"});
+    Reject(()=>Persistence.Decode(Persistence.Encode(l)));
+}
+static void MailFirewall()
+{
+    var l=new LabState();
+    var pc=l.Add(DeviceKind.Computer,0,0);var server=l.Add(DeviceKind.Server,0,0);var fw=l.Add(DeviceKind.Firewall,0,0);
+    var local=l.Add(DeviceKind.Computer,0,0);
+    pc.Network=new(){IPv4="10.91.1.10",Gateway4="10.91.1.1"};
+    server.Network=new(){IPv4="10.91.2.10",Gateway4="10.91.2.1"};
+    l.Connect(pc,fw).At(fw.Id).Network.IPv4="10.91.1.1";
+    l.Connect(server,fw).At(fw.Id).Network.IPv4="10.91.2.1";
+    var mail=new MailSimulation(l);mail.Configure(server,"corp.test",true);
+    mail.AddMailbox(server,pc,"alice");mail.AddMailbox(server,local,"bob");
+    fw.Rules.Add(new("*","*",Traffic.Icmp,true));
+    T(new NetworkEngine(l).Send(pc,server.Network.IPv4).Success);
+    Reject(()=>mail.Send(pc,server.Network.IPv4,"bob@corp.test","Hi","First attempt"));
+    fw.Rules.Add(new("10.91.1.0/24","10.91.2.0/24",Traffic.Smtp,true));
+    Reject(()=>mail.Send(pc,server.Network.IPv4,"bob@corp.test","Hi","TCP reply blocked"));
+    fw.Rules.Add(new("10.91.2.0/24","10.91.1.0/24",Traffic.Smtp,true));
+    mail.Send(pc,server.Network.IPv4,"bob@corp.test","Hi","SMTP permitted");
+    Eq(1,server.Server.Mail!.Mailboxes.Single(b=>b.User=="bob").Inbox.Count);
+    Reject(()=>mail.Read(pc,server.Network.IPv4));
+    fw.Rules.Add(new("*","*",Traffic.Pop3,true));
+    Eq("alice@corp.test",mail.Read(pc,server.Network.IPv4).Address);
 }
 static void ShellSafety()
 {

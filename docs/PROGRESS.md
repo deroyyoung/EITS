@@ -60,4 +60,10 @@
 - [x] Cross-platform tests for HTTP routing, DNS, IPv4/v6, ACLs and save/load; added WPF browser smoke assertions.
 - [x] Fix DNS fallback when a name has multiple A/AAAA records and its first address cannot serve HTTP.
 - [ ] Native Windows smoke and manual browser walkthrough.
-- [ ] Later slices: simulated mail and external ISP/WAN.
+- [ ] Later slice: simulated external ISP/WAN.
+
+## Unreleased: simulated lab email
+- [x] Set up a lab mail service and assign mailboxes to PCs, with an Email workspace for compose and refresh.
+- [x] Simulate SMTP and POP3-style checks across the lab network and independent firewall rules. Inboxes persist in the save; no actual mail is sent.
+- [x] Acceptance coverage for ownership, rejection, protocol rules, retention and save/reopen. Added WPF send/receive smoke checks.
+- [ ] Native Windows smoke and manual walkthrough.
