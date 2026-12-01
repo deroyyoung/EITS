@@ -32,7 +32,7 @@ In global configuration mode, use `ip route <destination> <mask> <next-hop>` and
 
 ## PC desktop
 
-Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands; type `clear` to clear the transcript. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets.
+Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands. Use ↑/↓ to recall commands, Ctrl+C/Ctrl+V to copy or paste, and `cls`, `clear`, or Ctrl+L to clear the transcript. History excludes credential commands. Closing and reopening a PC within the same loaded lab restores its tab, transcript, command history, and non-credential drafts. Practice lab instructions are selectable and copyable. Workspace state is not saved to the lab file. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets.
 
 ### Open a simulated website
 
@@ -65,12 +65,16 @@ Each mail server is isolated, binds at most one mailbox to each PC, and retains 
 
 Open **Services lab** on the toolbar. Start with two PCs, a firewall, and a server. Inspect the lab brief, then restore DNS, publish the home page, and repair email send and inbox access one protocol at a time. **Grade** checks six objectives, including actual mail delivery and whether client pings remain blocked by the firewall. Grading does not change the lab.
 
+### Practice: troubleshoot a branch outage
+
+Open **Branch outage** to pick up incident INC-1042. Sales cannot open the internal support portal after a switch replacement, but Operations still can. Separate layer-2, lease, DNS, and routing symptoms without relaxing the guest firewall policy. Read the incident and approved change record, verify the working workstation before and after, and submit a brief incident handoff. This offline lab uses VLAN trunks, static routes, DHCP, DNS, and HTTP without requiring OSPF or NAT.
+
 ## What this version simulates
 
 - Ethernet links and ports, drag-and-drop, six device types, zoom, and save/open.
 - Static IPv4/IPv6 prefixes and default gateways, access VLANs and tagged switch trunks, connected/static routes, ordered stateless ACLs, and ICMP trace with failure and return path.
 - Windows Server: domain promotion, users/groups/membership/computers/flat OUs, join and sign-in, A/AAAA DNS, IPv4 DHCP address assignment, OU-scoped policy display, and share and NTFS allow/deny checks.
-- Simulated CMD and PowerShell-style commands, event log, guided Sales, Routing, DNS/DHCP, and Services labs, automatic objective grading.
+- Simulated CMD and PowerShell-style commands, event log, guided Sales, Routing, DNS/DHCP, Services, and Branch outage labs, automatic objective grading.
 
 Not a full Packet Tracer replacement, Cisco IOS implementation, or real Windows Server. No dynamic routing, STP, NAT, stateful firewall, IPv6 DHCP/SLAAC, DHCP relay, Active Directory replication/forests/nested OUs, real SMB/NTFS files, GPO enforcement or full shell. Printers are network endpoints, not driver/queue simulators. Packet traces are deterministic explanations rather than captures. Hyper-V is deferred.
 

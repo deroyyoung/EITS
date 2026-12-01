@@ -88,6 +88,18 @@
 - [x] Acceptance coverage for lifecycle rules, save/reopen and strict import validation. WPF smoke drives the Tickets window buttons.
 - [ ] Native Windows smoke of the Tickets window; linking tickets to scenarios such as the branch outage is deferred until the model is reviewed.
 
+## Unreleased: branch outage incident
+- [x] Roadmap-based cutover incident with a working comparison endpoint and intentionally layered trunk and DHCP/DNS faults.
+- [x] Six read-only objectives check recovery, route and guest isolation. Includes a change record and incident handoff prompt.
+- [x] Acceptance tests for the staged repair and save/reopen; added Windows toolbar and initial grade smoke assertions.
+- [ ] Native Windows smoke for this scenario. Ticket queue integration is a separate feature.
+
+## Unreleased: PC terminal usability
+- [x] Windows-style inline prompt, familiar editing and clipboard shortcuts, keyboard history, hostname and clear commands.
+- [x] Bounded session history excludes credential and malformed commands.
+- [x] Added acceptance coverage and enhanced WPF startup assertions; native keyboard interactions remain to verify.
+- [x] Preserve a PC workspace across close/reopen while its lab is loaded; make lab instructions copyable.
+
 ## Unreleased: simulated server workspace
 - [x] Open a Server 2022 administration-inspired workspace from the server card or its inspector.
 - [x] Inspect local networking and configured roles; edit DNS A/AAAA and IPv4 DHCP through shared lab services.

@@ -11,6 +11,7 @@
           <Button Content="Sales lab" Click="SalesClick"/><Button Content="Routing lab" Click="RoutingClick"/>
           <Button x:Name="ConnectivityLabButton" Content="DNS/DHCP lab" Click="ConnectivityClick"/>
           <Button x:Name="ServicesLabButton" Content="Services lab" Click="ServicesClick"/>
+          <Button x:Name="BranchOutageButton" Content="Branch outage" Click="BranchOutageClick"/>
           <Button x:Name="TicketsButton" Content="_Tickets" Click="TicketsClick" ToolTip="Open this lab's help desk ticket queue"/>
           <Button x:Name="GradeButton" Content="Grade" Click="GradeClick" Style="{StaticResource Primary}"/>
         </StackPanel>
@@ -63,7 +64,7 @@
         <TabControl x:Name="Workbench" Grid.Row="3">
           <TabItem x:Name="LabTab" Header="Practice lab">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-              <StackPanel Margin="12,8"><TextBlock x:Name="Brief" TextWrapping="Wrap" LineHeight="20"/><TextBlock x:Name="GradeOutput" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/></StackPanel>
+              <StackPanel Margin="12,8"><TextBox x:Name="Brief" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Padding="0" AutomationProperties.Name="Copyable practice lab instructions"/><TextBlock x:Name="GradeOutput" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/></StackPanel>
             </ScrollViewer>
           </TabItem>
           <TabItem x:Name="ConsoleTab" Header="Console">

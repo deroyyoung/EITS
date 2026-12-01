@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     int replayIndex, replayRevision = -1;
     readonly Dictionary<Guid, (Line Visible,Line Hit)> lines = [];
     readonly Dictionary<Guid, Border> cards = [];
+    readonly Dictionary<Guid,PcWindow.Session> pcSessions=[];
     const double CardW = 132, CardH = 65;
     sealed record MouseDrag(Device Device,Border Card,Point Down,double X,double Y);
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
     }
     void Replace(LabState next,string? file)
     {
+        pcSessions.Clear();
         lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
@@ -103,6 +105,7 @@ public partial class MainWindow : Window
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
     void ConnectivityClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ClientConnectivity),null); }
     void ServicesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ServiceDesk),null); }
+    void BranchOutageClick(object sender,RoutedEventArgs e) { if(CanReplace()) Replace(Exercises.Create(BranchOutage.Id),null); }
     void TicketsClick(object sender,RoutedEventArgs e)
     {
         var window=new TicketWindow(lab){Owner=this};
@@ -199,11 +202,13 @@ public partial class MainWindow : Window
             DeviceKind.Server=>new ServerWindow(lab,target),
             _=>throw new InvalidOperationException("This device has no workspace.")
         };
+        if(target.Online && window is PcWindow pc && pcSessions.TryGetValue(target.Id,out var state))pc.RestoreSession(state);
         window.Owner=this;
         var workArea=SystemParameters.WorkArea;
         window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,workArea.Width-28));
         window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,workArea.Height-28));
         window.ShowDialog();
+        if(target.Online && window is PcWindow desktop)pcSessions[target.Id]=desktop.CaptureSession();
         Draw();
         if(cards.TryGetValue(target.Id,out var card))card.Focus();
     }
@@ -300,7 +305,7 @@ public partial class MainWindow : Window
         else if(device is { } d)
         {
             if (MessageBox.Show(this,$"Remove {d.Name}, its cables, and any associated lab mailboxes?","Delete device",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            lab.Links.RemoveAll(x=>x.Has(d.Id));lab.Devices.Remove(d);
+            lab.Links.RemoveAll(x=>x.Has(d.Id));lab.Devices.Remove(d);pcSessions.Remove(d.Id);
             foreach(var node in lab.Devices){node.Server.Scope?.Leases.Remove(d.Id);node.Server.Directory?.Computers.RemoveAll(c=>c.Id==d.Id);node.Server.Mail?.Mailboxes.RemoveAll(b=>b.PcId==d.Id);}
             lab.Log("Topology",$"Removed {d.Name} and its cables.");
         }
@@ -639,6 +644,13 @@ public partial class MainWindow : Window
         savedRevision=lab.Revision;
         SmokeServiceDeskLab();
         SmokeServerWorkspace();
+        savedRevision=lab.Revision;
+        BranchOutageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=BranchOutage.Id || cards.Count!=9 || lines.Count!=9 ||
+           !Brief.Text.Contains("INC-1042",StringComparison.Ordinal) ||
+           !GradeOutput.Text.StartsWith("2 / 6 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("Branch outage did not open or show its expected initial grade.");
         savedRevision=lab.Revision;
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);

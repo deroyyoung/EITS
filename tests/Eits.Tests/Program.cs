@@ -26,6 +26,7 @@ var tests = new (string Name,Action Test)[] {
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("served web image makes a separate simulated HTTP request and persists",WebImageHttp),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
+    ("branch incident separates trunk, lease and DNS faults while keeping guests blocked",BranchIncident),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
     ("ticket queue lifecycle, notes, resolution and save/reopen",Tickets),
     ("ticket import validation and unchanged saves without tickets",TicketFiles),
@@ -40,6 +41,7 @@ var tests = new (string Name,Action Test)[] {
     ("invalid files, schema, broken links, duplicate IDs rejected",InvalidFiles),
     ("malformed enum, name, exercise and lease values rejected",MalformedImports),
     ("valid save with every enum value reopens unchanged",ValidImportRoundTrip),
+    ("terminal history is bounded, restores drafts and skips credentials",TerminalHistorySafety),
     ("console does not invoke shell or echo credentials",ShellSafety),
     ("event log retention and grade is read-only",Events)
 };
@@ -560,6 +562,39 @@ static void WebFirewall()
     var copy=Persistence.Decode(Persistence.Encode(l));
     Eq(WebOutcome.Ok,new WebSimulation(copy).Open(copy.Find("PC01")!,"portal.test").Outcome);
 }
+static void BranchIncident()
+{
+    var lab=Exercises.Create(BranchOutage.Id);
+    var sales=lab.Find("PC01")!;var ops=lab.Find("PC02")!;var guest=lab.Find("PC03")!;
+    var sw1=lab.Find("SW01")!;var sw2=lab.Find("SW02")!;
+    var dhcp=lab.Find("SRV01")!;var fw=lab.Find("FW01")!;
+    var svc=new WindowsServices(lab);var web=new WebSimulation(lab);
+    void Score(int expected)
+    {
+        var before=lab.Revision;var saved=Persistence.Encode(lab);
+        var grade=Exercises.Grade(lab);
+        Eq(6,grade.Count);Eq(expected,grade.Count(x=>x.Pass));
+        Eq(before,lab.Revision);Eq(saved,Persistence.Encode(lab));
+    }
+    Eq(WebOutcome.Ok,web.Open(ops,BranchOutage.Portal).Outcome);
+    Eq(WebOutcome.NetworkFailed,web.Open(guest,BranchOutage.PortalIp).Outcome);
+    Score(2);
+    Reject(()=>svc.Renew(sales));
+    lab.Links.Single(l=>l.Has(sw1.Id)&&l.Has(sw2.Id)).At(sw1.Id).TaggedVlans.Add(10);
+    Score(3);
+    Eq("10.66.10.100",svc.Renew(sales));
+    Eq(WebOutcome.Ok,web.Open(sales,BranchOutage.PortalIp).Outcome);
+    Eq(WebOutcome.DnsFailed,web.Open(sales,BranchOutage.Portal).Outcome);
+    Score(4);
+    svc.SetScope(dhcp,"10.66.10.100","10.66.10.119",24,"10.66.10.1",BranchOutage.PortalIp);
+    Eq(WebOutcome.DnsFailed,web.Open(sales,BranchOutage.Portal).Outcome);
+    svc.Renew(sales);Score(6);
+    T(Exercises.Grade(Persistence.Decode(Persistence.Encode(lab))).All(g=>g.Pass));
+    T(Exercises.Grade(Exercises.Create(BranchOutage.Id,true)).All(g=>g.Pass));
+    fw.Rules.Insert(0,new("*","*",Traffic.Http,true));
+    Eq(WebOutcome.Ok,web.Open(guest,BranchOutage.PortalIp).Outcome);
+    Score(5);
+}
 static void Tickets()
 {
     var lab=Exercises.Create(Exercises.ServiceDesk);var desk=new TicketDesk(lab);
@@ -747,6 +782,24 @@ static void MailFirewall()
     Reject(()=>mail.Read(pc,server.Network.IPv4));
     fw.Rules.Add(new("*","*",Traffic.Pop3,true));
     Eq("alice@corp.test",mail.Read(pc,server.Network.IPv4).Address);
+}
+static void TerminalHistorySafety()
+{
+    var h=new TerminalHistory();
+    Eq("draft",h.Previous("draft"));Eq("draft",h.Next("draft"));
+    h.Record("  ipconfig /all  ");h.Record("ipconfig /all");
+    h.Record("SIGNIN alice do-not-store");h.Record("user add bob Users another-secret");
+    h.Record("signin \"unfinished");h.Record("ping SRV01");
+    Eq("ping SRV01",h.Previous("nslookup "));
+    Eq("ipconfig /all",h.Previous(""));
+    Eq("ipconfig /all",h.Previous(""));
+    Eq("ping SRV01",h.Next(""));Eq("nslookup ",h.Next(""));
+    Eq("ping SRV01",h.Previous("signin alice do-not-store-draft"));
+    Eq("",h.Next(""));
+    for(var n=0;n<60;n++)h.Record("ping PC"+n);
+    for(var n=59;n>=10;n--)Eq("ping PC"+n,h.Previous(""));
+    Eq("ping PC10",h.Previous(""));
+    h.ResetNavigation();Eq("ping PC59",h.Previous(""));
 }
 static void ShellSafety()
 {
