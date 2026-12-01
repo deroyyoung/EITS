@@ -78,3 +78,4 @@
 - [x] Windows-style inline prompt, familiar editing and clipboard shortcuts, keyboard history, hostname and clear commands.
 - [x] Bounded session history excludes credential and malformed commands.
 - [x] Added acceptance coverage and enhanced WPF startup assertions; native keyboard interactions remain to verify.
+- [x] Preserve a PC workspace across close/reopen while its lab is loaded; make lab instructions copyable.

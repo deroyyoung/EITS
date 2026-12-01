@@ -23,8 +23,13 @@ public partial class PcWindow : Window
         cls or clear              Clear this terminal
         """;
     readonly Device pc;
+    readonly LabState lab;
     readonly LabShell shell;
-    readonly TerminalHistory history=new();
+    TerminalHistory history=new();
+    string loadedAddress="";
+    internal sealed record Session(int Tab,TerminalHistory History,string Transcript,string Command,
+        string Address,string LoadedAddress,string MailHost,string MailTo,string Subject,string Body,
+        string Inbox,string MailStatus);
     readonly WebSimulation web;
     readonly MailSimulation mail;
 
@@ -32,7 +37,7 @@ public partial class PcWindow : Window
     {
         if(pc.Kind!=DeviceKind.Computer||lab.Devices.All(d=>!ReferenceEquals(d,pc)))
             throw new ArgumentException("Select a PC from this lab.",nameof(pc));
-        this.pc=pc; shell=new(lab); web=new(lab); mail=new(lab);
+        this.lab=lab; this.pc=pc; shell=new(lab); web=new(lab); mail=new(lab);
         InitializeComponent();
         Title=Heading.Text=$"{pc.Name} • Desktop";
         Prompt.Text=$"{pc.Name} C:\\>";
@@ -41,6 +46,33 @@ public partial class PcWindow : Window
         RefreshStatus();
     }
 
+    internal Session CaptureSession()
+    {
+        history.ResetNavigation();
+        return new(Apps.SelectedIndex,history,Transcript.Text,LabShell.IsSecret(Command.Text)?"":Command.Text,
+            Location.Text,loadedAddress,MailHost.Text,MailTo.Text,MailSubject.Text,MailBody.Text,
+            MailOutput.Text,MailStatus.Text);
+    }
+    internal void RestoreSession(Session state)
+    {
+        history=state.History;
+        Transcript.Text=state.Transcript;
+        Transcript.ScrollToEnd();
+        Recall(state.Command);
+        if(pc.Online && state.LoadedAddress.Length>0)
+        {
+            Location.Text=state.LoadedAddress;
+            GoClick(this,new RoutedEventArgs());
+        }
+        Location.Text=state.Address;
+        MailHost.Text=state.MailHost;MailTo.Text=state.MailTo;
+        MailSubject.Text=state.Subject;MailBody.Text=state.Body;
+        if(pc.Online)
+        {
+            MailOutput.Text=state.Inbox;MailStatus.Text=state.MailStatus;
+            Apps.SelectedIndex=state.Tab;
+        }
+    }
     void RefreshStatus()
     {
         PowerStatus.Text=pc.Online?"Powered on • offline simulation":"Powered off • offline simulation";
@@ -69,7 +101,8 @@ public partial class PcWindow : Window
     void GoClick(object sender,RoutedEventArgs e)
     {
         if(!pc.Online)return;
-        var result=web.Open(pc,Location.Text);
+        loadedAddress=Location.Text;
+        var result=web.Open(pc,loadedAddress);
         BrowserStatus.Text=result.Detail;
         PageTitle.Text=result.Page?.Title??"";
         PageBody.Text=result.Page?.Body??(result.Packet is {Success:false} p?string.Join(Environment.NewLine,p.Trace):"");
@@ -184,6 +217,20 @@ public partial class PcWindow : Window
         if(!Transcript.Text.EndsWith(Environment.NewLine+pc.Name+Environment.NewLine,StringComparison.Ordinal) ||
            history.Previous("")!="hostname" || history.Previous("")!="ping 10.77.30.20")
             throw new InvalidOperationException("PC Terminal failed to report hostname or recalled a credential command.");
+        Command.Text="signin sample never-retain-draft";
+        var state=CaptureSession();
+        if(state.Command.Length!=0)throw new InvalidOperationException("Closing the PC retained a credential draft.");
+        Command.Text="nslookup ";
+        state=CaptureSession();
+        var reopened=new PcWindow(lab,pc);
+        try
+        {
+            reopened.RestoreSession(state);
+            if(reopened.Apps.SelectedItem!=reopened.Terminal || reopened.Command.Text!="nslookup " ||
+               reopened.Transcript.Text!=Transcript.Text || reopened.history.Previous("")!="hostname")
+                throw new InvalidOperationException("Reopening the PC did not restore the terminal session.");
+        }
+        finally{reopened.Close();}
         Execute("cls");
         if(Transcript.Text.Length!=0)throw new InvalidOperationException("PC Terminal cls did not clear the output.");
     }
