@@ -26,6 +26,7 @@ var tests = new (string Name,Action Test)[] {
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("served web image makes a separate simulated HTTP request and persists",WebImageHttp),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
+    ("branch incident separates trunk, lease and DNS faults while keeping guests blocked",BranchIncident),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
     ("ticket queue lifecycle, notes, resolution and save/reopen",Tickets),
     ("ticket import validation and unchanged saves without tickets",TicketFiles),
@@ -560,6 +561,39 @@ static void WebFirewall()
     Eq(WebOutcome.Ok,web.Open(pc,"portal.test").Outcome);
     var copy=Persistence.Decode(Persistence.Encode(l));
     Eq(WebOutcome.Ok,new WebSimulation(copy).Open(copy.Find("PC01")!,"portal.test").Outcome);
+}
+static void BranchIncident()
+{
+    var lab=Exercises.Create(BranchOutage.Id);
+    var sales=lab.Find("PC01")!;var ops=lab.Find("PC02")!;var guest=lab.Find("PC03")!;
+    var sw1=lab.Find("SW01")!;var sw2=lab.Find("SW02")!;
+    var dhcp=lab.Find("SRV01")!;var fw=lab.Find("FW01")!;
+    var svc=new WindowsServices(lab);var web=new WebSimulation(lab);
+    void Score(int expected)
+    {
+        var before=lab.Revision;var saved=Persistence.Encode(lab);
+        var grade=Exercises.Grade(lab);
+        Eq(6,grade.Count);Eq(expected,grade.Count(x=>x.Pass));
+        Eq(before,lab.Revision);Eq(saved,Persistence.Encode(lab));
+    }
+    Eq(WebOutcome.Ok,web.Open(ops,BranchOutage.Portal).Outcome);
+    Eq(WebOutcome.NetworkFailed,web.Open(guest,BranchOutage.PortalIp).Outcome);
+    Score(2);
+    Reject(()=>svc.Renew(sales));
+    lab.Links.Single(l=>l.Has(sw1.Id)&&l.Has(sw2.Id)).At(sw1.Id).TaggedVlans.Add(10);
+    Score(3);
+    Eq("10.66.10.100",svc.Renew(sales));
+    Eq(WebOutcome.Ok,web.Open(sales,BranchOutage.PortalIp).Outcome);
+    Eq(WebOutcome.DnsFailed,web.Open(sales,BranchOutage.Portal).Outcome);
+    Score(4);
+    svc.SetScope(dhcp,"10.66.10.100","10.66.10.119",24,"10.66.10.1",BranchOutage.PortalIp);
+    Eq(WebOutcome.DnsFailed,web.Open(sales,BranchOutage.Portal).Outcome);
+    svc.Renew(sales);Score(6);
+    T(Exercises.Grade(Persistence.Decode(Persistence.Encode(lab))).All(g=>g.Pass));
+    T(Exercises.Grade(Exercises.Create(BranchOutage.Id,true)).All(g=>g.Pass));
+    fw.Rules.Insert(0,new("*","*",Traffic.Http,true));
+    Eq(WebOutcome.Ok,web.Open(guest,BranchOutage.PortalIp).Outcome);
+    Score(5);
 }
 static void Tickets()
 {
