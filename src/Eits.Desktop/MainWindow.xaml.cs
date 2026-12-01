@@ -78,11 +78,11 @@ public partial class MainWindow : Window
     }));
     static string KindLabel(DeviceKind k) => k switch { DeviceKind.Server=>"SERVER 2022",DeviceKind.Computer=>"WORKSTATION",_=>k.ToString().ToUpperInvariant() };
     void Say(string message)=>Status.Text=message;
-    void Guard(Action action)
+    void Guard(Action action,bool showDialog=true)
     {
         try { action(); }
-        catch(Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or JsonException or UnauthorizedAccessException or System.Security.SecurityException)
-        { Say(ex.Message); MessageBox.Show(this,ex.Message,"Enterprise IT Simulator",MessageBoxButton.OK,MessageBoxImage.Warning); }
+        catch(Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or InvalidDataException or JsonException or UnauthorizedAccessException or System.Security.SecurityException)
+        { Say(ex.Message); if(showDialog)MessageBox.Show(this,ex.Message,"Enterprise IT Simulator",MessageBoxButton.OK,MessageBoxImage.Warning); }
     }
     void Replace(LabState next,string? file)
     {
@@ -568,6 +568,12 @@ public partial class MainWindow : Window
            Palette.Children.OfType<Button>().Any(b=>b.Content is not StackPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
            cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
             throw new InvalidOperationException("Device icons did not load in both the palette and canvas.");
+        Guard(()=>WebImageImporter.FromPng([0]),showDialog:false);
+        if(!Status.Text.Contains("valid PNG file",StringComparison.Ordinal))
+            throw new InvalidOperationException("A malformed PNG did not report an import error.");
+        Guard(()=>Persistence.Decode("{\"SchemaVersion\":9}"),showDialog:false);
+        if(!Status.Text.Contains("Unsupported lab version",StringComparison.Ordinal))
+            throw new InvalidOperationException("An invalid lab did not report a load error.");
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");PacketTarget.Text="SRV01";PacketClick(this,new RoutedEventArgs());
         if(!TraceOutput.Text.StartsWith("PASS",StringComparison.Ordinal)||!ReplayNext.IsEnabled)throw new InvalidOperationException("Packet UI did not report connectivity and replay.");
