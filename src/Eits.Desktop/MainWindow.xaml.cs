@@ -102,6 +102,7 @@ public partial class MainWindow : Window
     void NewClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(new(),null); }
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
     void ConnectivityClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ClientConnectivity),null); }
+    void ServicesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ServiceDesk),null); }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if (!CanReplace()) return;
@@ -589,6 +590,34 @@ public partial class MainWindow : Window
         try { offlineDesktop.SmokePoweredOff(); }
         finally { offlineDesktop.Close(); }
         savedRevision=lab.Revision;
+        SmokeServiceDeskLab();
+        savedRevision=lab.Revision;
+    }
+
+    void SmokeServiceDeskLab()
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        void ExpectGrade(int count)
+        {
+            Click(GradeButton);
+            if(Workbench.SelectedItem!=LabTab || !GradeOutput.Text.StartsWith($"{count} / 6 objectives met\n",StringComparison.Ordinal))
+                throw new InvalidOperationException($"Services lab expected {count} / 6, got: {GradeOutput.Text}");
+        }
+        Click(ServicesLabButton);
+        if(lab.Exercise!=Exercises.ServiceDesk || Workbench.SelectedItem!=LabTab ||
+           !Brief.Text.StartsWith("SERVICES 01",StringComparison.Ordinal) || cards.Count!=5 || lines.Count!=4)
+            throw new InvalidOperationException("Services toolbar button did not render the expected lab.");
+        ExpectGrade(1);
+        // Load known-good changes, leave the actual email delivery to the desktop UI.
+        var solved=Exercises.Create(Exercises.ServiceDesk,true);
+        solved.Find("SRV01")!.Server.Mail!.Mailboxes.Single(b=>b.User=="bob").Inbox.Clear();
+        Replace(solved,null);
+        ExpectGrade(5);
+        var alice=new PcWindow(lab,lab.Find("PC01")!);
+        var bob=new PcWindow(lab,lab.Find("PC02")!);
+        try{alice.SmokeMail(bob,Exercises.ServiceDeskHost,Exercises.ServiceDeskMailSubject);}
+        finally{bob.Close();alice.Close();}
+        ExpectGrade(6);
     }
 
     void SmokeConnectivityLab()

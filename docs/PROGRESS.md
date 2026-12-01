@@ -67,3 +67,9 @@
 - [x] Simulate SMTP and POP3-style checks across the lab network and independent firewall rules. Inboxes persist in the save; no actual mail is sent.
 - [x] Acceptance coverage for ownership, rejection, protocol rules, retention and save/reopen. Added WPF send/receive smoke checks.
 - [ ] Native Windows smoke and manual walkthrough.
+
+## Unreleased: help desk services lab
+- [x] Guided firewall troubleshooting exercise for DNS, HTTP, SMTP and POP3, with six read-only grading objectives.
+- [x] Acceptance tests cover staged repairs, offline mail delivery, grading and save/reopen.
+- [x] WPF smoke assertions verify toolbar, grade progression, named email delivery and a successful empty inbox read.
+- [ ] Native Windows installer smoke with the new scenario.

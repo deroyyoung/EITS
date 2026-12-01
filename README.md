@@ -52,12 +52,16 @@ The browser displays a single plain-text home page per server, over simulated HT
 
 Each mail server is isolated, binds at most one mailbox to each PC, and retains the newest 20 messages per mailbox when you save the lab. Messages are plain text and are not removed when read. Deleting a PC also removes its mailboxes. No real accounts, credentials, messages outside the lab, attachments, or server-to-server relay.
 
+### Practice: bring a help desk online
+
+Open **Services lab** on the toolbar. Start with two PCs, a firewall, and a server. Inspect the lab brief, then restore DNS, publish the home page, and repair email send and inbox access one protocol at a time. **Grade** checks six objectives, including actual mail delivery and whether client pings remain blocked by the firewall. Grading does not change the lab.
+
 ## What this version simulates
 
 - Ethernet links and ports, drag-and-drop, six device types, zoom, and save/open.
 - Static IPv4/IPv6 prefixes and default gateways, access VLANs and tagged switch trunks, connected/static routes, ordered stateless ACLs, and ICMP trace with failure and return path.
 - Windows Server: domain promotion, users/groups/membership/computers/flat OUs, join and sign-in, A/AAAA DNS, IPv4 DHCP address assignment, OU-scoped policy display, and share and NTFS allow/deny checks.
-- Simulated CMD and PowerShell-style commands, event log, guided Sales, Routing, and DNS/DHCP labs, automatic objective grading.
+- Simulated CMD and PowerShell-style commands, event log, guided Sales, Routing, DNS/DHCP, and Services labs, automatic objective grading.
 
 Not a full Packet Tracer replacement, Cisco IOS implementation, or real Windows Server. No dynamic routing, STP, NAT, stateful firewall, IPv6 DHCP/SLAAC, DHCP relay, Active Directory replication/forests/nested OUs, real SMB/NTFS files, GPO enforcement or full shell. Printers are network endpoints, not driver/queue simulators. Packet traces are deterministic explanations rather than captures. Hyper-V is deferred.
 

@@ -164,23 +164,25 @@ public partial class PcWindow : Window
             throw new InvalidOperationException("Browser did not clear the prior page and render its HTTP error.");
     }
 
-    internal void SmokeMail(PcWindow recipient,string host)
+    internal void SmokeMail(PcWindow recipient,string host,string subject="Smoke message")
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Click(OpenMail); Click(recipient.OpenMail);
         if(Apps.SelectedItem!=MailTab||recipient.Apps.SelectedItem!=recipient.MailTab)
             throw new InvalidOperationException("PC desktop did not open Email.");
         MailHost.Text=recipient.MailHost.Text=host;
-        MailTo.Text="bob@corp.test";MailSubject.Text="Smoke message";MailBody.Text="Sent inside this lab.";
+        MailTo.Text="bob@corp.test";MailSubject.Text=subject;MailBody.Text="Sent inside this lab.";
         Click(SendMail);
         if(!MailStatus.Text.StartsWith("Delivered",StringComparison.Ordinal)||MailBody.Text.Length!=0)
             throw new InvalidOperationException("Lab mail compose did not send and clear.");
         Click(recipient.ReadMail);
-        if(!recipient.MailOutput.Text.Contains("alice@corp.test",StringComparison.Ordinal)||
+        if(recipient.MailStatus.Text!="bob@corp.test • 1 message(s)" ||
+           !recipient.MailOutput.Text.Contains("alice@corp.test",StringComparison.Ordinal)||
            !recipient.MailOutput.Text.Contains("Sent inside this lab.",StringComparison.Ordinal))
             throw new InvalidOperationException("Lab mail recipient inbox did not display the message.");
         Click(ReadMail);
-        if(MailOutput.Text.Length!=0)throw new InvalidOperationException("Lab mail exposed another PC's inbox.");
+        if(MailStatus.Text!="alice@corp.test • 0 message(s)" || MailOutput.Text.Length!=0)
+            throw new InvalidOperationException("Lab mail did not successfully read Alice's empty inbox.");
     }
 
     internal void SmokePoweredOff()

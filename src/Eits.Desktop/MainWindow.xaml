@@ -10,6 +10,7 @@
           <Button Content="_New" Click="NewClick"/><Button Content="_Open" Click="OpenClick"/><Button Content="_Save" Click="SaveClick"/>
           <Button Content="Sales lab" Click="SalesClick"/><Button Content="Routing lab" Click="RoutingClick"/>
           <Button x:Name="ConnectivityLabButton" Content="DNS/DHCP lab" Click="ConnectivityClick"/>
+          <Button x:Name="ServicesLabButton" Content="Services lab" Click="ServicesClick"/>
           <Button x:Name="GradeButton" Content="Grade" Click="GradeClick" Style="{StaticResource Primary}"/>
         </StackPanel>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
