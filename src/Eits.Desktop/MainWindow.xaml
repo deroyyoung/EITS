@@ -70,7 +70,7 @@
           <TabItem x:Name="ConsoleTab" Header="Console">
             <DockPanel Margin="10">
               <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,6,0,0" HorizontalAlignment="Stretch">
-                <TextBox x:Name="CommandInput" Width="370" MaxLength="1024" KeyDown="CommandKey" ToolTip="Commands run only in the simulator. Use made-up credentials." AutomationProperties.Name="Simulated command"/>
+                <TextBox x:Name="CommandInput" Width="370" MaxLength="1024" PreviewKeyDown="CommandKey" ToolTip="Commands run only in the simulator. Use made-up credentials." AutomationProperties.Name="Simulated command"/>
                 <Button x:Name="RunCommandButton" Content="Run" Click="RunCommandClick" Margin="7,0,3,0" Style="{StaticResource Primary}"/>
                 <Button Content="Help" Click="HelpClick"/><Button Content="Clear" Click="ClearClick"/>
               </StackPanel>

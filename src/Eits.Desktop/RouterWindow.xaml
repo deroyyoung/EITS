@@ -44,7 +44,7 @@
           <DockPanel Grid.Row="2">
             <Button DockPanel.Dock="Right" Content="Help" Click="HelpClick" Margin="6,0,0,0"/>
             <Button x:Name="RunButton" DockPanel.Dock="Right" Content="Run" Click="RunClick" Margin="6,0,0,0" Style="{StaticResource Primary}"/>
-            <TextBox x:Name="Command" MaxLength="256" KeyDown="CommandKey" FontFamily="Consolas" AutomationProperties.Name="Router CLI command"/>
+            <TextBox x:Name="Command" MaxLength="256" PreviewKeyDown="CommandKey" FontFamily="Consolas" AutomationProperties.Name="Router CLI command"/>
           </DockPanel>
         </Grid>
       </TabItem>
