@@ -118,4 +118,5 @@
 - [x] Open a dedicated firewall workspace from the topology or inspector.
 - [x] Edit and reorder first-match CIDR/protocol rules, view interface status, and run simulated packet traces.
 - [x] Add startup smoke checks for modal launch, rule validation and ordering, and default deny.
+- [x] Firewall Trace selectors use a scoped dark surface for prompts, selected labels, and readable options. Startup smoke opens all three dropdowns and checks contrast and accessible labels.
 - [ ] Native Windows runtime and visual verification.

@@ -3,6 +3,106 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Firewall workspace" Width="780" Height="550" MinWidth="470" MinHeight="390"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <Window.Resources>
+    <SolidColorBrush x:Key="TraceComboSurface" Color="#162236"/>
+    <SolidColorBrush x:Key="TraceComboText" Color="#F1F5FB"/>
+    <SolidColorBrush x:Key="TraceComboSelected" Color="#2D4766"/>
+    <SolidColorBrush x:Key="TraceComboAccent" Color="#76DCCE"/>
+    <SolidColorBrush x:Key="TraceComboPrompt" Color="#B1C5DB"/>
+    <DataTemplate x:Key="TraceDeviceLabel">
+      <TextBlock Text="{Binding Name}" Foreground="{StaticResource TraceComboText}"
+                 AutomationProperties.Name="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+    </DataTemplate>
+    <DataTemplate x:Key="TraceProtocolLabel">
+      <TextBlock Text="{Binding}" Foreground="{StaticResource TraceComboText}"
+                 AutomationProperties.Name="{Binding}" TextTrimming="CharacterEllipsis"/>
+    </DataTemplate>
+    <Style x:Key="TraceComboOption" TargetType="ComboBoxItem">
+      <Setter Property="Background" Value="{StaticResource TraceComboSurface}"/>
+      <Setter Property="Foreground" Value="{StaticResource TraceComboText}"/>
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="OptionSurface" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+              <ContentPresenter/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="OptionSurface" Property="Background" Value="{StaticResource TraceComboSelected}"/>
+              </Trigger>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="OptionSurface" Property="Background" Value="{StaticResource TraceComboSelected}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="TraceCombo" TargetType="ComboBox">
+      <Setter Property="MinHeight" Value="29"/>
+      <Setter Property="MaxDropDownHeight" Value="265"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource TraceComboOption}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton x:Name="DropDownToggle" Focusable="False" IsTabStop="False" ClickMode="Press"
+                            IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                            AutomationProperties.Name="Open options">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="SelectionSurface" Background="{StaticResource TraceComboSurface}"
+                            BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="4">
+                      <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"
+                            Fill="{StaticResource TraceComboText}" Data="M 0 0 L 8 0 L 4 5 Z"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{StaticResource TraceComboAccent}"/>
+                      </Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{StaticResource TraceComboAccent}"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="SelectionLabel" IsHitTestVisible="False" Margin="8,0,24,0" VerticalAlignment="Center"
+                                Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
+              <TextBlock x:Name="SelectionPrompt" IsHitTestVisible="False" Margin="8,0,24,0" VerticalAlignment="Center"
+                         Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{StaticResource TraceComboPrompt}" Visibility="Collapsed"
+                         TextTrimming="CharacterEllipsis"/>
+              <Border x:Name="FocusOutline" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="4"
+                      BorderBrush="{StaticResource TraceComboAccent}" BorderThickness="1"/>
+              <Popup x:Name="PART_Popup" Placement="Bottom" Focusable="False" AllowsTransparency="True"
+                     IsOpen="{TemplateBinding IsDropDownOpen}">
+                <Border x:Name="PopupSurface" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                        Background="{StaticResource TraceComboSurface}" BorderBrush="{StaticResource TraceComboAccent}"
+                        BorderThickness="1">
+                  <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto"
+                                HorizontalScrollBarVisibility="Disabled">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="SelectedIndex" Value="-1">
+                <Setter TargetName="SelectionLabel" Property="Visibility" Value="Collapsed"/>
+                <Setter TargetName="SelectionPrompt" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="FocusOutline" Property="Visibility" Value="Visible"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
   <Grid Margin="16">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,12">
@@ -14,7 +114,7 @@
         <TextBlock x:Name="Power" Style="{StaticResource Caption}"/>
       </StackPanel>
     </DockPanel>
-    <TabControl Grid.Row="1">
+    <TabControl Grid.Row="1" x:Name="WorkspaceTabs">
       <TabItem Header="_Rules">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="12">
@@ -68,7 +168,7 @@
                    AutomationProperties.Name="Firewall interface and link status"/>
         </Grid>
       </TabItem>
-      <TabItem Header="_Trace">
+      <TabItem Header="_Trace" x:Name="TraceTab">
         <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel Margin="0,0,0,8">
@@ -78,15 +178,15 @@
               <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
               <StackPanel Margin="0,0,8,0">
                 <TextBlock Text="Source device"/>
-                <ComboBox x:Name="TraceSource" DisplayMemberPath="Name" AutomationProperties.Name="Trace source device" Margin="0,4,0,4"/>
+                <ComboBox x:Name="TraceSource" Style="{StaticResource TraceCombo}" ItemTemplate="{StaticResource TraceDeviceLabel}" Tag="Select source" AutomationProperties.Name="Trace source device" Margin="0,4,0,4"/>
               </StackPanel>
               <StackPanel Grid.Column="1" Margin="0,0,8,0">
                 <TextBlock Text="Destination device"/>
-                <ComboBox x:Name="TraceTarget" DisplayMemberPath="Name" AutomationProperties.Name="Trace destination device" Margin="0,4,0,4"/>
+                <ComboBox x:Name="TraceTarget" Style="{StaticResource TraceCombo}" ItemTemplate="{StaticResource TraceDeviceLabel}" Tag="Select destination" AutomationProperties.Name="Trace destination device" Margin="0,4,0,4"/>
               </StackPanel>
               <StackPanel Grid.Column="2">
                 <TextBlock Text="Protocol"/>
-                <ComboBox x:Name="TraceProtocol" AutomationProperties.Name="Trace protocol" Margin="0,4,0,4"/>
+                <ComboBox x:Name="TraceProtocol" Style="{StaticResource TraceCombo}" ItemTemplate="{StaticResource TraceProtocolLabel}" AutomationProperties.Name="Trace protocol" Margin="0,4,0,4"/>
               </StackPanel>
             </Grid>
             <Button x:Name="RunTrace" Content="Run simulation" Click="TraceClick" HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
