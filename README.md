@@ -50,6 +50,15 @@ The browser displays a single plain-text home page per server, over simulated HT
 3. Open **Email** on PC01. Enter the server IP (or a name configured on lab DNS), address a message to `bob@corp.test`, then choose **Send lab mail**. Open **Email** on PC02, enter the same server, and click **Refresh inbox**.
 4. On routed firewall labs, allow **Smtp** for sends and **Pop3** for inbox checks. Rules are stateless and must allow both directions. A DNS name additionally requires permitted **Dns**. **Stop simulated mail** preserves inboxes while disabling access.
 
+### Help desk tickets
+
+Each lab has its own offline ticket queue, saved in the lab file. Nothing is sent anywhere; there are no accounts or notifications.
+
+1. Click **Tickets** on the toolbar, then **Load sample incident** (or open a **New ticket** with a title, priority, optional affected device and description).
+2. Record what you check as **investigation notes**. Adding the first note moves a new ticket to *In progress*. Adjust the priority while the ticket is open.
+3. Enter a **resolution summary** and click **Resolve**, then **Close ticket**. **Reopen** returns a resolved ticket to work and keeps the earlier resolution as a note.
+4. Save the lab; the queue reopens with it.
+
 Each mail server is isolated, binds at most one mailbox to each PC, and retains the newest 20 messages per mailbox when you save the lab. Messages are plain text and are not removed when read. Deleting a PC also removes its mailboxes. No real accounts, credentials, messages outside the lab, attachments, or server-to-server relay.
 
 ### Practice: bring a help desk online
