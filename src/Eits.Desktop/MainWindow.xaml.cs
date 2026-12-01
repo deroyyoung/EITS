@@ -103,6 +103,7 @@ public partial class MainWindow : Window
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
     void ConnectivityClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ClientConnectivity),null); }
     void ServicesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ServiceDesk),null); }
+    void BranchOutageClick(object sender,RoutedEventArgs e) { if(CanReplace()) Replace(Exercises.Create(BranchOutage.Id),null); }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if (!CanReplace()) return;
@@ -591,6 +592,13 @@ public partial class MainWindow : Window
         finally { offlineDesktop.Close(); }
         savedRevision=lab.Revision;
         SmokeServiceDeskLab();
+        savedRevision=lab.Revision;
+        BranchOutageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=BranchOutage.Id || cards.Count!=9 || lines.Count!=9 ||
+           !Brief.Text.Contains("INC-1042",StringComparison.Ordinal) ||
+           !GradeOutput.Text.StartsWith("2 / 6 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("Branch outage did not open or show its expected initial grade.");
         savedRevision=lab.Revision;
     }
 

@@ -73,3 +73,9 @@
 - [x] Acceptance tests cover staged repairs, offline mail delivery, grading and save/reopen.
 - [x] WPF smoke assertions verify toolbar, grade progression, named email delivery and a successful empty inbox read.
 - [ ] Native Windows installer smoke with the new scenario.
+
+## Unreleased: branch outage incident
+- [x] Roadmap-based cutover incident with a working comparison endpoint and intentionally layered trunk and DHCP/DNS faults.
+- [x] Six read-only objectives check recovery, route and guest isolation. Includes a change record and incident handoff prompt.
+- [x] Acceptance tests for the staged repair and save/reopen; added Windows toolbar and initial grade smoke assertions.
+- [ ] Native Windows smoke for this scenario. Ticket queue integration is a separate feature.
