@@ -6,6 +6,12 @@ public static class Exercises
     public const string Office = "office-01";
     public const string Routing = "routing-01";
     public const string ClientConnectivity = "connectivity-01";
+    public const string ServiceDesk = "services-01";
+    public const string ServiceDeskServerIp = "10.77.42.10";
+    public const string ServiceDeskHost = "helpdesk.corp.test";
+    public const string ServiceDeskMailSubject = "Lab check-in";
+    const string ServiceDeskClients = "10.77.41.0/24";
+    const string ServiceDeskServer = ServiceDeskServerIp+"/32";
     const string ClientServerIp = "10.77.30.10";
     const string ClientServiceIp = "10.77.30.20";
     const string ClientServiceName = "print.corp.test";
@@ -44,11 +50,22 @@ public static class Exercises
                In the Console, use dhcp scope <start> <end> <prefix> - <dns> on SRV01, or use Server tools.
             4. Renew PC01 again, retest the name, and click Grade for separate lease, IP and DNS checks.
             """,
+        ServiceDesk => $"""
+            SERVICES 01  //  Bring a help desk online
+            PC01 (Alice) and PC02 (Bob) are on one side of FW01. SRV01 hosts lab DNS and mail at {ServiceDeskServerIp} on the other. Addresses, routes and both mailboxes are already configured.
+            1. From PC01's Terminal, run nslookup {ServiceDeskHost}. If it fails, look at FW01's rules for Dns.
+            2. On SRV01, publish an HTTP home page. From PC01's Web Browser, open http://{ServiceDeskHost}/. If DNS works but the page fails, check Http separately.
+            3. In PC01's Email app, use {ServiceDeskHost} as the mail server. Send bob@corp.test a message titled {ServiceDeskMailSubject}. If delivery fails, check Smtp.
+            4. On PC02, use the same mail server and Refresh inbox. If sending worked but the inbox won't refresh, check Pop3.
+            5. Click Grade. Ping from the clients to SRV01 should still be blocked by FW01.
+
+            Firewall hint: rules are stateless. For each needed protocol, allow {ServiceDeskClients} → {ServiceDeskServer} and the reverse. Do not add an allow-all rule.
+            """,
         _ => "Free build. Load a practice lab from the toolbar to get objectives and automated grading."
     };
     public static LabState Create(string id,bool solved=false) => id switch
     {
-        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), _=>new LabState()
+        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), ServiceDesk=>ServiceDeskLab(solved), _=>new LabState()
     };
     static LabState OfficeLab(bool solved)
     {
@@ -97,8 +114,74 @@ public static class Exercises
         return lab;
     }
 
+    static LabState ServiceDeskLab(bool solved)
+    {
+        var l=new LabState{Name="Help desk services",Exercise=ServiceDesk};
+        var alice=l.Add(DeviceKind.Computer,48,106);
+        var bob=l.Add(DeviceKind.Computer,48,262);
+        var sw=l.Add(DeviceKind.Switch,225,184);
+        var fw=l.Add(DeviceKind.Firewall,405,184);
+        var server=l.Add(DeviceKind.Server,590,184);
+        l.Connect(alice,sw);l.Connect(bob,sw);
+        l.Connect(sw,fw).At(fw.Id).Network.IPv4="10.77.41.1";
+        l.Connect(fw,server).At(fw.Id).Network.IPv4="10.77.42.1";
+        alice.Network=new(){IPv4="10.77.41.10",Gateway4="10.77.41.1",Dns=ServiceDeskServerIp};
+        bob.Network=new(){IPv4="10.77.41.11",Gateway4="10.77.41.1",Dns=ServiceDeskServerIp};
+        server.Network=new(){IPv4=ServiceDeskServerIp,Gateway4="10.77.42.1"};
+        var windows=new WindowsServices(l);
+        windows.DnsEnable(server);windows.DnsAdd(server,ServiceDeskHost,ServiceDeskServerIp);
+        var mail=new MailSimulation(l);
+        mail.Configure(server,"corp.test",true);
+        mail.AddMailbox(server,alice,"alice");mail.AddMailbox(server,bob,"bob");
+        if(solved)
+        {
+            foreach(var protocol in new[]{Traffic.Dns,Traffic.Http,Traffic.Smtp,Traffic.Pop3})
+            {
+                fw.Rules.Add(new(ServiceDeskClients,ServiceDeskServer,protocol,true));
+                fw.Rules.Add(new(ServiceDeskServer,ServiceDeskClients,protocol,true));
+            }
+            new WebSimulation(l).Configure(server,new("Help desk","Help desk is online."));
+            mail.Send(alice,ServiceDeskHost,"bob@corp.test",ServiceDeskMailSubject,"Lab mail is online.");
+        }
+        return l;
+    }
+
+    static IReadOnlyList<GradeItem> GradeServiceDesk(LabState l)
+    {
+        var alice=l.Find("PC01");var bob=l.Find("PC02");var server=l.Find("SRV01");var fw=l.Find("FW01");
+        var net=new NetworkEngine(l);var dns=new WindowsServices(l);var web=new WebSimulation(l);var mail=new MailSimulation(l);
+        bool Check(Func<bool> f){try{return f();}catch(InvalidOperationException){return false;}}
+        bool ViaFirewall(PacketResult? packet)=>fw is {Kind:DeviceKind.Firewall,Online:true} &&
+            packet is {Success:true} && server is {Kind:DeviceKind.Server,Online:true} && packet.ResponderId==server.Id &&
+            packet.Steps.Any(s=>s.Stage==PacketStage.Forward&&s.DeviceId==fw.Id);
+        bool CanReach(Device pc,Traffic traffic)=>ViaFirewall(net.Send(pc,ServiceDeskServerIp,traffic));
+        bool Resolve(Device pc)=>CanReach(pc,Traffic.Dns) && pc.Network.Dns==ServiceDeskServerIp &&
+            Check(()=>dns.Resolve(pc,ServiceDeskHost).Any(r=>r.Address==ServiceDeskServerIp));
+        bool BlocksPing(Device pc)=>fw is {Kind:DeviceKind.Firewall,Online:true} &&
+            net.Send(pc,ServiceDeskServerIp).Steps.LastOrDefault() is {Stage:PacketStage.Failed} fail &&
+            fail.DeviceId==fw.Id && fail.Description.StartsWith(fw.Name+" blocked Icmp",StringComparison.Ordinal);
+        bool ReadBob(bool expectMessage) => bob is {Kind:DeviceKind.Computer} && CanReach(bob,Traffic.Pop3) && Resolve(bob) && Check(()=>{
+            var inbox=mail.Read(bob,ServiceDeskServerIp);
+            return inbox.Address=="bob@corp.test" && (!expectMessage || inbox.Messages.Any(m=>
+                m.From=="alice@corp.test"&&m.Subject==ServiceDeskMailSubject));
+        });
+        return [
+            new("DNS: both PCs resolve the help desk through FW01",alice is {Kind:DeviceKind.Computer}&&bob is {Kind:DeviceKind.Computer}&&Resolve(alice)&&Resolve(bob)),
+            new("HTTP: PC01 opens SRV01's named home page",alice is {Kind:DeviceKind.Computer} &&
+                web.Open(alice,ServiceDeskHost) is {Outcome:WebOutcome.Ok,Packet: { } packet} && ViaFirewall(packet)),
+            new("SMTP: PC01 can reach SRV01's running mail role through FW01",alice is {Kind:DeviceKind.Computer} &&
+                CanReach(alice,Traffic.Smtp) && server?.Server.Mail is {Enabled:true,Domain:"corp.test"} role &&
+                role.Mailboxes.Any(b=>b.PcId==alice.Id&&b.User=="alice") && bob is {Kind:DeviceKind.Computer} &&
+                role.Mailboxes.Any(b=>b.PcId==bob.Id&&b.User=="bob")),
+            new("POP3: PC02 can refresh Bob's inbox through FW01",ReadBob(false)),
+            new("Delivery: Bob received Alice's "+ServiceDeskMailSubject+" message",ReadBob(true)),
+            new("Firewall: FW01 blocks client pings to the server",alice is {Kind:DeviceKind.Computer}&&bob is {Kind:DeviceKind.Computer}&&BlocksPing(alice)&&BlocksPing(bob))
+        ];
+    }
+
     public static IReadOnlyList<GradeItem> Grade(LabState l)
     {
+        if(l.Exercise==ServiceDesk)return GradeServiceDesk(l);
         var pc=l.Find("PC01"); var srv=l.Find("SRV01"); var n=new NetworkEngine(l); var svc=new WindowsServices(l);
         bool Check(Func<bool> f) { try {return f();} catch (InvalidOperationException) {return false;} }
         if (l.Exercise==Routing) return [

@@ -24,6 +24,7 @@ var tests = new (string Name,Action Test)[] {
     ("simulated browser resolves lab DNS and distinguishes service and path failures",Web),
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
+    ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
     ("lab mail preserves isolated inboxes and validates saved ownership",MailRoundTrip),
     ("SMTP and POP3 follow separate stateless ACLs",MailFirewall),
     ("domain join cannot use wrong DNS domain or offline DC",Join),
@@ -492,6 +493,38 @@ static void WebFirewall()
     Eq(WebOutcome.Ok,web.Open(pc,"portal.test").Outcome);
     var copy=Persistence.Decode(Persistence.Encode(l));
     Eq(WebOutcome.Ok,new WebSimulation(copy).Open(copy.Find("PC01")!,"portal.test").Outcome);
+}
+static void ServiceDesk()
+{
+    var lab=Exercises.Create(Exercises.ServiceDesk);
+    var server=lab.Find("SRV01")!;var pc=lab.Find("PC01")!;var fw=lab.Find("FW01")!;
+    var mail=new MailSimulation(lab);
+    void Score(int expected)
+    {
+        var before=lab.Revision;var prior=Persistence.Encode(lab);
+        var result=Exercises.Grade(lab);
+        Eq(6,result.Count);Eq(expected,result.Count(g=>g.Pass));
+        Eq(before,lab.Revision);Eq(prior,Persistence.Encode(lab));
+    }
+    void Allow(Traffic protocol)
+    {
+        fw.Rules.Add(new("10.77.41.0/24","10.77.42.10/32",protocol,true));
+        fw.Rules.Add(new("10.77.42.10/32","10.77.41.0/24",protocol,true));
+    }
+    Score(1);
+    Allow(Traffic.Dns);Score(2);
+    Allow(Traffic.Http);Score(2);
+    new WebSimulation(lab).Configure(server,new("Help desk","Online"));
+    Score(3);
+    Allow(Traffic.Smtp);Score(4);
+    mail.Send(pc,Exercises.ServiceDeskHost,"bob@corp.test",Exercises.ServiceDeskMailSubject,"Hello!");
+    Score(4);
+    Allow(Traffic.Pop3);Score(6);
+    var copy=Persistence.Decode(Persistence.Encode(lab));
+    T(Exercises.Grade(copy).All(g=>g.Pass));
+    T(Exercises.Grade(Exercises.Create(Exercises.ServiceDesk,true)).All(g=>g.Pass));
+    Allow(Traffic.Icmp);Score(5);
+    fw.Online=false;Score(0);
 }
 static void MailRoundTrip()
 {
