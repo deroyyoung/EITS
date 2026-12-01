@@ -70,7 +70,8 @@
             <Button DockPanel.Dock="Right" x:Name="RunButton" Content="Run" Click="RunClick" Margin="6,0,0,0" Style="{StaticResource Primary}"/>
             <TextBlock DockPanel.Dock="Left" x:Name="Prompt" FontFamily="Consolas" Foreground="{StaticResource Accent}"
                        MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
-            <TextBox x:Name="Command" MaxLength="1024" KeyDown="CommandKey" FontFamily="Consolas" AutomationProperties.Name="Server console command"/>
+            <TextBox x:Name="Command" MaxLength="1024" PreviewKeyDown="CommandKey" FontFamily="Consolas" AutomationProperties.Name="Server console command"
+                     AutomationProperties.HelpText="Use Up and Down to recall commands. Credential commands are not kept."/>
           </DockPanel>
         </Grid>
       </TabItem>
