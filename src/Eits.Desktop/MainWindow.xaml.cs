@@ -15,7 +15,23 @@ namespace Eits.Desktop;
 public partial class MainWindow : Window
 {
     LabState lab = new();
-    Device? device;
+    Device? selectedDevice;
+    TerminalHistory consoleHistory=new();
+    Device? device
+    {
+        get=>selectedDevice;
+        set
+        {
+            if(ReferenceEquals(selectedDevice,value))return;
+            selectedDevice=value;
+            ResetConsoleHistory();
+        }
+    }
+    void ResetConsoleHistory()
+    {
+        consoleHistory=new();
+        CommandInput.Clear();
+    }
     Link? link;
     Device? cableStart;
     bool cableMode;
@@ -91,7 +107,7 @@ public partial class MainWindow : Window
         lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
-        CommandInput.Clear(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
+        ResetConsoleHistory(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
         Brief.Text=Exercises.Brief(lab.Exercise); Draw();
         Say($"Opened {lab.Name}.");
     }
@@ -333,11 +349,30 @@ public partial class MainWindow : Window
         TraceOutput.Text=p+Environment.NewLine+string.Join(Environment.NewLine,p.Trace);Workbench.SelectedItem=PacketsTab;
         lab.Log(d.Name,p.ToString());replay=p.Steps;replayIndex=0;replayRevision=lab.Revision;PaintReplay(true);UpdateLog();Titles();Say(p.ToString());
     }
-    void CommandKey(object sender,KeyEventArgs e){if(e.Key==Key.Enter){RunCommandClick(sender,e);e.Handled=true;}}
+    void CommandKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Enter){RunCommandClick(sender,e);e.Handled=true;}
+        else if(HandleHistoryKey(e.Key,Keyboard.Modifiers))e.Handled=true;
+    }
+    bool HandleHistoryKey(Key key,ModifierKeys modifiers)
+    {
+        if(modifiers!=ModifierKeys.None)return false;
+        switch(key)
+        {
+            case Key.Up:CommandInput.Text=consoleHistory.Previous(CommandInput.Text);break;
+            case Key.Down:CommandInput.Text=consoleHistory.Next(CommandInput.Text);break;
+            case Key.Escape when CommandInput.Text.Length>0:
+                CommandInput.Clear();consoleHistory.ResetNavigation();break;
+            default:return false;
+        }
+        CommandInput.CaretIndex=CommandInput.Text.Length;
+        return true;
+    }
     void RunCommandClick(object sender,RoutedEventArgs e)
     {
         var command=CommandInput.Text.Trim();CommandInput.Clear();
         if(command.Length==0)return;
+        consoleHistory.Record(command);
         var output=new LabShell(lab).Run(device,command);
         PrintConsole($"> {(LabShell.IsSecret(command)?"[credential command hidden]":command)}\n{output}");
         Draw();CommandInput.Focus(); Say(output.Split('\n')[0]);
@@ -600,6 +635,27 @@ public partial class MainWindow : Window
         if(!Status.Text.Contains("Unsupported lab version",StringComparison.Ordinal))
             throw new InvalidOperationException("An invalid lab did not report a load error.");
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
+        device=lab.Find("PC01");
+        Workbench.SelectedItem=ConsoleTab;
+        void RunSmokeCommand(string line){CommandInput.Text=line;RunCommandClick(this,new RoutedEventArgs());}
+        RunSmokeCommand("ipconfig");
+        RunSmokeCommand("signin placeholder history-secret-sentinel");
+        RunSmokeCommand("help");
+        CommandInput.Text="unfinished draft";
+        if(HandleHistoryKey(Key.Up,ModifierKeys.Shift) ||
+           !HandleHistoryKey(Key.Up,ModifierKeys.None) || CommandInput.Text!="help" ||
+           !HandleHistoryKey(Key.Up,ModifierKeys.None) || CommandInput.Text!="ipconfig" ||
+           !HandleHistoryKey(Key.Down,ModifierKeys.None) || CommandInput.Text!="help" ||
+           !HandleHistoryKey(Key.Down,ModifierKeys.None) || CommandInput.Text!="unfinished draft" ||
+           ConsoleOutput.Text.Contains("history-secret-sentinel",StringComparison.Ordinal))
+            throw new InvalidOperationException("Topology console history did not recall commands safely and restore the draft.");
+        device=lab.Find("SRV01");
+        if(!HandleHistoryKey(Key.Up,ModifierKeys.None) || CommandInput.Text.Length!=0)
+            throw new InvalidOperationException("Topology console history crossed device selection.");
+        RunSmokeCommand("help");
+        Replace(demo,null);
+        if(!HandleHistoryKey(Key.Up,ModifierKeys.None) || CommandInput.Text.Length!=0)
+            throw new InvalidOperationException("Topology console history crossed lab replacement.");
         device=lab.Find("PC01");PacketTarget.Text="SRV01";PacketClick(this,new RoutedEventArgs());
         if(!TraceOutput.Text.StartsWith("PASS",StringComparison.Ordinal)||!ReplayNext.IsEnabled)throw new InvalidOperationException("Packet UI did not report connectivity and replay.");
         while(ReplayNext.IsEnabled)ReplayNextClick(this,new RoutedEventArgs());

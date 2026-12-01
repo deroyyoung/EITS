@@ -10,6 +10,7 @@ public partial class RouterWindow : Window
 {
     readonly LabState lab;
     readonly RouterConsole console;
+    readonly TerminalHistory consoleHistory=new();
     readonly bool online;
     public RouterWindow(LabState lab,Device device)
     {
@@ -55,11 +56,30 @@ public partial class RouterWindow : Window
         }
         catch(InvalidOperationException ex){Feedback.Text=ex.Message;}
     }
-    void CommandKey(object sender,KeyEventArgs e){if(e.Key==Key.Enter){RunClick(sender,e);e.Handled=true;}}
+    void CommandKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key==Key.Enter){RunClick(sender,e);e.Handled=true;}
+        else if(HandleHistoryKey(e.Key,Keyboard.Modifiers))e.Handled=true;
+    }
+    bool HandleHistoryKey(Key key,ModifierKeys modifiers)
+    {
+        if(modifiers!=ModifierKeys.None)return false;
+        switch(key)
+        {
+            case Key.Up:Command.Text=consoleHistory.Previous(Command.Text);break;
+            case Key.Down:Command.Text=consoleHistory.Next(Command.Text);break;
+            case Key.Escape when Command.Text.Length>0:
+                Command.Clear();consoleHistory.ResetNavigation();break;
+            default:return false;
+        }
+        Command.CaretIndex=Command.Text.Length;
+        return true;
+    }
     void HelpClick(object sender,RoutedEventArgs e)=>Run("?");
     void RunClick(object sender,RoutedEventArgs e)
     {
         var line=Command.Text.Trim();Command.Clear();
+        if(line.Length>0)consoleHistory.Record(line);
         Run(line);
     }
     void Run(string line)
@@ -69,7 +89,7 @@ public partial class RouterWindow : Window
         var prompt=console.Prompt;
         var result=console.Execute(line);
         if(Transcript.Text.Length>16000)Transcript.Text=Transcript.Text[^8000..];
-        Transcript.AppendText($"\n{prompt} {line}"+(result.Text.Length==0?"":$"\n{(result.Succeeded?"":"% ")}{result.Text}"));
+        Transcript.AppendText($"\n{prompt} {(LabShell.IsSecret(line)?"[credential command hidden]":line)}"+(result.Text.Length==0?"":$"\n{(result.Succeeded?"":"% ")}{result.Text}"));
         Transcript.ScrollToEnd();
         Prompt.Text=console.Prompt;
         Feedback.Text=result.Succeeded?"":result.Text;
@@ -93,6 +113,13 @@ public partial class RouterWindow : Window
             throw new InvalidOperationException("Router CLI did not see the IPv4 address applied from Interfaces.");
         foreach(var line in new[]{"enable","configure terminal","interface Gi0/0","ip address "+originalAddress+" 255.255.255.0","shutdown"})
         { Command.Text=line;Click(RunButton); }
+        Command.Text="signin placeholder history-secret-sentinel";Click(RunButton);
+        Command.Text="unfinished draft";
+        if(HandleHistoryKey(Key.Up,ModifierKeys.Shift) ||
+           !HandleHistoryKey(Key.Up,ModifierKeys.None) || Command.Text!="shutdown" ||
+           !HandleHistoryKey(Key.Down,ModifierKeys.None) || Command.Text!="unfinished draft" ||
+           Transcript.Text.Contains("history-secret-sentinel",StringComparison.Ordinal))
+            throw new InvalidOperationException("Router console history did not recall commands safely and restore the draft.");
         WorkspaceTabs.SelectedItem=RoutesTab;
         if(RouteGrid.Items.OfType<RouterConsole.RouteInfo>().Any(r=>r.Destination=="2001:db8:10::/64"))
             throw new InvalidOperationException("Routing table retained a connected route after its port was shut down.");
