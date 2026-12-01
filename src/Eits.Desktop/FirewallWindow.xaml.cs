@@ -1,5 +1,8 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Threading;
 using Eits.Core;
 
 namespace Eits.Desktop;
@@ -139,6 +142,80 @@ public partial class FirewallWindow : Window
         TraceOutput.ScrollToHome();
     }
 
+    static TextBlock? FindLabel(DependencyObject parent,string expected)
+    {
+        if(parent is TextBlock text && text.Text==expected)return text;
+        for(var i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++)
+            if(FindLabel(VisualTreeHelper.GetChild(parent,i),expected) is { } label)return label;
+        return null;
+    }
+    static void CheckReadable(TextBlock label,Border surface)
+    {
+        static double Luminance(Color color)
+        {
+            static double Linear(byte value)
+            {
+                var s=value/255.0;
+                return s<=0.04045 ? s/12.92 : Math.Pow((s+0.055)/1.055,2.4);
+            }
+            return 0.2126*Linear(color.R)+0.7152*Linear(color.G)+0.0722*Linear(color.B);
+        }
+        if(label.Foreground is not SolidColorBrush foreground || surface.Background is not SolidColorBrush background)
+            throw new InvalidOperationException("Firewall trace selector does not set contrasting colors.");
+        double a=Luminance(foreground.Color),b=Luminance(background.Color);
+        if((Math.Max(a,b)+0.05)/(Math.Min(a,b)+0.05)<4.5)
+            throw new InvalidOperationException("Firewall trace selector label has insufficient contrast.");
+    }
+    void SmokeTraceSelectors()
+    {
+        WorkspaceTabs.SelectedItem=TraceTab;
+        UpdateLayout();
+        void Check(ComboBox combo,object selected,string label,string? prompt=null)
+        {
+            combo.ApplyTemplate();
+            var toggle=(ToggleButton)combo.Template.FindName("DropDownToggle",combo);
+            toggle.ApplyTemplate();
+            var surface=(Border)toggle.Template.FindName("SelectionSurface",toggle);
+            if(prompt is not null)
+            {
+                var hint=(TextBlock)combo.Template.FindName("SelectionPrompt",combo);
+                if(combo.SelectedIndex!=-1 || !hint.IsVisible || hint.Text!=prompt)
+                    throw new InvalidOperationException("Firewall trace selector did not show its initial prompt.");
+                CheckReadable(hint,surface);
+            }
+            combo.SelectedItem=selected;
+            UpdateLayout();
+            var presenter=(ContentPresenter)combo.Template.FindName("SelectionLabel",combo);
+            var selectedLabel=FindLabel(presenter,label) ??
+                throw new InvalidOperationException("Firewall trace selector did not render its selected label.");
+            if(!selectedLabel.IsVisible)throw new InvalidOperationException("Firewall trace selected label was hidden.");
+            CheckReadable(selectedLabel,surface);
+
+            combo.IsDropDownOpen=true;
+            try
+            {
+                Dispatcher.Invoke(()=>{ },DispatcherPriority.ContextIdle);
+                var popup=(Popup)combo.Template.FindName("PART_Popup",combo);
+                if(!popup.IsOpen || popup.Child is not Border popupSurface)
+                    throw new InvalidOperationException("Firewall trace selector popup did not open.");
+                popupSurface.UpdateLayout();
+                if(combo.ItemContainerGenerator.ContainerFromItem(selected) is not ComboBoxItem option)
+                    throw new InvalidOperationException("Firewall trace selector popup did not generate the expected option.");
+                var optionLabel=FindLabel(option,label) ??
+                    throw new InvalidOperationException("Firewall trace popup option did not render its label.");
+                if(!optionLabel.IsVisible || System.Windows.Automation.AutomationProperties.GetName(optionLabel)!=label)
+                    throw new InvalidOperationException("Firewall trace popup option was hidden or lacked an accessible label.");
+                var optionSurface=(Border)option.Template.FindName("OptionSurface",option);
+                CheckReadable(optionLabel,popupSurface);
+                CheckReadable(optionLabel,optionSurface);
+            }
+            finally{combo.IsDropDownOpen=false;}
+        }
+        Check(TraceSource,lab.Find("PC01")!,"PC01","Select source");
+        Check(TraceTarget,lab.Find("SRV01")!,"SRV01","Select destination");
+        Check(TraceProtocol,Traffic.Icmp,"Icmp");
+    }
+
     internal void Smoke()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -150,7 +227,7 @@ public partial class FirewallWindow : Window
                 throw new InvalidOperationException("Firewall trace did not report the expected read-only decision.");
         }
         if(!Interfaces.Text.Contains("Link UP",StringComparison.Ordinal))throw new InvalidOperationException("Firewall interfaces missing.");
-        TraceSource.SelectedItem=lab.Find("PC01");TraceTarget.SelectedItem=lab.Find("SRV01");
+        SmokeTraceSelectors();
         TraceExpect("default deny");
         RuleSource.Text="*";RuleTarget.Text="*";RuleAction.SelectedIndex=2;
         RuleProtocol.SelectedIndex=Array.IndexOf(Protocols,Traffic.Icmp)+1;
