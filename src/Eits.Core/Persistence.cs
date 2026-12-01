@@ -48,6 +48,8 @@ public static class Persistence
             lab.Devices.Any(d => !d.IsGateway && d.Kind != DeviceKind.Switch && lab.Links.Count(l => l.Has(d.Id)) > 1) ||
             lab.Events.Any(e => e is null || e.Source is null || e.Message is null))
             throw new InvalidDataException("Lab contains an invalid cable or log entry.");
+        if (!TicketDesk.Valid(lab.Tickets))
+            throw new InvalidDataException("Lab contains an invalid ticket.");
         return lab;
     }
     static bool ValidPort(Port? p) => p is not null && p.AccessVlan is >= 1 and <= 4094 && p.TaggedVlans is not null && p.TaggedVlans.All(v => v is >= 1 and <= 4094) && p.Network is not null && ValidAddress(p.Network);

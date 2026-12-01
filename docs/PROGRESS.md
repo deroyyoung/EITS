@@ -78,3 +78,10 @@
 - [x] Shared IPv4/IPv6 table for connected, static, and default routes with next-hop eligibility.
 - [x] Added acceptance tests and compiled WPF smoke for route removal after interface shutdown.
 - [ ] Native Windows runtime and visual checks.
+
+## Unreleased: offline help desk tickets
+- [x] Lab-local ticket queue saved with the lab file (omitted until the first ticket, so existing saves are unchanged): number, title, description, affected device, priority, status, timestamped investigation notes and resolution summary.
+- [x] Lifecycle New → In progress → Resolved → Closed, with reopen from Resolved (previous resolution kept as a note). Resolving requires a summary; closed tickets are final.
+- [x] One seeded practice incident that can be loaded into any lab without changing its devices or grading. No accounts, notifications or services.
+- [x] Acceptance coverage for lifecycle rules, save/reopen and strict import validation. WPF smoke drives the Tickets window buttons.
+- [ ] Native Windows smoke of the Tickets window; linking tickets to scenarios such as the branch outage is deferred until the model is reviewed.

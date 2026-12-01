@@ -26,6 +26,9 @@ var tests = new (string Name,Action Test)[] {
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
+    ("ticket queue lifecycle, notes, resolution and save/reopen",Tickets),
+    ("ticket import validation and unchanged saves without tickets",TicketFiles),
+    ("ticket numbers stay in range, reopen keeps full resolution, one active sample",TicketReviewFixes),
     ("lab mail preserves isolated inboxes and validates saved ownership",MailRoundTrip),
     ("SMTP and POP3 follow separate stateless ACLs",MailFirewall),
     ("domain join cannot use wrong DNS domain or offline DC",Join),
@@ -510,6 +513,106 @@ static void WebFirewall()
     Eq(WebOutcome.Ok,web.Open(pc,"portal.test").Outcome);
     var copy=Persistence.Decode(Persistence.Encode(l));
     Eq(WebOutcome.Ok,new WebSimulation(copy).Open(copy.Find("PC01")!,"portal.test").Outcome);
+}
+static void Tickets()
+{
+    var lab=Exercises.Create(Exercises.ServiceDesk);var desk=new TicketDesk(lab);
+    var grade=string.Concat(Exercises.Grade(lab).Select(g=>g.Pass?'1':'0'));
+    Eq(0,desk.Queue.Count);T(lab.Tickets is null);
+    var sample=desk.OpenSample();
+    Eq(TicketDesk.FirstNumber,sample.Number);Eq(TicketStatus.New,sample.Status);Eq(TicketPriority.High,sample.Priority);Eq("PC01",sample.Device);
+    Reject(()=>desk.OpenSample()); // one open sample at a time
+    Eq(grade,string.Concat(Exercises.Grade(lab).Select(g=>g.Pass?'1':'0'))); // tickets do not touch lab grading
+    var other=desk.Open("  Printer jam  ","Tray 2 jams on every job.",TicketPriority.Low,"pc02");
+    Eq(1002,other.Number);Eq("Printer jam",other.Title);Eq("PC02",other.Device);
+    Reject(()=>desk.Open("","x",TicketPriority.Low));Reject(()=>desk.Open("Two\nlines","x",TicketPriority.Low));
+    Reject(()=>desk.Open("t","",TicketPriority.Low));Reject(()=>desk.Open("t","x",TicketPriority.Low,"NO-SUCH-PC"));
+    Reject(()=>desk.Open("t","x",(TicketPriority)9));Reject(()=>desk.Open(new string('a',81),"x",TicketPriority.Low));
+    Reject(()=>desk.Resolve(sample.Number," "));Reject(()=>desk.Close(sample.Number));Reject(()=>desk.Reopen(sample.Number,"Tech"));
+    desk.AddNote(sample.Number,"Tech","ipconfig /all on PC01 shows DNS 10.77.42.10.");
+    Eq(TicketStatus.InProgress,sample.Status); // a note starts work on a new ticket
+    Reject(()=>desk.Start(sample.Number));Reject(()=>desk.AddNote(sample.Number,"","x"));Reject(()=>desk.AddNote(sample.Number,"Tech"," "));
+    desk.SetPriority(sample.Number,TicketPriority.Critical);Eq(TicketPriority.Critical,sample.Priority);
+    desk.Start(other.Number);Eq(TicketStatus.InProgress,other.Status);
+    desk.Resolve(sample.Number,"FW01 had no Dns rule. Allowed Dns both ways; nslookup now works.");
+    Eq(TicketStatus.Resolved,sample.Status);
+    Reject(()=>desk.AddNote(sample.Number,"Tech","late"));Reject(()=>desk.SetPriority(sample.Number,TicketPriority.Low));
+    desk.Reopen(sample.Number,"Lead");Eq(TicketStatus.InProgress,sample.Status);Eq("",sample.Resolution);
+    T(sample.Notes[^1].Text.StartsWith("Reopened. Previous resolution: FW01 had no Dns rule.",StringComparison.Ordinal));
+    desk.Resolve(sample.Number,"Confirmed with the user after a second test.");desk.Close(sample.Number);
+    Eq(TicketStatus.Closed,sample.Status);
+    Reject(()=>desk.Reopen(sample.Number,"Lead"));Reject(()=>desk.AddNote(sample.Number,"Tech","x"));
+    var again=desk.OpenSample();Eq(1003,again.Number); // the sample can be practised again once closed
+    T(lab.Events.Any(e=>e.Source=="Tickets"&&e.Message.Contains("#1001 closed.")));
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    Eq(Persistence.Encode(lab),Persistence.Encode(reopened));
+    var copy=new TicketDesk(reopened).Get(1001);
+    Eq(TicketStatus.Closed,copy.Status);Eq(TicketPriority.Critical,copy.Priority);Eq(2,copy.Notes.Count);
+    Eq("Confirmed with the user after a second test.",copy.Resolution);Eq(sample.Opened,copy.Opened);
+    Eq(TicketStatus.InProgress,new TicketDesk(reopened).Get(1002).Status);
+    new TicketDesk(reopened).AddNote(1003,"Tech","Still works after reopening the lab.");
+}
+static void TicketReviewFixes()
+{
+    // 1. Allocation never leaves the accepted range: an imported #999999 must not lead to an unopenable #1000000.
+    var lab=Exercises.Create(Exercises.ServiceDesk);var desk=new TicketDesk(lab);desk.Open("Top","t",TicketPriority.Low);
+    var top=Persistence.Decode(Mutate(Persistence.Encode(lab),"\"Number\": 1001",$"\"Number\": {TicketDesk.MaxNumber}"));
+    var next=new TicketDesk(top).Open("After top","x",TicketPriority.Low);
+    T(next.Number is >=1 and <=TicketDesk.MaxNumber,$"allocated {next.Number}");Eq(TicketDesk.FirstNumber,next.Number);
+    Eq(2,Persistence.Decode(Persistence.Encode(top)).Tickets!.Count);
+    Reject(()=>Persistence.Decode(Mutate(Persistence.Encode(lab),"\"Number\": 1001",$"\"Number\": {TicketDesk.MaxNumber+1}")));
+    // 2. Reopen keeps a full 500-character resolution, also after save/reopen.
+    var full=new string('r',TicketDesk.ResolutionMax-1)+"!";
+    var r=Exercises.Create(Exercises.ServiceDesk);var rd=new TicketDesk(r);var t=rd.Open("Long fix","x",TicketPriority.Low);
+    rd.Resolve(t.Number,full);rd.Reopen(t.Number,"Lead");
+    Eq(TicketDesk.ReopenPrefix+full,t.Notes[^1].Text);
+    var back=new TicketDesk(Persistence.Decode(Persistence.Encode(r))).Get(t.Number);
+    Eq(TicketDesk.ReopenPrefix+full,back.Notes[^1].Text);Eq(TicketStatus.InProgress,back.Status);
+    Reject(()=>rd.AddNote(t.Number,"Tech",new string('n',TicketDesk.NoteMax+1))); // typed notes keep the normal limit
+    // 3. At most one active (not closed) sample, identified by a marker rather than the title.
+    var s=Exercises.Create(Exercises.ServiceDesk);var sd=new TicketDesk(s);
+    var first=sd.OpenSample();T(first.Sample);sd.Resolve(first.Number,"Done.");
+    Reject(()=>sd.OpenSample()); // resolved is still active
+    sd.Reopen(first.Number,"Lead");Reject(()=>sd.OpenSample());
+    sd.Resolve(first.Number,"Done again.");sd.Close(first.Number);
+    var second=sd.OpenSample();Eq(1,sd.Queue.Count(x=>x.Sample&&x.Status!=TicketStatus.Closed));
+    var plain=sd.Open(TicketDesk.SampleTitle,"Same title, not the sample.",TicketPriority.Low);T(!plain.Sample);
+    var json=Persistence.Encode(s);var back3=Persistence.Decode(json);
+    T(new TicketDesk(back3).Get(second.Number).Sample);T(!new TicketDesk(back3).Get(plain.Number).Sample);
+    Reject(()=>new TicketDesk(back3).OpenSample());
+    // Two active samples in an imported file are rejected.
+    var two=Exercises.Create(Exercises.ServiceDesk);var td=new TicketDesk(two);td.OpenSample();td.Open("Other","o",TicketPriority.Low);
+    var twoJson=Persistence.Encode(two);T(twoJson.Contains("\"Sample\": true"));
+    Reject(()=>Persistence.Decode(Mutate(twoJson,"\"Description\": \"o\"","\"Description\": \"o\",\n      \"Sample\": true")));
+    T(!Persistence.Encode(Exercises.Create(Exercises.ServiceDesk)).Contains("\"Sample\""));
+}
+static void TicketFiles()
+{
+    foreach(var id in new[]{Exercises.Office,Exercises.Routing,Exercises.ClientConnectivity,Exercises.ServiceDesk})
+    { var json=Persistence.Encode(Exercises.Create(id,true)); T(!json.Contains("\"Tickets\"")); Eq(json,Persistence.Encode(Persistence.Decode(json))); }
+    var lab=Exercises.Create(Exercises.ServiceDesk);var desk=new TicketDesk(lab);
+    var t=desk.OpenSample();desk.AddNote(t.Number,"Tech","Checked the cable.");
+    var json2=Persistence.Encode(lab);Persistence.Decode(json2);
+    var r=new TicketDesk(lab);var resolved=Exercises.Create(Exercises.ServiceDesk);var rd=new TicketDesk(resolved);
+    var rt=rd.OpenSample();rd.Resolve(rt.Number,"Fixed the rule.");var rjson=Persistence.Encode(resolved);
+    foreach(var bad in new[]{
+        Mutate(json2,"\"Status\": \"InProgress\"","\"Status\": \"Escalated\""),
+        Mutate(json2,"\"Status\": \"InProgress\"","\"Status\": \"InProgress, Closed\""),
+        Mutate(json2,"\"Priority\": \"High\"","\"Priority\": \"2\""),
+        Mutate(json2,"\"Priority\": \"High\",",""),
+        Mutate(json2,"\"Status\": \"InProgress\",",""),
+        Mutate(json2,"\"Number\": 1001","\"Number\": 0"),
+        Mutate(json2,$"\"Title\": \"{TicketDesk.SampleTitle}\"","\"Title\": \"\""),
+        Mutate(json2,$"\"Title\": \"{TicketDesk.SampleTitle}\"","\"Title\": \"two\\nlines\""),
+        Mutate(json2,"\"Author\": \"Tech\"","\"Author\": null"),
+        Mutate(json2,"\"Text\": \"Checked the cable.\"","\"Text\": \"\""),
+        Mutate(json2,"\"Resolution\": \"\"","\"Resolution\": \"Not resolved yet\""),
+        Mutate(rjson,"\"Resolution\": \"Fixed the rule.\"","\"Resolution\": \"\""),
+        Mutate(json2,"\"Tickets\": [","\"Tickets\": [null,")})
+        Reject(()=>Persistence.Decode(bad));
+    var dup=Exercises.Create(Exercises.ServiceDesk);var dd=new TicketDesk(dup);dd.Open("A","a",TicketPriority.Low);dd.Open("B","b",TicketPriority.Low);
+    Reject(()=>Persistence.Decode(Mutate(Persistence.Encode(dup),"\"Number\": 1002","\"Number\": 1001")));
+    Eq(TicketDesk.SampleTitle,r.Get(t.Number).Title);
 }
 static void ServiceDesk()
 {

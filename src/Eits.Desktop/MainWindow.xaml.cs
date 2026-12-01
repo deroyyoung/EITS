@@ -103,6 +103,15 @@ public partial class MainWindow : Window
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
     void ConnectivityClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ClientConnectivity),null); }
     void ServicesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ServiceDesk),null); }
+    void TicketsClick(object sender,RoutedEventArgs e)
+    {
+        var window=new TicketWindow(lab){Owner=this};
+        var workArea=SystemParameters.WorkArea;
+        window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,workArea.Width-28));
+        window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,workArea.Height-28));
+        window.ShowDialog();
+        UpdateLog();Titles();
+    }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if (!CanReplace()) return;
@@ -592,6 +601,12 @@ public partial class MainWindow : Window
         savedRevision=lab.Revision;
         SmokeServiceDeskLab();
         savedRevision=lab.Revision;
+        var ticketLab=Exercises.Create(Exercises.ServiceDesk);
+        var tickets=new TicketWindow(ticketLab);
+        try { tickets.Smoke(); }
+        finally { tickets.Close(); }
+        if(ticketLab.Tickets is not {Count:2}||Persistence.Decode(Persistence.Encode(ticketLab)).Tickets is not {Count:2})
+            throw new InvalidOperationException("Tickets did not save with the lab.");
     }
 
     void SmokeServiceDeskLab()
