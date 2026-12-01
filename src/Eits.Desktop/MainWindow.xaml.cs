@@ -192,12 +192,13 @@ public partial class MainWindow : Window
         }
         Titles(); UpdateLog(); Inspector(); PaintReplay();
     }
-    static bool HasWorkspace(Device d)=>d.Kind is DeviceKind.Router or DeviceKind.Computer or DeviceKind.Server or DeviceKind.Firewall;
+    static bool HasWorkspace(Device d)=>d.Kind is DeviceKind.Router or DeviceKind.Switch or DeviceKind.Computer or DeviceKind.Server or DeviceKind.Firewall;
     void OpenWorkspace(Device target)
     {
         Window window=target.Kind switch
         {
             DeviceKind.Router=>new RouterWindow(lab,target),
+            DeviceKind.Switch=>new SwitchWindow(lab,target),
             DeviceKind.Computer=>new PcWindow(lab,target),
             DeviceKind.Server=>new ServerWindow(lab,target),
             DeviceKind.Firewall=>new FirewallWindow(lab,target),
@@ -426,6 +427,7 @@ public partial class MainWindow : Window
             lab.Log(d.Name,"Updated device configuration.");Draw();Say("Device settings saved.");
         });
         if(d.Kind==DeviceKind.Router) ActionButton(ConfigPane,"Open router workspace",()=>OpenWorkspace(d));
+        if(d.Kind==DeviceKind.Switch) ActionButton(ConfigPane,"Open switch workspace",()=>OpenWorkspace(d));
         if(d.Kind==DeviceKind.Computer) ActionButton(ConfigPane,"Open PC desktop",()=>OpenWorkspace(d));
         if(d.Kind==DeviceKind.Server) ActionButton(ConfigPane,"Open server workspace",()=>OpenWorkspace(d));
         if(d.Kind==DeviceKind.Firewall) ActionButton(ConfigPane,"Open firewall workspace",()=>OpenWorkspace(d));
@@ -646,6 +648,7 @@ public partial class MainWindow : Window
         savedRevision=lab.Revision;
         SmokeServiceDeskLab();
         SmokeServerWorkspace();
+        SmokeSwitchWorkspace();
         SmokeFirewallWorkspace();
         savedRevision=lab.Revision;
         BranchOutageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -715,6 +718,44 @@ public partial class MainWindow : Window
         }
         if(server.Server.Scope is null || !server.Server.Records.Any(r=>r.Name=="workspace.corp.test"))
             throw new InvalidOperationException("Server workspace did not update the same lab as the inspector.");
+    }
+
+    void SmokeSwitchWorkspace()
+    {
+        var project=new LabState();
+        var sw=project.Add(DeviceKind.Switch,200,100);
+        var a=project.Add(DeviceKind.Computer,100,200);a.Network.IPv4="10.77.40.10";
+        var b=project.Add(DeviceKind.Computer,300,200);b.Network.IPv4="10.77.40.11";
+        var uplink=project.Add(DeviceKind.Switch,200,0);
+        project.Connect(a,sw).At(sw.Id).AccessVlan=10;
+        project.Connect(b,sw).At(sw.Id).AccessVlan=10;
+        project.Connect(sw,uplink).At(sw.Id).TaggedVlans=[10,20];
+        Replace(project,null);
+        device=sw;
+        Draw();
+        var open=ConfigPane.Children.OfType<Button>().Single(x=>Equals(x.Content,"Open switch workspace"));
+        if(!HasWorkspace(sw))throw new InvalidOperationException("Switch card is not enabled for workspace double-click.");
+        var engine=new NetworkEngine(project);
+        if(!engine.Send(a,b.Network.IPv4).Success)throw new InvalidOperationException("Switch smoke lab did not start connected.");
+        bool inspected=false;
+        Exception? failure=null;
+        var inspect=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+            var workspace=OwnedWindows.OfType<SwitchWindow>().SingleOrDefault();
+            if(workspace is null)return;
+            try{workspace.Smoke();inspected=true;}
+            catch(Exception ex){failure=ex;}
+            finally{workspace.Close();}
+        }));
+        open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!inspected)
+        {
+            inspect.Abort();
+            throw new InvalidOperationException("Switch workspace did not pass the inspector launch smoke.",failure);
+        }
+        // The workspace shut Gi1/0/2 down, so the shared simulator must now fail until the port is re-enabled.
+        if(engine.Send(a,b.Network.IPv4).Success)throw new InvalidOperationException("Switch workspace did not change the same lab the simulator uses.");
+        project.Links.Single(l=>l.Has(b.Id)).At(sw.Id).Enabled=true;
+        if(!engine.Send(a,b.Network.IPv4).Success)throw new InvalidOperationException("Switch workspace left the access VLAN changed after the CLI restored it.");
     }
 
     void SmokeServiceDeskLab()

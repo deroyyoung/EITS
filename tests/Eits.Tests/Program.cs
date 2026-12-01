@@ -12,6 +12,9 @@ var tests = new (string Name,Action Test)[] {
     ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
     ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
     ("router CLI static route affects simulated forwarding",RouterRouteConsole),
+    ("switch CLI modes, port status, VLAN and trunk views read the shared lab",SwitchConsoleViews),
+    ("switch CLI access VLAN, trunk and shutdown change simulated forwarding and persist",SwitchConsoleForwarding),
+    ("switch CLI rejects malformed VLANs, ports and modes without changing the lab",SwitchConsoleRejects),
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -163,6 +166,137 @@ static void RouterInterfaceConsole()
     Reject(()=>cli.ConfigureInterface("Gi0/0","10.77.10.1",24,true));
     var unconnected=l.Add(DeviceKind.Router,0,0);
     T(new RouterConsole(l,unconnected).Execute("show ip interface brief").Text.StartsWith("No interfaces"));
+}
+static (LabState l,Device a,Device b,Device s,Device s2,SwitchConsole cli) SwitchLab()
+{
+    // PC01 -- SW01 Gi1/0/1 (VLAN 10); SW01 Gi1/0/2 trunk 10,20 -- SW02; SW02 -- SRV01 (VLAN 10).
+    var l=new LabState();
+    var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.0.10.10";a.Network.IPv6="2001:db8:10::10";
+    var b=l.Add(DeviceKind.Server,0,0);b.Network.IPv4="10.0.10.11";b.Network.IPv6="2001:db8:10::11";
+    var s=l.Add(DeviceKind.Switch,0,0);var s2=l.Add(DeviceKind.Switch,0,0);
+    l.Connect(a,s).At(s.Id).AccessVlan=10;
+    var trunk=l.Connect(s,s2);trunk.PortA.TaggedVlans=[10,20];trunk.PortB.TaggedVlans=[10,20];
+    l.Connect(s2,b).At(s2.Id).AccessVlan=10;
+    return(l,a,b,s,s2,new SwitchConsole(l,s));
+}
+static void SwitchConsoleViews()
+{
+    var(l,a,b,s,s2,cli)=SwitchLab();
+    string Run(string command){var result=cli.Execute(command);T(result.Succeeded,$"{command}: {result.Text}");return result.Text;}
+    Eq("SW01>",cli.Prompt);
+    var ports=cli.Ports();Eq(2,ports.Count);
+    Eq(("Gi1/0/1","PC01",false,10,"Connected"),(ports[0].Alias,ports[0].Peer,ports[0].Trunk,ports[0].AccessVlan,ports[0].Status));
+    Eq(("Gi1/0/2","SW02",true,"10,20"),(ports[1].Alias,ports[1].Peer,ports[1].Trunk,ports[1].Vlans));
+    var status=Run("show interfaces status");
+    T(status.Contains("Gi1/0/1   connected      10            access  PC01"),status);
+    T(status.Contains("Gi1/0/2   connected      trunk         trunk   SW02"),status);
+    var vlans=Run("show vlan brief");
+    T(vlans.Contains("10    Gi1/0/1                           Gi1/0/2"),vlans);
+    T(vlans.Contains("20    -                                 Gi1/0/2"),vlans);
+    Eq("1,10,20",string.Join(",",cli.Vlans().Select(v=>v.Id)));
+    T(Run("show interfaces trunk").Contains("Gi1/0/2   trunking       10,20"));
+    T(!cli.Execute("show running-config").Succeeded,"running-config must need privileged mode");
+    Run("enable");Eq("SW01#",cli.Prompt);
+    var running=Run("show running-config");
+    T(running.Contains("interface Gi1/0/2\n description to SW02\n switchport mode trunk\n switchport trunk allowed vlan 10,20\n!"),running);
+    T(running.Contains("interface Gi1/0/1\n description to PC01\n switchport mode access\n switchport access vlan 10\n!"),running);
+    // Link status follows the peer, the cable and both port admin states.
+    b.Online=true;s2.Online=false;
+    Eq("Not connected",cli.Ports()[1].Status);T(Run("show interfaces trunk").Contains("not connected"));
+    s2.Online=true;l.Links.Single(x=>x.Has(s.Id)&&x.Has(s2.Id)).At(s2.Id).Enabled=false;
+    Eq("Not connected",cli.Ports()[1].Status);
+    l.Links.Single(x=>x.Has(s.Id)&&x.Has(s2.Id)).At(s2.Id).Enabled=true;
+    Eq("Connected",cli.Ports()[1].Status);
+    // Compact VLAN list formatting and parsing.
+    Eq("1-3,5,7,8",SwitchConsole.Format([8,7,5,3,2,1,1]));
+    Eq("10,11,12,30",string.Join(",",SwitchConsole.ParseList("10-12, 30,11")));
+    // The switch reads only its own ports; a switch with no cables reports that plainly.
+    var lone=l.Add(DeviceKind.Switch,0,0);
+    T(new SwitchConsole(l,lone).Execute("show interfaces status").Text.StartsWith("No ports"));
+    Reject(()=>new SwitchConsole(l,a));
+    Reject(()=>new SwitchConsole(l,new Device{Kind=DeviceKind.Switch,Name="ghost"}));
+}
+static void SwitchConsoleForwarding()
+{
+    var(l,a,b,s,_,cli)=SwitchLab();var n=new NetworkEngine(l);
+    void Run(string command){var result=cli.Execute(command);T(result.Succeeded,$"{command}: {result.Text}");}
+    var ping=n.Send(a,b.Network.IPv4);T(ping.Success,ping.Message);T(ping.Trace.Any(t=>t.Contains("SW01 [VLAN 10]")));
+    Run("enable");Run("configure terminal");Run("interface gigabitethernet1/0/1");Eq("SW01(config-if)#",cli.Prompt);
+    var revision=l.Revision;
+    Run("switchport access vlan 20");T(l.Revision>revision,"VLAN change must be logged");
+    T(l.Events[^1].Message=="Gi1/0/1: access VLAN 20; enabled.",l.Events[^1].Message);
+    T(!n.Send(a,b.Network.IPv4).Success,"VLAN 20 is not carried to SRV01's access VLAN 10");
+    Run("switchport access vlan 10");T(n.Send(a,b.Network.IPv6).Success);
+    revision=l.Revision;Run("switchport access vlan 10");Eq(revision,l.Revision);
+    Run("shutdown");Eq("Disabled",cli.Ports()[0].Status);T(!n.Send(a,b.Network.IPv4).Success);
+    Run("no shutdown");T(n.Send(a,b.Network.IPv4).Success);
+    // Trunk edits: removing VLAN 10 from SW01's side breaks the path; add restores it.
+    Run("interface Gi1/0/2");Run("switchport trunk allowed vlan remove 10");
+    Eq("20",cli.Ports()[1].Vlans);T(!n.Send(a,b.Network.IPv4).Success);
+    Run("switchport trunk allowed vlan add 10,30-31");Eq("10,20,30,31",cli.Ports()[1].Vlans);T(n.Send(a,b.Network.IPv4).Success);
+    Run("switchport trunk allowed vlan 10");Eq("10",cli.Ports()[1].Vlans);T(n.Send(a,b.Network.IPv4).Success);
+    Run("switchport mode trunk");
+    // Access mode on the inter-switch link: SW01 now sends untagged frames SW02 does not accept on its trunk.
+    Run("switchport mode access");T(!cli.Ports()[1].Trunk);T(!n.Send(a,b.Network.IPv4).Success);
+    Run("switchport trunk allowed vlan 10");T(n.Send(a,b.Network.IPv4).Success);
+    Run("end");Eq("SW01#",cli.Prompt);Run("disable");Eq("SW01>",cli.Prompt);
+    // The window's apply path uses the same model and validation.
+    cli.ConfigurePort("Gi1/0/1",true,30,[]);T(!n.Send(a,b.Network.IPv4).Success);
+    cli.ConfigurePort("Gi1/0/1",true,10,[]);T(n.Send(a,b.Network.IPv4).Success);
+    Reject(()=>cli.ConfigurePort("Gi1/0/1",true,0,[]));
+    Reject(()=>cli.ConfigurePort("Gi1/0/1",true,10,[4095]));
+    Reject(()=>cli.ConfigurePort("Gi1/0/9",true,10,[]));
+    // Changes are ordinary lab state: they save, reopen and still forward the same way.
+    cli.ConfigurePort("Gi1/0/1",false,40,[]);
+    var copy=Persistence.Decode(Persistence.Encode(l));var reopened=new SwitchConsole(copy,copy.Find("SW01")!);
+    static object Key(SwitchConsole.PortInfo p)=>(p.Alias,p.Peer,p.Trunk,p.AccessVlan,p.Vlans,p.Enabled,p.LinkUp);
+    Eq(Key(cli.Ports()[0]),Key(reopened.Ports()[0]));Eq(Key(cli.Ports()[1]),Key(reopened.Ports()[1]));
+    Eq((false,40),(reopened.Ports()[0].Enabled,reopened.Ports()[0].AccessVlan));
+    T(reopened.Execute("enable").Succeeded);
+    foreach(var line in new[]{"configure terminal","interface Gi1/0/1","switchport access vlan 10","no shutdown"})T(reopened.Execute(line).Succeeded,line);
+    T(new NetworkEngine(copy).Send(copy.Find("PC01")!,"10.0.10.11").Success);
+}
+static void SwitchConsoleRejects()
+{
+    var(l,a,b,s,_,cli)=SwitchLab();
+    var before=Persistence.Encode(l);var revision=l.Revision;
+    void No(string command,string? starts=null)
+    {
+        var r=cli.Execute(command);
+        T(!r.Succeeded,$"{command} should fail");
+        if(starts is not null)T(r.Text.StartsWith(starts,StringComparison.Ordinal),$"{command}: {r.Text}");
+    }
+    No("configure terminal","Unsupported command");No("interface Gi1/0/1");No("switchport access vlan 10");
+    T(cli.Execute("enable").Succeeded);No("switchport access vlan 10");No("show running-config extra");
+    T(cli.Execute("configure terminal").Succeeded);
+    No("interface Gi1/0/9","Interface not found");No("interface Fa0/1","Interface not found");No("show vlan brief");
+    T(cli.Execute("interface Gi1/0/1").Succeeded);
+    foreach(var bad in new[]{"0","4095","-1","+5","1e3","10.0","abc","","１０"})
+        if(bad.Length>0)No("switchport access vlan "+bad,"VLAN IDs must be whole numbers");
+    No("switchport access vlan");
+    No("switchport mode trunk","Choose the trunk VLANs");
+    No("switchport trunk allowed vlan remove 10","This port is in access mode");
+    No("switchport trunk allowed vlan 12-10","A VLAN range must go from low to high");
+    No("switchport trunk allowed vlan 10-20-30","Enter VLAN ranges");
+    No("switchport trunk allowed vlan 10,,20","Enter VLAN IDs");
+    No("switchport trunk allowed vlan 1-200","A trunk can list at most");
+    No("switchport trunk allowed vlan 1-100,201-300","A trunk can list at most");
+    No("switchport mode dynamic");No("ip address 10.0.0.1 255.255.255.0");
+    No(new string('x',257),"Use a command up to 256 characters");
+    T(cli.Execute("interface Gi1/0/2").Succeeded);
+    No("switchport trunk allowed vlan remove 10,20","A trunk must carry at least one VLAN");
+    No("switchport trunk allowed vlan add 100-227","A trunk can list at most");
+    Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);
+    // A powered-off switch accepts help but no commands, and nothing changes.
+    s.Online=false;
+    T(cli.Execute("?").Succeeded);No("show interfaces status","Power on the switch");No("shutdown","Power on the switch");
+    Reject(()=>cli.ConfigurePort("Gi1/0/1",false,10,[]));
+    s.Online=true;Eq(revision,l.Revision);
+    // A removed cable makes its port unavailable instead of editing a detached link.
+    T(cli.Execute("interface Gi1/0/1").Succeeded);
+    l.Links.RemoveAll(x=>x.Has(a.Id));
+    No("shutdown","This port is no longer connected");No("interface Gi1/0/1","Interface not found");
+    Eq(1,cli.Ports().Count);
 }
 static void RouteTable()
 {
