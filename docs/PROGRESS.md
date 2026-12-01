@@ -59,6 +59,8 @@
 - [x] PC browser uses simulated DNS, routing and bidirectional HTTP ACLs, with distinct DNS, network, stopped service and 404 results.
 - [x] Cross-platform tests for HTTP routing, DNS, IPv4/v6, ACLs and save/load; added WPF browser smoke assertions.
 - [x] Fix DNS fallback when a name has multiple A/AAAA records and its first address cannot serve HTTP.
+- [x] Import one bounded PNG per site and render the image via a second routed HTTP request; save only decoded pixels.
+- [x] Exercise missing and blocked assets, direct image navigation, save/reopen, and stale image clearing.
 - [ ] Native Windows smoke and manual browser walkthrough.
 - [ ] Later slice: simulated external ISP/WAN.
 
@@ -73,6 +75,18 @@
 - [x] Acceptance tests cover staged repairs, offline mail delivery, grading and save/reopen.
 - [x] WPF smoke assertions verify toolbar, grade progression, named email delivery and a successful empty inbox read.
 - [ ] Native Windows installer smoke with the new scenario.
+
+## Unreleased: router route table
+- [x] Shared IPv4/IPv6 table for connected, static, and default routes with next-hop eligibility.
+- [x] Added acceptance tests and compiled WPF smoke for route removal after interface shutdown.
+- [ ] Native Windows runtime and visual checks.
+
+## Unreleased: offline help desk tickets
+- [x] Lab-local ticket queue saved with the lab file (omitted until the first ticket, so existing saves are unchanged): number, title, description, affected device, priority, status, timestamped investigation notes and resolution summary.
+- [x] Lifecycle New → In progress → Resolved → Closed, with reopen from Resolved (previous resolution kept as a note). Resolving requires a summary; closed tickets are final.
+- [x] One seeded practice incident that can be loaded into any lab without changing its devices or grading. No accounts, notifications or services.
+- [x] Acceptance coverage for lifecycle rules, save/reopen and strict import validation. WPF smoke drives the Tickets window buttons.
+- [ ] Native Windows smoke of the Tickets window; linking tickets to scenarios such as the branch outage is deferred until the model is reviewed.
 
 ## Unreleased: simulated server workspace
 - [x] Open a Server 2022 administration-inspired workspace from the server card or its inspector.

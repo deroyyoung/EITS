@@ -69,6 +69,9 @@ public sealed class LabState
     public List<Device> Devices { get; set; } = [];
     public List<Link> Links { get; set; } = [];
     public List<LabEvent> Events { get; set; } = [];
+    /// <summary>Lab-local help desk queue; omitted from the file until the first ticket is opened.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<LabTicket>? Tickets { get; set; }
     [JsonIgnore] public int Revision { get; private set; }
     public Device? Find(string name) => Devices.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Device Get(Guid id) => Devices.First(d => d.Id == id);
