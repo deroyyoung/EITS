@@ -23,6 +23,8 @@ var tests = new (string Name,Action Test)[] {
     ("packet steps follow the topology and locate failures",PacketSteps),
     ("Office lab starter and complete console workflow",Office),
     ("DNS/DHCP lab grades repair stages and save/reopen",ClientConnectivity),
+    ("Sales mapped drive workflow, policy scope, and share ACLs",SalesDriveWorkflow),
+    ("Mapped drive policy validates paths, links and saved conflicts",MappedDrivePolicy),
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
     ("DNS A/AAAA and unreachable DNS",Dns),
     ("simulated browser resolves lab DNS and distinguishes service and path failures",Web),
@@ -64,6 +66,73 @@ static void Reject(Action a)
     try{a();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException or JsonException or ArgumentException){return;}
     throw new Exception("Expected rejection.");
 }
+static void SalesDriveWorkflow()
+{
+    var lab=Exercises.Create(SalesDriveLab.Id);
+    var pc=lab.Find("PC01")!;var server=lab.Find("SRV01")!;
+    var win=new WindowsServices(lab);
+    int Score()=>Exercises.Grade(lab).Count(x=>x.Pass);
+    Eq(0,Score());
+    win.Share(server,"Sales");
+    Eq(1,Score());
+    win.SetDriveMapping(server,"SalesDrive","Sales","s:",SalesDriveLab.SharePath);
+    Eq(2,Score());
+    Reject(()=>win.MappedDrives(pc));
+    Reject(()=>win.SignIn(pc,SalesDriveLab.SalesUser,"bad-password"));
+    win.SignIn(pc,SalesDriveLab.SalesUser,SalesDriveLab.LabPassword);
+    Eq(SalesDriveLab.SharePath,win.MappedDrives(pc).Single().Path);
+    T(!win.OpenMappedDrive(pc,'S'));
+    win.SetAcl(server,"Sales",false,"SalesStaff",NetAccess.Read,true);
+    T(!win.OpenMappedDrive(pc,'S'));
+    win.SetAcl(server,"Sales",true,"SalesStaff",NetAccess.Read,true);
+    T(win.OpenMappedDrive(pc,'s'));
+    var before=Persistence.Encode(lab);
+    Eq(5,Score());
+    Eq(before,Persistence.Encode(lab));
+    win.SignIn(pc,SalesDriveLab.AccountingUser,SalesDriveLab.LabPassword);
+    Eq(0,win.MappedDrives(pc).Count);
+    T(!win.AccessShare(pc,server,"Sales",NetAccess.Read));
+    Reject(()=>win.OpenMappedDrive(pc,'S'));
+    win.SignIn(pc,SalesDriveLab.SalesUser,SalesDriveLab.LabPassword);
+    var cable=lab.Links.First(x=>x.Has(pc.Id));
+    cable.Enabled=false;
+    Reject(()=>win.OpenMappedDrive(pc,'S'));
+    cable.Enabled=true;
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    var reopenedPc=reopened.Find("PC01")!;
+    var reopenedWin=new WindowsServices(reopened);
+    Eq("",reopenedPc.SignedIn);
+    reopenedWin.SignIn(reopenedPc,SalesDriveLab.SalesUser,SalesDriveLab.LabPassword);
+    T(Exercises.Grade(reopened).All(i=>i.Pass));
+}
+static void MappedDrivePolicy()
+{
+    var lab=Exercises.Create(SalesDriveLab.Id,solved:true);
+    var pc=lab.Find("PC01")!;var server=lab.Find("SRV01")!;
+    var win=new WindowsServices(lab);
+    foreach(var path in new[]{@"C:\Users\test",@"\\SRV01\..\Secrets",@"\\\SRV01\Sales",@"https://example.test/path",@"\\SRV01\Sales\extra",@"\\SRV01\.."})
+        Reject(()=>win.SetDriveMapping(server,"Bad","Sales","S:",path));
+    Reject(()=>win.SetDriveMapping(server,"Bad","Sales","1:",SalesDriveLab.SharePath));
+    Reject(()=>win.SetDriveMapping(server,"Bad","Wrong OU","S:",SalesDriveLab.SharePath));
+    Eq("SalesDrive",server.Server.Directory!.Policies.Single().Name);
+    win.SetDriveMapping(server,"Duplicate","Sales","s",@"\\srv01\sales");
+    Eq(1,win.MappedDrives(pc).Count);
+    win.SetDriveMapping(server,"Conflict","Computers","S:",@"\\SRV01\Other");
+    Reject(()=>win.MappedDrives(pc));
+    T(!Exercises.Grade(lab).Last().Pass);
+    var copied=Persistence.Decode(Persistence.Encode(lab));
+    var copiedPc=copied.Find("PC01")!;
+    var copiedWin=new WindowsServices(copied);
+    copiedWin.SignIn(copiedPc,SalesDriveLab.SalesUser,SalesDriveLab.LabPassword);
+    Reject(()=>copiedWin.MappedDrives(copiedPc));
+    win.SetDriveMapping(server,"Conflict","Computers","T:",@"\\SRV01\Other");
+    Eq(2,win.MappedDrives(pc).Count);
+    Reject(()=>win.OpenMappedDrive(pc,'T'));
+    T(win.OpenMappedDrive(pc,'S'));
+    win.SetPolicy(server,"BadImport","Sales","MappedDrive","broken entry");
+    Reject(()=>win.MappedDrives(pc));
+}
+
 static void Ip()
 {
     T(IpMath.Cidr("10.77.10.149/26",out var n,out int bits));Eq("10.77.10.128",IpMath.FirstAddress(n,bits).ToString());

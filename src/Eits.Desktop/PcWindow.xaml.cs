@@ -37,7 +37,7 @@ public partial class PcWindow : Window
     {
         if(pc.Kind!=DeviceKind.Computer||lab.Devices.All(d=>!ReferenceEquals(d,pc)))
             throw new ArgumentException("Select a PC from this lab.",nameof(pc));
-        this.lab=lab; this.pc=pc; shell=new(lab); web=new(lab); mail=new(lab);
+        this.lab=lab; this.pc=pc; shell=new(lab); web=new(lab); mail=new(lab); windows=new(lab);
         InitializeComponent();
         Title=Heading.Text=$"{pc.Name} • Desktop";
         Prompt.Text=$"{pc.Name} C:\\>";
@@ -71,12 +71,14 @@ public partial class PcWindow : Window
         {
             MailOutput.Text=state.Inbox;MailStatus.Text=state.MailStatus;
             Apps.SelectedIndex=state.Tab;
+
         }
     }
     void RefreshStatus()
     {
         PowerStatus.Text=pc.Online?"Powered on • offline simulation":"Powered off • offline simulation";
         OpenTerminal.IsEnabled=Terminal.IsEnabled=OpenBrowser.IsEnabled=Browser.IsEnabled=OpenMail.IsEnabled=MailTab.IsEnabled=pc.Online;
+        RefreshDriveSession();
         static string Present(string value)=>value.Length>0?value:"Not configured";
         NetworkStatus.Text=pc.Online
             ? $"IPv4  {Present(pc.Network.IPv4)}\nIPv6  {Present(pc.Network.IPv6)}\nDNS   {Present(pc.Network.Dns)}"
@@ -154,7 +156,9 @@ public partial class PcWindow : Window
     }
     void TerminalSelected(object sender,SelectionChangedEventArgs e)
     {
-        if(!ReferenceEquals(e.OriginalSource,Apps) || Terminal is null || Apps.SelectedItem!=Terminal)return;
+        if(!ReferenceEquals(e.OriginalSource,Apps))return;
+        if(DriveList is not null && Apps.SelectedItem==DrivesTab){LoadDrives();return;}
+        if(Terminal is null || Apps.SelectedItem!=Terminal)return;
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,new Action(()=>{
             if(IsVisible && Apps.SelectedItem==Terminal && pc.Online)Command.Focus();
         }));
@@ -304,7 +308,7 @@ public partial class PcWindow : Window
 
     internal void SmokePoweredOff()
     {
-        if(OpenTerminal.IsEnabled||Terminal.IsEnabled||OpenBrowser.IsEnabled||Browser.IsEnabled||OpenMail.IsEnabled||MailTab.IsEnabled)throw new InvalidOperationException("Powered-off PC exposes apps.");
+        if(OpenTerminal.IsEnabled||Terminal.IsEnabled||OpenBrowser.IsEnabled||Browser.IsEnabled||OpenMail.IsEnabled||MailTab.IsEnabled||OpenDrives.IsEnabled||DrivesTab.IsEnabled)throw new InvalidOperationException("Powered-off PC exposes apps.");
         var before=Transcript.Text;
         Command.Text="ipconfig /renew"; RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(Transcript.Text!=before||pc.Network.IPv4.Length!=0)

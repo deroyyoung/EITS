@@ -204,6 +204,38 @@ public sealed class WindowsServices(LabState lab)
         var user = d.Users.FirstOrDefault(u=>Eq(u.Name,client.SignedIn));
         return d.Policies.Where(p=>Eq(p.Ou,computer?.Ou??"") || Eq(p.Ou,user?.Ou??"")).ToArray();
     }
+    // A mapping is policy for the current lab session, not proof of share access.
+    const string MappedDriveKey = "MappedDrive";
+    public void SetDriveMapping(Device controller, string policy, string ou, string letter, string path)
+    {
+        if (letter.Length == 1) letter += ":";
+        Need(MappedDrive.TryParse($"{letter} {path}",out var drive),
+            @"Enter a drive letter (S:) and a lab share such as \\SRV01\Sales.");
+        SetPolicy(controller,policy,ou,MappedDriveKey,$"{drive.Letter}: {drive.Path}");
+    }
+    public IReadOnlyList<MappedDrive> MappedDrives(Device client)
+    {
+        Need(client.Online && client.SignedIn.Length > 0, "Sign in to the simulated domain first.");
+        var policies = AppliedPolicies(client);
+        var drives = new List<MappedDrive>();
+        foreach(var p in policies.Where(p=>Eq(p.Key,MappedDriveKey)))
+        {
+            Need(MappedDrive.TryParse(p.Value,out var drive), $"Drive policy {p.Name} has an invalid path.");
+            var existing=drives.Find(x=>x.Letter==drive.Letter);
+            Need(existing is null || Eq(existing.Path,drive.Path),
+                $"More than one share is assigned to {drive.Letter}:. Fix the conflicting policies.");
+            if(existing is null) drives.Add(drive);
+        }
+        return drives.OrderBy(d=>d.Letter).ToArray();
+    }
+    public bool OpenMappedDrive(Device client, char letter, bool record=true)
+    {
+        var mapping=MappedDrives(client).SingleOrDefault(d=>d.Letter==char.ToUpperInvariant(letter))
+            ?? throw new InvalidOperationException("That drive is not mapped for this lab session.");
+        var target=lab.Find(mapping.Server)
+            ?? throw new InvalidOperationException("Mapped-drive server was not found in the lab.");
+        return AccessShare(client,target,mapping.Share,Access.Read,record);
+    }
     public void Share(Device s,string name)
     {
         Server(s); Name(name);
