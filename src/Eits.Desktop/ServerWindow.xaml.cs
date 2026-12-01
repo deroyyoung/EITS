@@ -11,6 +11,7 @@ public partial class ServerWindow : Window
     readonly Device server;
     readonly LabShell shell;
     readonly WindowsServices services;
+    readonly TerminalHistory history=new();
 
     public ServerWindow(LabState lab,Device server)
     {
@@ -96,13 +97,23 @@ public partial class ServerWindow : Window
 
     void CommandKey(object sender,KeyEventArgs e)
     {
-        if(e.Key==Key.Enter){RunClick(sender,e);e.Handled=true;}
+        if(e.Key==Key.Enter){RunClick(sender,e);e.Handled=true;return;}
+        e.Handled=TryRecall(e.Key,Keyboard.Modifiers);
+    }
+    bool TryRecall(Key key,ModifierKeys modifiers)
+    {
+        if(modifiers!=ModifierKeys.None || key is not (Key.Up or Key.Down))return false;
+        var text=key==Key.Up?history.Previous(Command.Text):history.Next(Command.Text);
+        Command.Text=text;
+        Command.CaretIndex=text.Length;
+        return true;
     }
     void HelpClick(object sender,RoutedEventArgs e)=>Append(LabShell.Help);
     void RunClick(object sender,RoutedEventArgs e)
     {
         if(!server.Online)return;
         var line=Command.Text.Trim();Command.Clear();
+        history.Record(line);
         if(line.Length==0)return;
         var previousScope=server.Server.Scope;
         var output=shell.Run(server,line);
@@ -133,6 +144,23 @@ public partial class ServerWindow : Window
         if(Transcript.Text.Contains("never-print-this",StringComparison.Ordinal) ||
            !Transcript.Text.Contains("[credential command hidden]",StringComparison.Ordinal))
             throw new InvalidOperationException("The server console exposed a lab credential.");
+        void Recall(Key key,string expected)
+        {
+            var source=PresentationSource.FromVisual(this)
+                ?? throw new InvalidOperationException("Server workspace has no input source.");
+            var args=new KeyEventArgs(Keyboard.PrimaryDevice,source,0,key){RoutedEvent=Keyboard.PreviewKeyDownEvent};
+            Command.RaiseEvent(args);
+            if(!args.Handled || Command.Text!=expected || Command.CaretIndex!=expected.Length)
+                throw new InvalidOperationException($"Server history failed to handle {key} safely.");
+        }
+        Command.Text="Get-DnsServer";
+        Recall(Key.Up,"Get-DnsServerResourceRecord");
+        Recall(Key.Down,"Get-DnsServer");
+        Command.Text="  SiGnIn sample \"never-recall-draft\"";
+        Recall(Key.Up,"Get-DnsServerResourceRecord");
+        Recall(Key.Down,"");
+        if(TryRecall(Key.Up,ModifierKeys.Shift))
+            throw new InvalidOperationException("Server history captured modified arrow keys.");
         FirstAddress.Text="10.77.30.100";LastAddress.Text="10.77.30.120";ScopePrefix.Text="24";ScopeDns.Text=server.Network.IPv4;
         Click(ApplyScope);
         if(server.Server.Scope is not {Start:"10.77.30.100",End:"10.77.30.120"} ||
