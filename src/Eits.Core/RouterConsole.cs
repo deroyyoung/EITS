@@ -95,17 +95,44 @@ public sealed class RouterConsole
             $"{"Interface",-12}{"IPv4 address",-23}{"Status",-24}Peer\n"+string.Join("\n",rows.Select(i=>
                 $"{i.Alias,-12}{(i.IPv4.Length==0?"unassigned":$"{i.IPv4}/{i.Prefix}"),-23}{(i.LinkUp?"up/up":i.Enabled?"down/down":"administratively down"),-24}{i.Peer}"));
     }
+    public sealed record RouteInfo(string Family,string Kind,string Destination,string NextHop,string Interface,string Status);
+    public IReadOnlyList<RouteInfo> Routes()
+    {
+        var active=ports.Where(p=>lab.Links.Contains(p.Cable)&&Describe(p).LinkUp).ToArray();
+        var rows=new List<RouteInfo>();
+        foreach(bool v6 in new[]{false,true})
+        {
+            var family=v6?AddressFamily.InterNetworkV6:AddressFamily.InterNetwork;
+            string label=v6?"IPv6":"IPv4";
+            var addressed=active.Select(p=>(p,p.Cable.At(router.Id).Network))
+                .Where(x=>IpMath.Parse(x.Network.Ip(v6),out var ip)&&ip.AddressFamily==family).ToArray();
+            foreach(var (port,address) in addressed)
+            {
+                int prefix=address.Prefix(v6);
+                if(prefix<0||prefix>(v6?128:32)||!IpMath.Parse(address.Ip(v6),out var ip))continue;
+                rows.Add(new(label,"Connected",$"{IpMath.FirstAddress(ip,prefix)}/{prefix}","",port.Alias,"Eligible"));
+                if(IpMath.Parse(address.Gateway(v6),out var gateway)&&!gateway.Equals(ip)&&IpMath.Matches(gateway,ip,prefix))
+                    rows.Add(new(label,"Gateway",v6?"::/0":"0.0.0.0/0",gateway.ToString(),port.Alias,"Eligible"));
+            }
+            foreach(var route in router.Routes)
+            {
+                if(!IpMath.Cidr(route.Network,out var net,out var bits)||net.AddressFamily!=family)continue;
+                var matching=IpMath.Parse(route.NextHop,out var hop)?addressed
+                    .Where(x=>IpMath.Parse(x.Network.Ip(v6),out var ip)&&!ip.Equals(hop)&&IpMath.Matches(hop,ip,x.Network.Prefix(v6)))
+                    .OrderByDescending(x=>x.Network.Prefix(v6)).Select(x=>x.p.Alias).FirstOrDefault():null;
+                rows.Add(new(label,"Static",$"{IpMath.FirstAddress(net,bits)}/{bits}",route.NextHop,matching??"",
+                    matching is null?"Inactive: no on-link next hop":"Eligible"));
+            }
+        }
+        return rows;
+    }
     string ShowRoutes()
     {
-        var connected=Interfaces().Where(i=>i.LinkUp && IpMath.Parse(i.IPv4,out var ip) && ip.AddressFamily==AddressFamily.InterNetwork && i.Prefix is >=0 and <=32).Select(i=>
-            $"C  {IpMath.FirstAddress(IPv4(i.IPv4),i.Prefix)}/{i.Prefix} via {i.Alias}");
-        var routes=router.Routes.Where(r=>IpMath.Cidr(r.Network,out var ip,out _) && ip.AddressFamily==AddressFamily.InterNetwork);
-        var active=Interfaces().Where(i=>i.LinkUp).ToArray();
-        var rows=connected.Concat(routes.Select(r=>{
-            bool reachable=IpMath.Parse(r.NextHop,out var hop)&&active.Any(i=>IpMath.Parse(i.IPv4,out var ip)&&!ip.Equals(hop)&&IpMath.Matches(hop,ip,i.Prefix));
-            return $"S  {r.Network} via {r.NextHop}"+(reachable?"":" (inactive: no on-link next hop)");
-        })).ToArray();
-        return rows.Length==0?"No IPv4 routes.":"IPv4 routes (C = connected, S = static)\n"+string.Join("\n",rows);
+        var rows=Routes().Where(r=>r.Family=="IPv4").Select(r=>r.Kind=="Connected"
+            ? $"C  {r.Destination} via {r.Interface}"
+            : $"{(r.Kind=="Gateway"?"G":"S")}  {r.Destination} via {r.NextHop}"+
+              (r.Status=="Eligible"?"":" (inactive: no on-link next hop)")).ToArray();
+        return rows.Length==0?"No IPv4 routes.":"IPv4 routes (C = connected, S = static, G = gateway)\n"+string.Join("\n",rows);
     }
     string Route(string destination,string mask,string next,bool remove)
     {

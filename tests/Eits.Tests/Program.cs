@@ -10,6 +10,7 @@ var tests = new (string Name,Action Test)[] {
     ("IPv4 and IPv6 connected route with return path",Routing),
     ("longest-prefix static route",Static),
     ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
+    ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
     ("router CLI static route affects simulated forwarding",RouterRouteConsole),
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
@@ -156,6 +157,22 @@ static void RouterInterfaceConsole()
     Reject(()=>cli.ConfigureInterface("Gi0/0","10.77.10.1",24,true));
     var unconnected=l.Add(DeviceKind.Router,0,0);
     T(new RouterConsole(l,unconnected).Execute("show ip interface brief").Text.StartsWith("No interfaces"));
+}
+static void RouteTable()
+{
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var cli=new RouterConsole(l,r);
+    r.Routes.Add(new("0.0.0.0/0","10.77.20.10"));
+    r.Routes.Add(new("2001:db8:99::/64","2001:db8:20::10"));
+    r.Routes.Add(new("198.51.100.0/24","10.99.0.10"));
+    var rows=cli.Routes();
+    T(rows.Any(x=>x is {Family:"IPv4",Kind:"Connected",Destination:"10.77.10.0/24"}));
+    T(rows.Any(x=>x is {Family:"IPv4",Kind:"Static",Destination:"0.0.0.0/0",Status:"Eligible",Interface:"Gi0/1"}));
+    T(rows.Any(x=>x is {Family:"IPv6",Kind:"Static",Destination:"2001:db8:99::/64",Status:"Eligible",Interface:"Gi0/1"}));
+    T(rows.Any(x=>x.Destination=="198.51.100.0/24"&&x.Status.StartsWith("Inactive")));
+    l.Links.Single(x=>x.Has(r.Id)&&x.Has(l.Find("SW02")!.Id)).Enabled=false;
+    rows=cli.Routes();
+    T(rows.All(x=>x.Destination!="2001:db8:20::/64"));
+    T(rows.Any(x=>x.Destination=="2001:db8:99::/64"&&x.Status.StartsWith("Inactive")));
 }
 static void RouterRouteConsole()
 {
