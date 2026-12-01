@@ -1,0 +1,105 @@
+<Window x:Class="Eits.Desktop.FirewallWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Firewall workspace" Width="780" Height="550" MinWidth="470" MinHeight="390"
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+  <Grid Margin="16">
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel Margin="0,0,0,12">
+      <Border DockPanel.Dock="Left" Width="48" Height="44" Background="{StaticResource Raised}" CornerRadius="8" Margin="0,0,12,0">
+        <Image Source="{StaticResource DeviceIconFirewall}" Width="28" Height="28"/>
+      </Border>
+      <StackPanel VerticalAlignment="Center">
+        <TextBlock x:Name="Heading" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="Power" Style="{StaticResource Caption}"/>
+      </StackPanel>
+    </DockPanel>
+    <TabControl Grid.Row="1">
+      <TabItem Header="_Rules">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12">
+            <TextBlock Text="FIRST MATCH  /  DEFAULT DENY" Style="{StaticResource Caption}"/>
+            <TextBlock Text="Rules are checked top to bottom. Requests and replies are evaluated separately. Unmatched packets are denied."
+                       TextWrapping="Wrap" Margin="0,5,0,9"/>
+            <ListBox x:Name="Rules" Height="120" SelectionChanged="RuleSelected" AutomationProperties.Name="Ordered firewall rules"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+              <ListBox.ItemTemplate>
+                <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <WrapPanel Margin="0,8,0,12">
+              <Button x:Name="MoveUp" Content="Move up" Click="MoveUpClick"/>
+              <Button x:Name="MoveDown" Content="Move down" Click="MoveDownClick"/>
+              <Button x:Name="RemoveRule" Content="Remove selected" Click="RemoveRuleClick"/>
+            </WrapPanel>
+            <TextBlock Text="RULE EDITOR" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
+            <TextBlock Text="Source and destination are IPv4 or IPv6 CIDR prefixes. Enter * to match any address."
+                       TextWrapping="Wrap" Margin="0,0,0,6"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,8,0">
+                <TextBlock Text="Source"/>
+                <TextBox x:Name="RuleSource" MaxLength="49" AutomationProperties.Name="Firewall rule source" Margin="0,4,0,7"/>
+                <TextBlock Text="Protocol"/>
+                <ComboBox x:Name="RuleProtocol" AutomationProperties.Name="Firewall rule protocol" Margin="0,4,0,7"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1">
+                <TextBlock Text="Destination"/>
+                <TextBox x:Name="RuleTarget" MaxLength="49" AutomationProperties.Name="Firewall rule destination" Margin="0,4,0,7"/>
+                <TextBlock Text="Action"/>
+                <ComboBox x:Name="RuleAction" AutomationProperties.Name="Firewall rule action" SelectedIndex="0" Margin="0,4,0,7">
+                  <ComboBoxItem>Choose action</ComboBoxItem><ComboBoxItem>Deny</ComboBoxItem><ComboBoxItem>Allow</ComboBoxItem>
+                </ComboBox>
+              </StackPanel>
+            </Grid>
+            <WrapPanel>
+              <Button x:Name="AppendRule" Content="Append rule" Click="AppendClick" Style="{StaticResource Primary}"/>
+              <Button x:Name="ReplaceRule" Content="Update selected" Click="ReplaceClick"/>
+            </WrapPanel>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+      <TabItem Header="_Interfaces">
+        <Grid Margin="12">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <TextBlock Text="Attached interfaces and current link state. Select a cable in the topology to edit port settings."
+                     TextWrapping="Wrap" Margin="0,0,0,8"/>
+          <TextBox x:Name="Interfaces" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                   AutomationProperties.Name="Firewall interface and link status"/>
+        </Grid>
+      </TabItem>
+      <TabItem Header="_Trace">
+        <Grid Margin="12">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel Margin="0,0,0,8">
+            <TextBlock Text="Trace a packet between devices in this lab. Only the simulator receives the request."
+                       TextWrapping="Wrap" Margin="0,0,0,6"/>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <StackPanel Margin="0,0,8,0">
+                <TextBlock Text="Source device"/>
+                <ComboBox x:Name="TraceSource" DisplayMemberPath="Name" AutomationProperties.Name="Trace source device" Margin="0,4,0,4"/>
+              </StackPanel>
+              <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                <TextBlock Text="Destination device"/>
+                <ComboBox x:Name="TraceTarget" DisplayMemberPath="Name" AutomationProperties.Name="Trace destination device" Margin="0,4,0,4"/>
+              </StackPanel>
+              <StackPanel Grid.Column="2">
+                <TextBlock Text="Protocol"/>
+                <ComboBox x:Name="TraceProtocol" AutomationProperties.Name="Trace protocol" Margin="0,4,0,4"/>
+              </StackPanel>
+            </Grid>
+            <Button x:Name="RunTrace" Content="Run simulation" Click="TraceClick" HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
+          </StackPanel>
+          <TextBox x:Name="TraceOutput" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" FontFamily="Consolas"
+                   VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Simulated firewall packet trace"/>
+        </Grid>
+      </TabItem>
+    </TabControl>
+    <DockPanel Grid.Row="2" Margin="0,10,0,0">
+      <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Margin="8,0,0,0"/>
+      <TextBlock x:Name="Feedback" Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center"
+                 AutomationProperties.LiveSetting="Polite"/>
+    </DockPanel>
+  </Grid>
+</Window>

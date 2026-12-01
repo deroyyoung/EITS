@@ -30,6 +30,10 @@ show ip route
 
 In global configuration mode, use `ip route <destination> <mask> <next-hop>` and `no ip route <destination> <mask> <next-hop>`. The simulator uses a directly connected next hop. Use the main window's **Save** to keep settings; CLI mode and command history are not saved. This is a limited IPv4 simulator, not a Cisco IOS shell or a Windows command prompt.
 
+## Firewall workspace
+
+Double-click a firewall with **Connect cable** off, or select **Open firewall workspace** in its Configure inspector. Use **Rules** to add, update, reorder, or remove rules. The first matching rule wins; unmatched traffic is denied. Rules are stateless, so requests and replies must each be permitted. **Interfaces** shows the attached cables, addresses, and link state. **Trace** runs a read-only simulation between two devices in the lab. Save the lab to keep rule changes.
+
 ## PC desktop
 
 Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands. Use ↑/↓ to recall commands, Ctrl+C/Ctrl+V to copy or paste, and `cls`, `clear`, or Ctrl+L to clear the transcript. History excludes credential commands. Closing and reopening a PC within the same loaded lab restores its tab, transcript, command history, and non-credential drafts. Practice lab instructions are selectable and copyable. Workspace state is not saved to the lab file. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets.

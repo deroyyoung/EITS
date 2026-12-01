@@ -106,3 +106,9 @@
 - [x] Run supported simulated PowerShell-style/CMD commands in a copyable console without invoking host tools.
 - [x] Cover inspector modal launch, DNS-to-console state, DHCP refresh/validation and credential redaction in WPF startup assertions.
 - [ ] Native Windows runtime verification.
+
+## Unreleased: firewall workspace
+- [x] Open a dedicated firewall workspace from the topology or inspector.
+- [x] Edit and reorder first-match CIDR/protocol rules, view interface status, and run simulated packet traces.
+- [x] Add startup smoke checks for modal launch, rule validation and ordering, and default deny.
+- [ ] Native Windows runtime and visual verification.
