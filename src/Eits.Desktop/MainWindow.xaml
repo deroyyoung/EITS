@@ -64,7 +64,7 @@
         <TabControl x:Name="Workbench" Grid.Row="3">
           <TabItem x:Name="LabTab" Header="Practice lab">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-              <StackPanel Margin="12,8"><TextBlock x:Name="Brief" TextWrapping="Wrap" LineHeight="20"/><TextBlock x:Name="GradeOutput" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/></StackPanel>
+              <StackPanel Margin="12,8"><TextBox x:Name="Brief" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Padding="0" AutomationProperties.Name="Copyable practice lab instructions"/><TextBlock x:Name="GradeOutput" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/></StackPanel>
             </ScrollViewer>
           </TabItem>
           <TabItem x:Name="ConsoleTab" Header="Console">

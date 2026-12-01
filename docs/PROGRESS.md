@@ -93,3 +93,9 @@
 - [x] Six read-only objectives check recovery, route and guest isolation. Includes a change record and incident handoff prompt.
 - [x] Acceptance tests for the staged repair and save/reopen; added Windows toolbar and initial grade smoke assertions.
 - [ ] Native Windows smoke for this scenario. Ticket queue integration is a separate feature.
+
+## Unreleased: PC terminal usability
+- [x] Windows-style inline prompt, familiar editing and clipboard shortcuts, keyboard history, hostname and clear commands.
+- [x] Bounded session history excludes credential and malformed commands.
+- [x] Added acceptance coverage and enhanced WPF startup assertions; native keyboard interactions remain to verify.
+- [x] Preserve a PC workspace across close/reopen while its lab is loaded; make lab instructions copyable.

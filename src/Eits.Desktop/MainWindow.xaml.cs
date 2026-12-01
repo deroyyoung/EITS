@@ -27,6 +27,7 @@ public partial class MainWindow : Window
     int replayIndex, replayRevision = -1;
     readonly Dictionary<Guid, (Line Visible,Line Hit)> lines = [];
     readonly Dictionary<Guid, Border> cards = [];
+    readonly Dictionary<Guid,PcWindow.Session> pcSessions=[];
     const double CardW = 132, CardH = 65;
     sealed record MouseDrag(Device Device,Border Card,Point Down,double X,double Y);
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -86,6 +87,7 @@ public partial class MainWindow : Window
     }
     void Replace(LabState next,string? file)
     {
+        pcSessions.Clear();
         lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
@@ -193,12 +195,20 @@ public partial class MainWindow : Window
     static bool HasWorkspace(Device d)=>d.Kind is DeviceKind.Router or DeviceKind.Computer;
     void OpenWorkspace(Device target)
     {
-        Window window=target.Kind==DeviceKind.Router?new RouterWindow(lab,target):new PcWindow(lab,target);
+        Window window;
+        if(target.Kind==DeviceKind.Router)window=new RouterWindow(lab,target);
+        else
+        {
+            var pc=new PcWindow(lab,target);
+            if(target.Online && pcSessions.TryGetValue(target.Id,out var state))pc.RestoreSession(state);
+            window=pc;
+        }
         window.Owner=this;
         var workArea=SystemParameters.WorkArea;
         window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,workArea.Width-28));
         window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,workArea.Height-28));
         window.ShowDialog();
+        if(target.Online && window is PcWindow desktop)pcSessions[target.Id]=desktop.CaptureSession();
         Draw();
         if(cards.TryGetValue(target.Id,out var card))card.Focus();
     }
@@ -295,7 +305,7 @@ public partial class MainWindow : Window
         else if(device is { } d)
         {
             if (MessageBox.Show(this,$"Remove {d.Name}, its cables, and any associated lab mailboxes?","Delete device",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            lab.Links.RemoveAll(x=>x.Has(d.Id));lab.Devices.Remove(d);
+            lab.Links.RemoveAll(x=>x.Has(d.Id));lab.Devices.Remove(d);pcSessions.Remove(d.Id);
             foreach(var node in lab.Devices){node.Server.Scope?.Leases.Remove(d.Id);node.Server.Directory?.Computers.RemoveAll(c=>c.Id==d.Id);node.Server.Mail?.Mailboxes.RemoveAll(b=>b.PcId==d.Id);}
             lab.Log("Topology",$"Removed {d.Name} and its cables.");
         }
