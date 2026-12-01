@@ -113,3 +113,9 @@
 - [x] Acceptance tests cover views, forwarding changes after access, trunk and shutdown edits, save/reopen, and rejection of malformed VLANs, ports, modes and powered-off switches. WPF startup smoke drives the Ports, CLI and VLAN tabs through the inspector launch.
 - [ ] Separate startup configuration with save and reload; MAC address table learned from simulated frames per VLAN.
 - [ ] Native Windows runtime and visual checks.
+
+## Unreleased: firewall workspace
+- [x] Open a dedicated firewall workspace from the topology or inspector.
+- [x] Edit and reorder first-match CIDR/protocol rules, view interface status, and run simulated packet traces.
+- [x] Add startup smoke checks for modal launch, rule validation and ordering, and default deny.
+- [ ] Native Windows runtime and visual verification.

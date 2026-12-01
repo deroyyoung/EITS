@@ -192,7 +192,7 @@ public partial class MainWindow : Window
         }
         Titles(); UpdateLog(); Inspector(); PaintReplay();
     }
-    static bool HasWorkspace(Device d)=>d.Kind is DeviceKind.Router or DeviceKind.Switch or DeviceKind.Computer or DeviceKind.Server;
+    static bool HasWorkspace(Device d)=>d.Kind is DeviceKind.Router or DeviceKind.Switch or DeviceKind.Computer or DeviceKind.Server or DeviceKind.Firewall;
     void OpenWorkspace(Device target)
     {
         Window window=target.Kind switch
@@ -201,6 +201,7 @@ public partial class MainWindow : Window
             DeviceKind.Switch=>new SwitchWindow(lab,target),
             DeviceKind.Computer=>new PcWindow(lab,target),
             DeviceKind.Server=>new ServerWindow(lab,target),
+            DeviceKind.Firewall=>new FirewallWindow(lab,target),
             _=>throw new InvalidOperationException("This device has no workspace.")
         };
         if(target.Online && window is PcWindow pc && pcSessions.TryGetValue(target.Id,out var state))pc.RestoreSession(state);
@@ -429,6 +430,7 @@ public partial class MainWindow : Window
         if(d.Kind==DeviceKind.Switch) ActionButton(ConfigPane,"Open switch workspace",()=>OpenWorkspace(d));
         if(d.Kind==DeviceKind.Computer) ActionButton(ConfigPane,"Open PC desktop",()=>OpenWorkspace(d));
         if(d.Kind==DeviceKind.Server) ActionButton(ConfigPane,"Open server workspace",()=>OpenWorkspace(d));
+        if(d.Kind==DeviceKind.Firewall) ActionButton(ConfigPane,"Open firewall workspace",()=>OpenWorkspace(d));
         if(d.IsGateway) GatewayEditor(d);
         AdminTools(d);
     }
@@ -647,6 +649,7 @@ public partial class MainWindow : Window
         SmokeServiceDeskLab();
         SmokeServerWorkspace();
         SmokeSwitchWorkspace();
+        SmokeFirewallWorkspace();
         savedRevision=lab.Revision;
         BranchOutageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -661,6 +664,31 @@ public partial class MainWindow : Window
         finally { tickets.Close(); }
         if(ticketLab.Tickets is not {Count:2}||Persistence.Decode(Persistence.Encode(ticketLab)).Tickets is not {Count:2})
             throw new InvalidOperationException("Tickets did not save with the lab.");
+    }
+
+    void SmokeFirewallWorkspace()
+    {
+        Replace(Exercises.Create(Exercises.ServiceDesk),null);
+        var firewall=lab.Find("FW01")!;
+        device=firewall;
+        Draw();
+        var open=ConfigPane.Children.OfType<Button>().Single(b=>Equals(b.Content,"Open firewall workspace"));
+        if(!HasWorkspace(firewall))throw new InvalidOperationException("Firewall card cannot open a workspace.");
+        bool inspected=false;
+        Exception? failure=null;
+        var inspect=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+            var workspace=OwnedWindows.OfType<FirewallWindow>().SingleOrDefault();
+            if(workspace is null)return;
+            try{workspace.Smoke();inspected=true;}
+            catch(Exception ex){failure=ex;}
+            finally{workspace.Close();}
+        }));
+        open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!inspected)
+        {
+            inspect.Abort();
+            throw new InvalidOperationException("Firewall workspace did not pass the inspector launch smoke.",failure);
+        }
     }
 
     void SmokeServerWorkspace()
