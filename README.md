@@ -32,7 +32,7 @@ In global configuration mode, use `ip route <destination> <mask> <next-hop>` and
 
 ## PC desktop
 
-Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands; type `clear` to clear the transcript. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets. Email is a future addition.
+Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands; type `clear` to clear the transcript. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets.
 
 ### Open a simulated website
 
@@ -42,6 +42,15 @@ Double-click a computer on the canvas, or select it and click **Open PC desktop*
 4. Try `/missing` for a 404. Stop simulated HTTP from the server inspector to practice telling a stopped service from a DNS or routing failure. If your lab uses a firewall, permit **Http** (and **Dns** for named requests) in both directions; the rules are stateless.
 
 The browser displays a single plain-text home page per server, over simulated HTTP port 80. It does not run scripts, fetch actual sites, or support HTTPS. Published pages and firewall rules are saved in the lab. For a DNS name with multiple records, the browser tries up to 16 unique addresses and stops at the first HTTP response.
+
+### Send email inside the lab
+
+1. Build a small network with two PCs and an addressed server connected to a switch. Put all three on the same subnet or configure routes and gateways.
+2. On the server's **Server / PC** tab, choose **Set up simulated mail** (e.g., `corp.test`). Assign mailboxes **alice** to **PC01** and **bob** to **PC02**.
+3. Open **Email** on PC01. Enter the server IP (or a name configured on lab DNS), address a message to `bob@corp.test`, then choose **Send lab mail**. Open **Email** on PC02, enter the same server, and click **Refresh inbox**.
+4. On routed firewall labs, allow **Smtp** for sends and **Pop3** for inbox checks. Rules are stateless and must allow both directions. A DNS name additionally requires permitted **Dns**. **Stop simulated mail** preserves inboxes while disabling access.
+
+Each mail server is isolated, binds at most one mailbox to each PC, and retains the newest 20 messages per mailbox when you save the lab. Messages are plain text and are not removed when read. Deleting a PC also removes its mailboxes. No real accounts, credentials, messages outside the lab, attachments, or server-to-server relay.
 
 ## What this version simulates
 

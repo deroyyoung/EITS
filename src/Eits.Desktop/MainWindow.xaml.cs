@@ -283,9 +283,9 @@ public partial class MainWindow : Window
         if(link is { } l) {lab.Links.Remove(l);lab.Log("Topology","Removed selected cable.");}
         else if(device is { } d)
         {
-            if (MessageBox.Show(this,$"Remove {d.Name} and its cables?","Delete device",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
+            if (MessageBox.Show(this,$"Remove {d.Name}, its cables, and any associated lab mailboxes?","Delete device",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
             lab.Links.RemoveAll(x=>x.Has(d.Id));lab.Devices.Remove(d);
-            foreach(var node in lab.Devices){node.Server.Scope?.Leases.Remove(d.Id);node.Server.Directory?.Computers.RemoveAll(c=>c.Id==d.Id);}
+            foreach(var node in lab.Devices){node.Server.Scope?.Leases.Remove(d.Id);node.Server.Directory?.Computers.RemoveAll(c=>c.Id==d.Id);node.Server.Mail?.Mailboxes.RemoveAll(b=>b.PcId==d.Id);}
             lab.Log("Topology",$"Removed {d.Name} and its cables.");
         }
         else {Say("Select a device or cable to delete.");return;}
@@ -453,7 +453,7 @@ public partial class MainWindow : Window
         foreach(var rule in d.Rules.ToArray())
             ActionButton(ConfigPane,$"Remove {(rule.Allow?"Allow":"Deny")} {rule.Protocol?.ToString()??"Any"}\n{rule.Source} → {rule.Destination}",()=>{d.Rules.Remove(rule);lab.Log(d.Name,"Removed firewall rule.");Draw();});
         var from=Field(ConfigPane,"Source CIDR or *","*");var to=Field(ConfigPane,"Destination CIDR or *","*");
-        var protocol=Field(ConfigPane,"Protocol (*, Icmp, Dns, Dhcp, Directory, Smb, Http)","Icmp");
+        var protocol=Field(ConfigPane,"Protocol (*, Icmp, Dns, Dhcp, Directory, Smb, Http, Smtp, Pop3)","Icmp");
         var allow=new CheckBox{Content="Allow matching packets",IsChecked=true};ConfigPane.Children.Add(allow);
         ActionButton(ConfigPane,"Append rule",()=>{
             var s=from();var t=to();var p=protocol();Traffic? traffic=null;
@@ -498,6 +498,19 @@ public partial class MainWindow : Window
                 [home?.Title??"Lab portal",home?.Body??"Welcome to this simulated server."],
                 x=>new WebSimulation(lab).Configure(d,new(x[0],x[1])));
             if(home is not null)ActionButton(ToolsPane,"Stop simulated HTTP",()=>{new WebSimulation(lab).Configure(d,null);Draw();Say("Simulated HTTP stopped.");});
+            var mail=new MailSimulation(lab);
+            if(d.Server.Mail is not { } mailRole)
+                Change("Set up simulated mail",["Lab mail domain (.test)"],["corp.test"],x=>mail.Configure(d,x[0],true));
+            else
+            {
+                Label(ToolsPane,$"Mail: {mailRole.Domain} · {(mailRole.Enabled?"running":"stopped")} · {mailRole.Mailboxes.Count} assigned mailbox(es)");
+                foreach(var box in mailRole.Mailboxes)
+                    Label(ToolsPane,$"{box.User}@{mailRole.Domain} → {lab.Get(box.PcId).Name}");
+                ActionButton(ToolsPane,mailRole.Enabled?"Stop simulated mail":"Start simulated mail",
+                    ()=>{mail.Configure(d,mailRole.Domain,!mailRole.Enabled);Draw();});
+                Change("Assign a lab mailbox to a PC",["PC device name","Mailbox name (before @)"],["PC01","alice"],x=>
+                    mail.AddMailbox(d,lab.Find(x[0])??throw new InvalidOperationException("PC not found."),x[1]));
+            }
             Change("Create file share",["Share name"],[],x=>svc.Share(d,x[0]));
             Change("Set share or NTFS permission",["Share name","Layer: Share or NTFS","User, group, or Everyone","Right: Read or Write","Effect: Allow or Deny"],["","Share","","Read","Allow"],x=>{
                 Need(x[1].Equals("Share",StringComparison.OrdinalIgnoreCase)||x[1].Equals("NTFS",StringComparison.OrdinalIgnoreCase),"Use Share or NTFS.");
@@ -560,6 +573,15 @@ public partial class MainWindow : Window
             pc.Network.Dns=server.Network.IPv4;
             new WindowsServices(clientLab).DnsAdd(server,"portal.corp.test",server.Network.IPv4);
             desktop.SmokeBrowser("http://portal.corp.test");
+            var peer=clientLab.Add(DeviceKind.Computer,250,80);
+            clientLab.Connect(peer,clientLab.Find("SW01")!);
+            peer.Network.IPv4="10.77.30.21";
+            var mail=new MailSimulation(clientLab);
+            mail.Configure(server,"corp.test",true);
+            mail.AddMailbox(server,pc,"alice");mail.AddMailbox(server,peer,"bob");
+            var peerDesktop=new PcWindow(clientLab,peer);
+            try{desktop.SmokeMail(peerDesktop,server.Network.IPv4);}
+            finally{peerDesktop.Close();}
         }
         finally { desktop.Close(); }
         var offline=clientLab.Add(DeviceKind.Computer,0,0); offline.Online=false;

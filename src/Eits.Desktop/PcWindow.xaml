@@ -35,6 +35,14 @@
                 <TextBlock Text="Open a site in this lab" Style="{StaticResource Caption}" Margin="0,3,0,0"/>
               </StackPanel>
             </Button>
+            <Button x:Name="OpenMail" Click="OpenMailClick" HorizontalAlignment="Left" Margin="0,8,0,0"
+                    AutomationProperties.Name="Open simulated mail">
+              <StackPanel Margin="3">
+                <TextBlock Text="MAIL" FontFamily="Consolas" FontSize="18" Foreground="{StaticResource Accent}"/>
+                <TextBlock Text="Email" FontWeight="SemiBold"/>
+                <TextBlock Text="Send and read messages in this lab" Style="{StaticResource Caption}" Margin="0,3,0,0"/>
+              </StackPanel>
+            </Button>
             <TextBlock Text="NETWORK STATUS" Style="{StaticResource Caption}" Margin="0,17,0,5"/>
             <TextBlock x:Name="NetworkStatus" TextWrapping="Wrap"/>
           </StackPanel>
@@ -73,6 +81,30 @@
             </StackPanel>
           </ScrollViewer>
         </Grid>
+      </TabItem>
+      <TabItem x:Name="MailTab" Header="_Email">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="11">
+            <TextBlock Text="Mail server address (IP or lab DNS name)" Style="{StaticResource Caption}"/>
+            <TextBox x:Name="MailHost" MaxLength="253" AutomationProperties.Name="Mail server address" Margin="0,4,0,6"/>
+            <TextBlock x:Name="MailStatus" Text="Mail stays in the simulation. A server administrator must assign this PC a mailbox."
+                       TextWrapping="Wrap" Style="{StaticResource Caption}" AutomationProperties.LiveSetting="Polite" Margin="0,1,0,8"/>
+            <TextBlock Text="TO" Style="{StaticResource Caption}"/>
+            <TextBox x:Name="MailTo" MaxLength="96" AutomationProperties.Name="Recipient lab address" Margin="0,4,0,7"/>
+            <TextBlock Text="SUBJECT" Style="{StaticResource Caption}"/>
+            <TextBox x:Name="MailSubject" MaxLength="80" AutomationProperties.Name="Subject" Margin="0,4,0,7"/>
+            <TextBlock Text="MESSAGE" Style="{StaticResource Caption}"/>
+            <TextBox x:Name="MailBody" MaxLength="512" AcceptsReturn="True" TextWrapping="Wrap" Height="66"
+                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Message text" Margin="0,4,0,7"/>
+            <WrapPanel>
+              <Button x:Name="SendMail" Click="SendMailClick" Content="Send lab mail" Style="{StaticResource Primary}"/>
+              <Button x:Name="ReadMail" Click="ReadMailClick" Content="Refresh inbox"/>
+            </WrapPanel>
+            <TextBlock Text="INBOX · NEWEST FIRST" Style="{StaticResource Caption}" Margin="0,10,0,4"/>
+            <TextBox x:Name="MailOutput" Height="110" IsReadOnly="True" TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Lab inbox"/>
+          </StackPanel>
+        </ScrollViewer>
       </TabItem>
     </TabControl>
     <DockPanel Grid.Row="2" Margin="0,10,0,0">

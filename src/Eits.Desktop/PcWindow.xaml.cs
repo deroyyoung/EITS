@@ -24,12 +24,13 @@ public partial class PcWindow : Window
     readonly Device pc;
     readonly LabShell shell;
     readonly WebSimulation web;
+    readonly MailSimulation mail;
 
     public PcWindow(LabState lab,Device pc)
     {
         if(pc.Kind!=DeviceKind.Computer||lab.Devices.All(d=>!ReferenceEquals(d,pc)))
             throw new ArgumentException("Select a PC from this lab.",nameof(pc));
-        this.pc=pc; shell=new(lab); web=new(lab);
+        this.pc=pc; shell=new(lab); web=new(lab); mail=new(lab);
         InitializeComponent();
         Title=Heading.Text=$"{pc.Name} • Desktop";
         Prompt.Text=$"{pc.Name}>";
@@ -40,7 +41,7 @@ public partial class PcWindow : Window
     void RefreshStatus()
     {
         PowerStatus.Text=pc.Online?"Powered on • offline simulation":"Powered off • offline simulation";
-        OpenTerminal.IsEnabled=Terminal.IsEnabled=OpenBrowser.IsEnabled=Browser.IsEnabled=pc.Online;
+        OpenTerminal.IsEnabled=Terminal.IsEnabled=OpenBrowser.IsEnabled=Browser.IsEnabled=OpenMail.IsEnabled=MailTab.IsEnabled=pc.Online;
         static string Present(string value)=>value.Length>0?value:"Not configured";
         NetworkStatus.Text=pc.Online
             ? $"IPv4  {Present(pc.Network.IPv4)}\nIPv6  {Present(pc.Network.IPv6)}\nDNS   {Present(pc.Network.Dns)}"
@@ -70,6 +71,36 @@ public partial class PcWindow : Window
         PageTitle.Text=result.Page?.Title??"";
         PageBody.Text=result.Page?.Body??(result.Packet is {Success:false} p?string.Join(Environment.NewLine,p.Trace):"");
         Location.Focus();
+    }
+    void OpenMailClick(object sender,RoutedEventArgs e)
+    {
+        if(!pc.Online)return;
+        Apps.SelectedItem=MailTab;
+        MailHost.Focus();
+    }
+    void SendMailClick(object sender,RoutedEventArgs e)
+    {
+        if(!pc.Online)return;
+        try
+        {
+            var recipient=mail.Send(pc,MailHost.Text,MailTo.Text,MailSubject.Text.Trim(),MailBody.Text);
+            MailStatus.Text=$"Delivered to {recipient} inside this lab.";
+            MailSubject.Clear();MailBody.Clear();
+        }
+        catch(InvalidOperationException ex){MailStatus.Text=ex.Message;}
+    }
+    void ReadMailClick(object sender,RoutedEventArgs e)
+    {
+        if(!pc.Online)return;
+        MailOutput.Clear();
+        try
+        {
+            var inbox=mail.Read(pc,MailHost.Text);
+            MailStatus.Text=$"{inbox.Address} • {inbox.Messages.Count} message(s)";
+            MailOutput.Text=string.Join(Environment.NewLine+Environment.NewLine,inbox.Messages.Select(m=>
+                $"From: {m.From}{Environment.NewLine}Subject: {m.Subject}{Environment.NewLine}{m.Body}"));
+        }
+        catch(InvalidOperationException ex){MailStatus.Text=ex.Message;}
     }
     void CommandKey(object sender,KeyEventArgs e)
     {
@@ -133,9 +164,28 @@ public partial class PcWindow : Window
             throw new InvalidOperationException("Browser did not clear the prior page and render its HTTP error.");
     }
 
+    internal void SmokeMail(PcWindow recipient,string host)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Click(OpenMail); Click(recipient.OpenMail);
+        if(Apps.SelectedItem!=MailTab||recipient.Apps.SelectedItem!=recipient.MailTab)
+            throw new InvalidOperationException("PC desktop did not open Email.");
+        MailHost.Text=recipient.MailHost.Text=host;
+        MailTo.Text="bob@corp.test";MailSubject.Text="Smoke message";MailBody.Text="Sent inside this lab.";
+        Click(SendMail);
+        if(!MailStatus.Text.StartsWith("Delivered",StringComparison.Ordinal)||MailBody.Text.Length!=0)
+            throw new InvalidOperationException("Lab mail compose did not send and clear.");
+        Click(recipient.ReadMail);
+        if(!recipient.MailOutput.Text.Contains("alice@corp.test",StringComparison.Ordinal)||
+           !recipient.MailOutput.Text.Contains("Sent inside this lab.",StringComparison.Ordinal))
+            throw new InvalidOperationException("Lab mail recipient inbox did not display the message.");
+        Click(ReadMail);
+        if(MailOutput.Text.Length!=0)throw new InvalidOperationException("Lab mail exposed another PC's inbox.");
+    }
+
     internal void SmokePoweredOff()
     {
-        if(OpenTerminal.IsEnabled||Terminal.IsEnabled||OpenBrowser.IsEnabled||Browser.IsEnabled)throw new InvalidOperationException("Powered-off PC exposes apps.");
+        if(OpenTerminal.IsEnabled||Terminal.IsEnabled||OpenBrowser.IsEnabled||Browser.IsEnabled||OpenMail.IsEnabled||MailTab.IsEnabled)throw new InvalidOperationException("Powered-off PC exposes apps.");
         var before=Transcript.Text;
         Command.Text="ipconfig /renew"; RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(Transcript.Text!=before||pc.Network.IPv4.Length!=0)

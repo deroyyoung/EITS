@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Eits.Core;
 
 public enum DeviceKind { Router, Switch, Firewall, Server, Computer, Printer }
-public enum Traffic { Icmp, Dns, Dhcp, Directory, Smb, Http }
+public enum Traffic { Icmp, Dns, Dhcp, Directory, Smb, Http, Smtp, Pop3 }
 public record Addressing
 {
     public string IPv4 { get; set; } = "";
