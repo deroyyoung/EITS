@@ -1,6 +1,8 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Media;
 using Eits.Core;
 
 namespace Eits.Desktop;
@@ -95,16 +97,78 @@ public partial class TicketWindow : Window
     void ReopenClick(object sender,RoutedEventArgs e)=>Act(()=>{var n=Current;desk.Reopen(n,NoteAuthor.Text);return n;},"Ticket reopened.");
     void CloseTicketClick(object sender,RoutedEventArgs e)=>Act(()=>{var n=Current;desk.Close(n);return n;},"Ticket closed.");
 
+    // Inspect resolved template brushes without opening windows or popups during installer smoke.
+    void VerifyTicketSurface()
+    {
+        Readable(Background,TicketHeading.Foreground,"ticket window");
+        Readable(TicketSurface.Background,TicketDescription.Foreground,"ticket description");
+        Readable(TicketSurface.Background,QueueStatus.Foreground,"queue status");
+    }
+
+    static void VerifyPriorityPicker(ComboBox picker,string expected)
+    {
+        picker.ApplyTemplate();
+        if(picker.Template.FindName("PriorityToggle",picker) is not ToggleButton toggle ||
+           picker.Template.FindName("SelectionLabel",picker) is not TextBlock selected ||
+           picker.Template.FindName("PART_Popup",picker) is not Popup {Child:Border popup} ||
+           picker.ItemContainerStyle is not Style optionStyle)
+            throw new InvalidOperationException("Ticket priority picker is missing its dark selection or popup template.");
+        toggle.ApplyTemplate();
+        if(toggle.Template.FindName("SelectionSurface",toggle) is not Border surface)
+            throw new InvalidOperationException("Ticket priority picker selection has no surface.");
+        selected.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
+        if(!selected.Text.Equals(expected,StringComparison.Ordinal))
+            throw new InvalidOperationException("Ticket priority picker did not display its selected label.");
+        Readable(surface.Background,selected.Foreground,"priority selection");
+        if(!Equals(selected.Foreground,picker.FindResource(picker.IsEnabled?"TicketComboText":"TicketComboDisabled")))
+            throw new InvalidOperationException("Priority selection did not use the expected enabled or disabled text.");
+
+        var option=new ComboBoxItem {Style=optionStyle,Content=TicketPriority.Critical};
+        option.ApplyTemplate();
+        if(option.Template.FindName("OptionSurface",option) is not Border optionSurface ||
+           option.Template.FindName("OptionLabel",option) is not TextBlock optionLabel)
+            throw new InvalidOperationException("Ticket priority option is missing its dark template.");
+        optionLabel.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
+        if(optionLabel.Text!="Critical")throw new InvalidOperationException("Ticket priority option lost its label.");
+        Readable(popup.Background,optionLabel.Foreground,"priority popup");
+        Readable(optionSurface.Background,optionLabel.Foreground,"priority option");
+        option.IsSelected=true;
+        if(!Equals(optionSurface.Background,picker.FindResource("TicketComboSelected")))
+            throw new InvalidOperationException("The selected priority option lost its highlight.");
+        Readable(optionSurface.Background,optionLabel.Foreground,"selected priority option");
+        option.IsEnabled=false;
+        if(!Equals(optionLabel.Foreground,picker.FindResource("TicketComboDisabled")))
+            throw new InvalidOperationException("The disabled priority option lost its muted text.");
+        Readable(optionSurface.Background,optionLabel.Foreground,"disabled selected priority option");
+    }
+
+    static void Readable(Brush? background,Brush? foreground,string surface)
+    {
+        static double Linear(byte v)
+        {
+            double s=v/255d;
+            return s<=0.04045?s/12.92:Math.Pow((s+0.055)/1.055,2.4);
+        }
+        static double Luminance(Color c)=>0.2126*Linear(c.R)+0.7152*Linear(c.G)+0.0722*Linear(c.B);
+        if(background is not SolidColorBrush {Color:{A:255} bg} ||
+           foreground is not SolidColorBrush {Color:{A:255} fg} ||
+           Luminance(bg)>0.15 || (Luminance(fg)+0.05)/(Luminance(bg)+0.05)<4.5)
+            throw new InvalidOperationException($"Unreadable ticket theme on {surface}.");
+    }
+
     // Uses the same WPF button events as the visible window.
     internal void Smoke()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        VerifyTicketSurface();
+        VerifyPriorityPicker(NewPriority,"Medium");
         if(TicketList.Items.Count!=0||TicketEditor.Visibility!=Visibility.Collapsed)
             throw new InvalidOperationException("A new lab did not start with an empty ticket queue.");
         Click(SampleButton);
         if(Selected is not {Number:TicketDesk.FirstNumber,Status:TicketStatus.New,Priority:TicketPriority.High} sample||
            !TicketHeading.Text.Contains(TicketDesk.SampleTitle,StringComparison.Ordinal)||!StartButton.IsEnabled||CloseTicketButton.IsEnabled)
             throw new InvalidOperationException("Ticket window did not open and select the sample incident.");
+        VerifyPriorityPicker(Priority,"High");
         NoteText.Text="Checked addressing on the affected PC.";Click(AddNoteButton);
         if(sample.Status!=TicketStatus.InProgress||!NotesView.Text.Contains("Checked addressing on the affected PC.",StringComparison.Ordinal)||NoteText.Text.Length!=0)
             throw new InvalidOperationException("Ticket note did not save and start work.");
@@ -120,6 +184,7 @@ public partial class TicketWindow : Window
         ResolutionText.Text="Allowed DNS through the firewall.";Click(ResolveButton);
         if(sample.Status!=TicketStatus.Resolved||!CloseTicketButton.IsEnabled||AddNoteButton.IsEnabled||!ResolutionText.IsReadOnly)
             throw new InvalidOperationException("Ticket did not resolve and lock editing.");
+        VerifyPriorityPicker(Priority,"Critical");
         Click(CloseTicketButton);
         if(sample.Status!=TicketStatus.Closed||ReopenButton.IsEnabled||!QueueStatus.Text.StartsWith("1 ticket(s) • 0 open",StringComparison.Ordinal))
             throw new InvalidOperationException("Ticket did not close.");

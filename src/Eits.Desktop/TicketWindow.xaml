@@ -2,8 +2,105 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Help desk tickets" Width="820" Height="600" MinWidth="560" MinHeight="420"
-        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
-  <Grid Margin="16">
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource Bg}" Foreground="{StaticResource Text}">
+  <Window.Resources>
+    <!-- Native ComboBox chrome can use the Windows light palette. Keep both priority pickers
+         and their detached popups in the ticket theme without changing other windows. -->
+    <SolidColorBrush x:Key="TicketComboSurface" Color="#162236"/>
+    <SolidColorBrush x:Key="TicketComboText" Color="#F1F5FB"/>
+    <SolidColorBrush x:Key="TicketComboSelected" Color="#2D4766"/>
+    <SolidColorBrush x:Key="TicketComboDisabled" Color="#B1C5DB"/>
+    <Style x:Key="TicketPriorityOption" TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{StaticResource TicketComboText}"/>
+      <Setter Property="Padding" Value="8,4"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBoxItem">
+            <Border x:Name="OptionSurface" Background="{StaticResource TicketComboSurface}" Padding="{TemplateBinding Padding}">
+              <TextBlock x:Name="OptionLabel" Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                         Foreground="{TemplateBinding Foreground}"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="OptionSurface" Property="Background" Value="{StaticResource TicketComboSelected}"/>
+              </Trigger>
+              <Trigger Property="IsSelected" Value="True">
+                <Setter TargetName="OptionSurface" Property="Background" Value="{StaticResource TicketComboSelected}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Foreground" Value="{StaticResource TicketComboDisabled}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="TicketPriorityPicker" TargetType="ComboBox">
+      <Setter Property="MinHeight" Value="29"/>
+      <Setter Property="MaxDropDownHeight" Value="180"/>
+      <Setter Property="Foreground" Value="{StaticResource TicketComboText}"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource TicketPriorityOption}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ComboBox">
+            <Grid>
+              <ToggleButton x:Name="PriorityToggle" Focusable="False" IsTabStop="False" ClickMode="Press"
+                            Foreground="{TemplateBinding Foreground}"
+                            IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                            AutomationProperties.Name="Open priority options">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="SelectionSurface" Background="{StaticResource TicketComboSurface}"
+                            BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="4">
+                      <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"
+                            Fill="{TemplateBinding Foreground}" Data="M 0 0 L 8 0 L 4 5 Z"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                      </Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{StaticResource Accent}"/>
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <TextBlock x:Name="SelectionLabel" IsHitTestVisible="False" Margin="8,0,24,0" VerticalAlignment="Center"
+                         Text="{Binding SelectionBoxItem, RelativeSource={RelativeSource TemplatedParent}}"
+                         Foreground="{TemplateBinding Foreground}" TextTrimming="CharacterEllipsis"/>
+              <Border x:Name="PriorityFocus" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="4"
+                      BorderBrush="{StaticResource Accent}" BorderThickness="1"/>
+              <Popup x:Name="PART_Popup" Placement="Bottom" Focusable="False" AllowsTransparency="True"
+                     IsOpen="{TemplateBinding IsDropDownOpen}">
+                <Border x:Name="PopupSurface" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                        Background="{StaticResource TicketComboSurface}" BorderBrush="{StaticResource Accent}" BorderThickness="1">
+                  <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                                Background="{StaticResource TicketComboSurface}">
+                    <ItemsPresenter/>
+                  </ScrollViewer>
+                </Border>
+              </Popup>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                <Setter TargetName="PriorityFocus" Property="Visibility" Value="Visible"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False">
+          <Setter Property="Foreground" Value="{StaticResource TicketComboDisabled}"/>
+        </Trigger>
+      </Style.Triggers>
+    </Style>
+  </Window.Resources>
+  <Grid x:Name="TicketSurface" Background="{StaticResource Bg}" Margin="16">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel Margin="0,0,0,11">
       <TextBlock Text="Help desk tickets" FontSize="21" FontWeight="SemiBold"/>
@@ -14,12 +111,12 @@
       <DockPanel>
         <StackPanel DockPanel.Dock="Bottom" Margin="0,9,0,0">
           <Button x:Name="SampleButton" Content="Load sample incident" Click="SampleClick" HorizontalAlignment="Left"/>
-          <Expander x:Name="NewTicketPanel" Header="New ticket" Margin="0,8,0,0">
+          <Expander x:Name="NewTicketPanel" Foreground="{StaticResource Text}" Header="New ticket" Margin="0,8,0,0">
             <StackPanel Margin="0,6,0,0">
               <TextBlock Text="Title" Style="{StaticResource Caption}"/>
               <TextBox x:Name="NewTitle" MaxLength="80" AutomationProperties.Name="New ticket title" Margin="0,3,0,6"/>
               <TextBlock Text="Priority" Style="{StaticResource Caption}"/>
-              <ComboBox x:Name="NewPriority" AutomationProperties.Name="New ticket priority" Margin="0,3,0,6"/>
+              <ComboBox x:Name="NewPriority" Style="{StaticResource TicketPriorityPicker}" AutomationProperties.Name="New ticket priority" Margin="0,3,0,6"/>
               <TextBlock Text="Affected device (optional)" Style="{StaticResource Caption}"/>
               <TextBox x:Name="NewDevice" MaxLength="64" AutomationProperties.Name="Affected device" Margin="0,3,0,6"/>
               <TextBlock Text="Description" Style="{StaticResource Caption}"/>
@@ -40,7 +137,7 @@
             <DockPanel Margin="0,0,0,8">
               <Button x:Name="StartButton" DockPanel.Dock="Right" Content="Start work" Click="StartClick" Margin="6,0,0,0"/>
               <Button x:Name="PriorityButton" DockPanel.Dock="Right" Content="Set priority" Click="PriorityClick" Margin="6,0,0,0"/>
-              <ComboBox x:Name="Priority" AutomationProperties.Name="Ticket priority"/>
+              <ComboBox x:Name="Priority" Style="{StaticResource TicketPriorityPicker}" AutomationProperties.Name="Ticket priority"/>
             </DockPanel>
             <TextBlock Text="Investigation notes" Style="{StaticResource Caption}"/>
             <TextBox x:Name="NotesView" IsReadOnly="True" TextWrapping="Wrap" Height="120" VerticalScrollBarVisibility="Auto"
