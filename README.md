@@ -13,7 +13,7 @@ An offline Windows desktop practice lab. It simulates devices and Windows Server
 
 ## Router workspace
 
-Double-click a router on the canvas, or select it and choose **Open router workspace** in the inspector. Connect cables first: Gi0/0, Gi0/1, and so on are labels assigned to the router's present cable ends in lab order. Removing a cable can renumber later labels the next time the workspace opens. **Interfaces** edits IPv4 address, prefix, and administrative state; it reads the same saved settings as the CLI. Use the existing cable inspector for IPv6.
+Double-click a router on the canvas, or select it and choose **Open router workspace** in the inspector. Connect cables first: Gi0/0, Gi0/1, and so on are labels assigned to the router's present cable ends in lab order. Removing a cable can renumber later labels the next time the workspace opens. **Interfaces** edits IPv4 address, prefix, and administrative state; it reads the same saved settings as the CLI. Use the existing cable inspector for IPv6. **Routing table** lists both families, including connected subnets and configured static/default routes. A route marked eligible has an active on-link interface; it does not prove the next-hop device replies.
 
 Type **?** at any prompt for available commands. Example in the simulated Branch routing lab:
 
