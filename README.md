@@ -30,6 +30,30 @@ show ip route
 
 In global configuration mode, use `ip route <destination> <mask> <next-hop>` and `no ip route <destination> <mask> <next-hop>`. The simulator uses a directly connected next hop. Use the main window's **Save** to keep settings; CLI mode and command history are not saved. This is a limited IPv4 simulator, not a Cisco IOS shell or a Windows command prompt.
 
+## Switch workspace
+
+Double-click a switch on the canvas, or select it and choose **Open switch workspace** in the inspector. Gi1/0/1, Gi1/0/2, and so on are labels for the switch's present cable ends in lab order, so removing a cable can renumber later ports the next time the workspace opens. **Ports** shows each port's peer, link and administrative state, and its access VLAN or trunk VLANs, and edits them. **VLANs** lists each VLAN in use with its access ports and the trunks carrying it. The Ports tab, the CLI and the cable inspector all edit the same saved port settings that the packet simulator uses.
+
+A port with trunk VLANs is a trunk carrying those VLANs tagged; otherwise it is an access port in its access VLAN. This lab has no trunk that allows every VLAN, so choose the VLAN list. Type **?** at any prompt for available commands. Example:
+
+```text
+enable
+show interfaces status
+show vlan brief
+configure terminal
+interface Gi1/0/1
+switchport access vlan 10
+no shutdown
+interface Gi1/0/3
+switchport trunk allowed vlan 10,20
+switchport trunk allowed vlan add 30-31
+end
+show interfaces trunk
+show running-config
+```
+
+`switchport mode access` turns a trunk back into an access port, and `switchport trunk allowed vlan remove <list>` removes VLANs while keeping at least one. A trunk lists at most 128 VLANs. `show running-config` displays the current port settings; there is no separate startup configuration yet, so use the main window's **Save** to keep changes. There is no MAC address table yet: it will come from simulated frames per VLAN in a later change. This is a limited lab simulator, not a Cisco IOS shell; it never runs host commands or touches a real switch.
+
 ## PC desktop
 
 Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands. Use ↑/↓ to recall commands, Ctrl+C/Ctrl+V to copy or paste, and `cls`, `clear`, or Ctrl+L to clear the transcript. History excludes credential commands. Closing and reopening a PC within the same loaded lab restores its tab, transcript, command history, and non-credential drafts. Practice lab instructions are selectable and copyable. Workspace state is not saved to the lab file. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets.
