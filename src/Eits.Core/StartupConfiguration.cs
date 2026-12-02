@@ -1,9 +1,11 @@
 using System.Net.Sockets;
+using System.Text.Json.Serialization;
 
 namespace Eits.Core;
 
 public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<StaticRoute> Routes);
-public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network);
+public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null);
 
 /// <summary>Lab-only device startup configuration. Copies administrative settings, not live topology or sessions.</summary>
 public sealed class StartupConfiguration(LabState lab,Device device)
@@ -18,11 +20,14 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         if(!Eligible(device.Kind)||!lab.Devices.Contains(device)||!device.Online)
             throw new InvalidOperationException("Select an online lab router or switch.");
     }
+    static List<VlanSubinterface>? CloneSubinterfaces(List<VlanSubinterface>? source) =>
+        source?.Select(s=>new VlanSubinterface {Vlan=s.Vlan,Enabled=s.Enabled,Network=s.Network with {}}).ToList();
+
     DeviceConfig Capture()
     {
         var ports=Links().Select(l=>{
             var p=l.At(device.Id);
-            return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {});
+            return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {},CloneSubinterfaces(p.Subinterfaces));
         }).ToList();
         return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[]);
     }
@@ -55,7 +60,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         var snapshots=saved.Ports.ToDictionary(p=>p.LinkId);
         var changes=links.Where(l=>snapshots.ContainsKey(l.Id)).Select(l=>{
             var s=snapshots[l.Id];
-            return (Port:l.At(device.Id), Config:s, Tags:s.TaggedVlans.ToList(), Net:s.Network with {});
+            return (Port:l.At(device.Id), Config:s, Tags:s.TaggedVlans.ToList(), Net:s.Network with {}, Subinterfaces:CloneSubinterfaces(s.Subinterfaces));
         }).ToArray();
         var routes=Router?saved.Routes.ToList():null;
         device.Name=saved.Hostname;
@@ -65,8 +70,10 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             change.Port.AccessVlan=change.Config.AccessVlan;
             change.Port.TaggedVlans=change.Tags;
             change.Port.Network=change.Net;
+            change.Port.Subinterfaces=change.Subinterfaces;
         }
         if(routes is not null)device.Routes=routes;
+        lab.LearnedArp.ClearDevice(device.Id);
         int missing=saved.Ports.Count-changes.Length, added=links.Length-changes.Length;
         lab.Log(device.Name,$"Reloaded simulated startup-config. Restored {changes.Length} port(s); skipped {missing} removed, left {added} new unchanged.");
         return $"Reloaded startup-config. Restored {changes.Length} port(s); skipped {missing} removed; left {added} new unchanged.";
@@ -85,18 +92,31 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 if(p.TaggedVlans.Count>0) { lines.Add(" switchport mode trunk");lines.Add($" switchport trunk allowed vlan {string.Join(",",p.TaggedVlans)}"); }
                 else { lines.Add(" switchport mode access");lines.Add($" switchport access vlan {p.AccessVlan}"); }
             }
-            if(p.Network.IPv4.Length>0)lines.Add($" ip address {p.Network.IPv4}/{p.Network.Prefix4}");
-            if(p.Network.Gateway4.Length>0)lines.Add($" ip gateway {p.Network.Gateway4}");
-            if(p.Network.IPv6.Length>0)lines.Add($" ipv6 address {p.Network.IPv6}/{p.Network.Prefix6}");
-            if(p.Network.Gateway6.Length>0)lines.Add($" ipv6 gateway {p.Network.Gateway6}");
-            if(p.Network.Dns.Length>0)lines.Add($" dns server {p.Network.Dns}");
+            AddAddress(lines,p.Network);
             lines.Add(p.Enabled?" no shutdown":" shutdown");
             lines.Add("!");
+            if(p.Subinterfaces is { } subs)
+                foreach(var sub in subs.OrderBy(s=>s.Vlan))
+                {
+                    lines.Add(alias is null ? $"! Removed subinterface VLAN {sub.Vlan}" : $"interface {alias}.{sub.Vlan}");
+                    lines.Add($" encapsulation dot1q {sub.Vlan}");
+                    AddAddress(lines,sub.Network);
+                    lines.Add(sub.Enabled?" no shutdown":" shutdown");
+                    lines.Add("!");
+                }
         }
         foreach(var r in cfg.Routes)
             lines.Add($"{(r.Network.Contains(':')?"ipv6":"ip")} route {r.Network} {r.NextHop}");
         lines.Add("end");
         return string.Join("\n",lines);
+    }
+    static void AddAddress(List<string> lines,Addressing network)
+    {
+        if(network.IPv4.Length>0)lines.Add($" ip address {network.IPv4}/{network.Prefix4}");
+        if(network.Gateway4.Length>0)lines.Add($" ip gateway {network.Gateway4}");
+        if(network.IPv6.Length>0)lines.Add($" ipv6 address {network.IPv6}/{network.Prefix6}");
+        if(network.Gateway6.Length>0)lines.Add($" ipv6 gateway {network.Gateway6}");
+        if(network.Dns.Length>0)lines.Add($" dns server {network.Dns}");
     }
     internal static bool Valid(DeviceKind kind,DeviceConfig? cfg)
     {
@@ -105,11 +125,15 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             !cfg.Hostname.Any(char.IsControl) && cfg.Ports is {Count:<=MaxPorts} && cfg.Routes is {Count:<=MaxRoutes} &&
             (kind==DeviceKind.Router || cfg.Routes.Count==0) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
-                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network)) &&
+                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && ValidSubinterfaces(kind,p.Subinterfaces)) &&
             cfg.Ports.Select(p=>p.LinkId).Distinct().Count()==cfg.Ports.Count &&
             cfg.Routes.All(r=>r is not null && r.Network is not null && r.NextHop is not null &&
                 IpMath.Cidr(r.Network,out var net,out _) && IpMath.Parse(r.NextHop,out var hop) && hop.AddressFamily==net.AddressFamily);
     }
+    static bool ValidSubinterfaces(DeviceKind kind,List<VlanSubinterface>? subs) =>
+        subs is null || kind==DeviceKind.Router && subs.Count<=VlanSubinterface.MaxPerPort &&
+        subs.All(s=>s is not null && s.Vlan is >=1 and <=4094 && ValidAddress(s.Network)) &&
+        subs.Select(s=>s.Vlan).Distinct().Count()==subs.Count;
     static bool ValidAddress(Addressing? a)
     {
         static bool Optional(string? s,AddressFamily family)=>s is not null &&

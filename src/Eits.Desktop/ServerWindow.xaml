@@ -105,8 +105,8 @@
             <TextBox x:Name="FirstAddress" AutomationProperties.Name="First DHCP IPv4" MaxLength="15" Margin="0,4,0,7"/>
             <TextBlock Text="Last IPv4"/>
             <TextBox x:Name="LastAddress" AutomationProperties.Name="Last DHCP IPv4" MaxLength="15" Margin="0,4,0,7"/>
-            <TextBlock Text="Prefix length"/>
-            <TextBox x:Name="ScopePrefix" AutomationProperties.Name="DHCP prefix length" MaxLength="2" Margin="0,4,0,7"/>
+            <TextBlock Text="IPv4 prefix or mask"/>
+            <TextBox x:Name="ScopePrefix" AutomationProperties.Name="DHCP IPv4 prefix or mask" MaxLength="15" Margin="0,4,0,7"/>
             <TextBlock Text="Default gateway (optional)"/>
             <TextBox x:Name="ScopeGateway" AutomationProperties.Name="DHCP default gateway" MaxLength="15" Margin="0,4,0,7"/>
             <TextBlock Text="DNS server (optional)"/>

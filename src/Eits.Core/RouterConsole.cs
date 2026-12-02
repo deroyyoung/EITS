@@ -6,7 +6,7 @@ namespace Eits.Core;
 public sealed class RouterConsole
 {
     enum Mode { User, Privileged, Configuration, Interface }
-    sealed record PortBinding(string Alias, Link Cable);
+    sealed record PortBinding(string Alias, Link Cable, int? Vlan = null);
     public sealed record InterfaceInfo(string Alias,string Peer,string IPv4,int Prefix,bool Enabled,bool LinkUp);
     public sealed record Reply(bool Succeeded,string Text);
     readonly StartupConfiguration startup;
@@ -32,25 +32,70 @@ public sealed class RouterConsole
     {
         Mode.User => "enable | show ip interface brief | show ip route | ?",
         Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi0/n> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | exit | end | ?",
-        _ => "ip address <IPv4> <mask> | no ip address | shutdown | no shutdown | exit | end | ?"
+        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | exit | end | ?",
+        _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
+             "ip address <IPv4> <mask> | no ip address | shutdown | no shutdown | exit | end | ?"
     };
 
+    VlanSubinterface? Subinterface(PortBinding b) =>
+        b.Cable.At(router.Id).Subinterfaces?.FirstOrDefault(s=>s.Vlan==b.Vlan);
+    IEnumerable<PortBinding> CurrentPorts()
+    {
+        foreach(var b in ports.Where(b=>lab.Links.Contains(b.Cable)))
+        {
+            yield return b;
+            if(b.Cable.At(router.Id).Subinterfaces is { } children)
+                foreach(var sub in children.OrderBy(s=>s.Vlan))
+                    yield return new($"{b.Alias}.{sub.Vlan}",b.Cable,sub.Vlan);
+        }
+    }
+    Addressing Address(PortBinding b) =>
+        b.Vlan is null ? b.Cable.At(router.Id).Network : Subinterface(b)?.Network ??
+        throw new InvalidOperationException("Configure encapsulation dot1q before addressing the subinterface.");
     InterfaceInfo Describe(PortBinding port)
     {
         var local=port.Cable.At(router.Id);
         var peer=lab.Get(port.Cable.Other(router.Id));
-        return new(port.Alias,peer.Name,local.Network.IPv4,local.Network.Prefix4,local.Enabled,
-            router.Online && peer.Online && port.Cable.Enabled && local.Enabled && port.Cable.At(peer.Id).Enabled);
+        bool enabled=port.Vlan is null ? local.Enabled : Subinterface(port)?.Enabled == true;
+        var network=Address(port);
+        return new(port.Alias,peer.Name,network.IPv4,network.Prefix4,enabled,
+            router.Online && peer.Online && port.Cable.Enabled && local.Enabled && enabled && port.Cable.At(peer.Id).Enabled);
     }
-    public IReadOnlyList<InterfaceInfo> Interfaces()=>ports.Where(p=>lab.Links.Contains(p.Cable)).Select(Describe).ToArray();
+    public IReadOnlyList<InterfaceInfo> Interfaces()=>CurrentPorts().Select(Describe).ToArray();
 
     PortBinding FindPort(string alias)
     {
         const string full="gigabitethernet";
         if(alias.StartsWith(full,StringComparison.OrdinalIgnoreCase)) alias="Gi"+alias[full.Length..];
-        return ports.FirstOrDefault(p=>p.Alias.Equals(alias,StringComparison.OrdinalIgnoreCase)&&lab.Links.Contains(p.Cable))
+        var parts=alias.Split('.');
+        var physical=ports.FirstOrDefault(p=>p.Alias.Equals(parts[0],StringComparison.OrdinalIgnoreCase) && lab.Links.Contains(p.Cable))
             ?? throw new InvalidOperationException("Interface not found. Connect a cable and use show ip interface brief to see available interfaces.");
+        if(parts.Length==1)return physical;
+        if(parts.Length!=2 || !ParseVlan(parts[1],out var vlan))
+            throw new InvalidOperationException("Use a subinterface such as Gi0/0.10, with a VLAN from 1 to 4094.");
+        return new($"{physical.Alias}.{vlan}",physical.Cable,vlan);
+    }
+    static bool ParseVlan(string text,out int vlan) =>
+        int.TryParse(text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out vlan) && vlan is >=1 and <=4094;
+    void Encapsulate(PortBinding b,string tag)
+    {
+        if(!lab.Links.Contains(b.Cable))throw new InvalidOperationException("This interface is no longer connected.");
+        if(b.Vlan is not int vlan || !ParseVlan(tag,out var tagVlan) || tagVlan!=vlan)
+            throw new InvalidOperationException("Use dot1q on a subinterface with the same VLAN as its suffix.");
+        var p=b.Cable.At(router.Id);
+        if(Subinterface(b) is not null)return;
+        if(p.Subinterfaces?.Count>=VlanSubinterface.MaxPerPort)
+            throw new InvalidOperationException("A router port supports up to 128 VLAN subinterfaces.");
+        (p.Subinterfaces??=[]).Add(new() {Vlan=vlan});
+        lab.Log(router.Name,$"Configured {b.Alias} for 802.1Q VLAN {vlan}.");
+    }
+    void RemoveSubinterface(PortBinding b)
+    {
+        var p=b.Cable.At(router.Id);
+        if(b.Vlan is not int vlan || p.Subinterfaces is not { } items || items.RemoveAll(s=>s.Vlan==vlan)==0)
+            throw new InvalidOperationException("Select an existing VLAN subinterface to remove.");
+        if(items.Count==0)p.Subinterfaces=null;
+        lab.Log(router.Name,$"Removed {b.Alias}.");
     }
     void RequireOnline()
     {
@@ -62,27 +107,26 @@ public sealed class RouterConsole
             throw new InvalidOperationException("Enter a valid dotted IPv4 address.");
         return ip;
     }
-    static int Prefix(string mask)
-    {
-        var bytes=IPv4(mask).GetAddressBytes();int prefix=0;bool zero=false;
-        foreach(var b in bytes)
-            for(var bit=7;bit>=0;bit--)
-                if((b&(1<<bit))==0)zero=true;
-                else if(zero)throw new InvalidOperationException("Use a contiguous subnet mask, such as 255.255.255.0.");
-                else prefix++;
-        return prefix;
-    }
+    static int Prefix(string mask) => IpMath.TryIPv4Prefix(mask,out var prefix)?prefix:
+        throw new InvalidOperationException("Use a prefix from 0 to 32 or a contiguous subnet mask, such as 255.255.255.0.");
     void Update(PortBinding port,string? address=null,int? prefix=null,bool? enabled=null)
     {
         RequireOnline();
         if(!lab.Links.Contains(port.Cable))throw new InvalidOperationException("This interface is no longer connected.");
         var local=port.Cable.At(router.Id);
-        bool changed=(address!=null&&local.Network.IPv4!=address)||(prefix!=null&&local.Network.Prefix4!=prefix)||(enabled!=null&&local.Enabled!=enabled);
+        var sub=Subinterface(port);
+        var network=Address(port);
+        bool wasEnabled=sub?.Enabled??local.Enabled;
+        bool changed=(address!=null&&network.IPv4!=address)||(prefix!=null&&network.Prefix4!=prefix)||(enabled!=null&&wasEnabled!=enabled);
         if(!changed)return;
-        if(address!=null)local.Network.IPv4=address;
-        if(prefix.HasValue)local.Network.Prefix4=prefix.Value;
-        if(enabled.HasValue)local.Enabled=enabled.Value;
-        lab.Log(router.Name,$"{port.Alias}: {(local.Network.IPv4==""?"no IPv4 address":$"{local.Network.IPv4}/{local.Network.Prefix4}")}; {(local.Enabled?"enabled":"administratively down")}.");
+        if(address!=null)network.IPv4=address;
+        if(prefix.HasValue)network.Prefix4=prefix.Value;
+        if(enabled.HasValue)
+        {
+            if(sub is not null)sub.Enabled=enabled.Value;
+            else local.Enabled=enabled.Value;
+        }
+        lab.Log(router.Name,$"{port.Alias}: {(network.IPv4==""?"no IPv4 address":$"{network.IPv4}/{network.Prefix4}")}; {((enabled??wasEnabled)?"enabled":"administratively down")}.");
     }
     public void ConfigureInterface(string alias,string address,int prefix,bool enabled)
     {
@@ -100,13 +144,13 @@ public sealed class RouterConsole
     public sealed record RouteInfo(string Family,string Kind,string Destination,string NextHop,string Interface,string Status);
     public IReadOnlyList<RouteInfo> Routes()
     {
-        var active=ports.Where(p=>lab.Links.Contains(p.Cable)&&Describe(p).LinkUp).ToArray();
+        var active=CurrentPorts().Where(p=>Describe(p).LinkUp).ToArray();
         var rows=new List<RouteInfo>();
         foreach(bool v6 in new[]{false,true})
         {
             var family=v6?AddressFamily.InterNetworkV6:AddressFamily.InterNetwork;
             string label=v6?"IPv6":"IPv4";
-            var addressed=active.Select(p=>(p,p.Cable.At(router.Id).Network))
+            var addressed=active.Select(p=>(p,Network:Address(p)))
                 .Where(x=>IpMath.Parse(x.Network.Ip(v6),out var ip)&&ip.AddressFamily==family).ToArray();
             foreach(var (port,address) in addressed)
             {
@@ -186,6 +230,10 @@ public sealed class RouterConsole
                 case ["show","ip","route"] when mode is Mode.User or Mode.Privileged: result=ShowRoutes();break;
                 case ["interface",var alias] when mode is Mode.Configuration or Mode.Interface:
                     selected=FindPort(alias);mode=Mode.Interface;result="";break;
+                case ["encapsulation","dot1q",var vlan] when mode==Mode.Interface:
+                    Encapsulate(selected!,vlan);result="802.1Q VLAN configured.";break;
+                case ["no","interface",var child] when mode==Mode.Configuration:
+                    RemoveSubinterface(FindPort(child));result="Subinterface removed.";break;
                 case ["ip","address",var address,var mask] when mode==Mode.Interface:
                     Update(selected!,IPv4(address).ToString(),Prefix(mask));result="IPv4 address set.";break;
                 case ["no","ip","address"] when mode==Mode.Interface:

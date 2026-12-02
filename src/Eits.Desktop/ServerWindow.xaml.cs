@@ -189,9 +189,9 @@ public partial class ServerWindow : Window
     void ApplyScopeClick(object sender,RoutedEventArgs e)
     {
         if(!server.Online)return;
-        if(!int.TryParse(ScopePrefix.Text.Trim(),NumberStyles.None,CultureInfo.InvariantCulture,out var prefix))
+        if(!IpMath.TryIPv4Prefix(ScopePrefix.Text.Trim(),out var prefix))
         {
-            Feedback.Text="Enter the scope prefix as a number.";return;
+            Feedback.Text="Enter the scope IPv4 prefix or a contiguous dotted-decimal mask.";return;
         }
         var start=FirstAddress.Text.Trim();var end=LastAddress.Text.Trim();
         var gateway=ScopeGateway.Text.Trim();var dns=ScopeDns.Text.Trim();

@@ -52,7 +52,7 @@ show interfaces trunk
 show running-config
 ```
 
-`switchport mode access` turns a trunk back into an access port, and `switchport trunk allowed vlan remove <list>` removes VLANs while keeping at least one. A trunk lists at most 128 VLANs. `show running-config` displays the current port settings; the startup configuration is separate from running settings. There is no MAC address table yet: it will come from simulated frames per VLAN in a later change. This is a limited lab simulator, not a Cisco IOS shell; it never runs host commands or touches a real switch.
+`switchport mode access` turns a trunk back into an access port, and `switchport trunk allowed vlan remove <list>` removes VLANs while keeping at least one. A trunk lists at most 128 VLANs. `show running-config` displays the current port settings; there is no separate startup configuration yet, so use the main window's **Save** to keep changes. There is no MAC address table yet: it will come from simulated frames per VLAN in a later change. This is a limited lab simulator, not a Cisco IOS shell; it never runs host commands or touches a real switch.
 
 ## Firewall workspace
 
@@ -134,7 +134,15 @@ Double-click a server to open its desktop. **Start → Server Manager** or the p
 
 On a simulated domain controller, **Start → Active Directory** manages lab users, groups and OUs. A masked reset sets a new invented lab password. Deleted Objects can restore a user to the original OU or another lab OU; a conflicting account name or invalid destination prevents restoration. **Start → Group Policy Management** shows OU-linked settings, configures supported mapped-drive policies and reports the results for a selected joined lab computer. A mapped drive still needs separate Share and NTFS permissions to open. Save the lab to keep changes. Unsupported Windows roles and policy categories are not emulated.
 
+### Router-on-a-stick
+Use one cable between a router and a switch. Set the switch port to trunk and allow the VLANs you want to route; put hosts in access ports in those VLANs. In the router Console, use `enable`, `configure terminal`, `interface Gi0/0.10`, `encapsulation dot1q 10`, and `ip address 10.10.10.1 255.255.255.0`. Repeat for a second VLAN (for example, `Gi0/0.20` with tag 20 and address `10.10.20.1`). Set each host's gateway to its own VLAN's router address, then try a ping across VLANs. `show ip interface brief` and `show ip route` list the subinterfaces and connected routes. Use `shutdown`/ `no shutdown` on a subinterface or its physical parent; use `no interface Gi0/0.10` to remove one. The suffix and tag must match in EITS. No native VLAN is simulated on trunks; existing untagged router interfaces on access ports still work. Save the lab to retain these settings.
+
+### Simulated MAC addresses, ARP and dotted masks
+`getmac` and `ipconfig /all` show stable simulated Ethernet MAC addresses. VLAN subinterfaces share the physical MAC but maintain separate ARP entries. Explicit `ping`/`tracert` (or Send in the packet tool) learns IPv4 next hops, not remote-destination MACs. `arp -a` shows live, unambiguous learned neighbors. Grading, passive checks and IPv6 do not populate this cache, and it is not written to the lab file.
+
+IPv4 settings, DHCP scope editor and console accept either prefix lengths or contiguous dotted masks. `subnet 10.77.10.129/26` and `subnet 10.77.10.129 255.255.255.192` report the same network. Valid but incorrect mask choices are not auto-corrected.
+
 ### Simulated startup configuration
 In the router or switch console, enter `enable`. Use `show running-config` for current settings, `copy running-config startup-config` to record a device snapshot, and `show startup-config` to inspect it. Unsaved changes take effect immediately while you work. To discard them, enter `reload` for a warning, then `reload confirm`. This restores the device configuration and returns the console to its initial prompt, without restarting the app or any real device.
 
-The snapshot covers the hostname, router static routes, and administrative settings of each cable end belonging to that router or switch. It does not restore device positions, peer settings, link/cable state, runtime/session data, or removed cables. New cables keep their present settings. A hostname collision aborts the entire restore. Use the main window's **Save** to retain the startup snapshot and the current topology when reopening a lab.
+The snapshot covers the hostname, router static routes, and typed 802.1Q router subinterface addresses and enabled state, as well as administrative settings of each cable end belonging to that router or switch. It does not restore device positions, peer settings, link/cable state, runtime/session data, or removed cables. Reload clears only that device's learned ARP rows; they are not snapshotted. New cables keep their present settings. A hostname collision aborts the entire restore. Use the main window's **Save** to retain the startup snapshot and the current topology when reopening a lab.
