@@ -1,30 +1,85 @@
 <Window x:Class="Eits.Desktop.ServerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Server workspace" Width="780" Height="550" MinWidth="470" MinHeight="390"
+        Title="Server desktop" Width="860" Height="620" MinWidth="470" MinHeight="390"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
         Background="{StaticResource Bg}" Foreground="{StaticResource Text}">
-  <Grid Margin="16">
-    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <DockPanel Margin="0,0,0,12">
-      <Border DockPanel.Dock="Left" Width="48" Height="44" Background="{StaticResource Raised}" CornerRadius="8" Margin="0,0,12,0">
-        <Image Source="{StaticResource DeviceIconServer}" Width="28" Height="28"/>
-      </Border>
-      <StackPanel VerticalAlignment="Center">
-        <TextBlock x:Name="Heading" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-        <TextBlock x:Name="Power" Style="{StaticResource Caption}"/>
-      </StackPanel>
-    </DockPanel>
-    <TabControl x:Name="WorkspaceTabs" Grid.Row="1">
-      <TabItem Header="_Overview">
-        <Grid Margin="12">
-          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <TextBlock Text="LOCAL SERVER  /  NETWORK AND ROLES" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
-          <TextBox x:Name="Overview" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                   AutomationProperties.Name="Server network and role overview" Padding="12"/>
-        </Grid>
+  <Window.Resources>
+    <Style x:Key="TaskButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="#132C52"/><Setter Property="BorderBrush" Value="#315584"/>
+      <Setter Property="Padding" Value="8,6"/><Setter Property="Margin" Value="0,0,6,0"/>
+    </Style>
+    <Style x:Key="DesktopTile" TargetType="Border">
+      <Setter Property="Background" Value="{StaticResource Raised}"/><Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Padding" Value="12,9"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Width" Value="182"/>
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <Border Background="#0E2343" Padding="14,9" BorderBrush="#25436A" BorderThickness="0,0,0,1">
+      <DockPanel>
+        <Image Source="{StaticResource DeviceIconServer}" DockPanel.Dock="Left" Width="28" Height="28" Margin="0,0,10,0"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="Power" Style="{StaticResource Caption}"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+    <Grid Grid.Row="1" Margin="10">
+      <Grid x:Name="DesktopSurface">
+        <Grid.Background>
+          <LinearGradientBrush StartPoint="0,1" EndPoint="1,0">
+            <GradientStop Color="#103268" Offset="0"/><GradientStop Color="#124882" Offset=".48"/><GradientStop Color="#061936" Offset="1"/>
+          </LinearGradientBrush>
+        </Grid.Background>
+        <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="16">
+          <Button x:Name="DesktopManager" Click="ServerManagerClick" Style="{StaticResource TaskButton}" AutomationProperties.Name="Open Server Manager">
+            <StackPanel>
+              <Image Source="{StaticResource DeviceIconServer}" Width="34" Height="34" Margin="0,2,0,5"/>
+              <TextBlock Text="Server Manager"/>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+        <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16">
+          <TextBlock Text="Server 2022" FontSize="24" HorizontalAlignment="Right"/>
+          <TextBlock Text="EITS simulated desktop" Foreground="#C4D9F4" HorizontalAlignment="Right"/>
+        </StackPanel>
+      </Grid>
+      <TabControl x:Name="WorkspaceTabs" Visibility="Collapsed" AutomationProperties.Name="Server Manager tools">
+      <TabItem x:Name="OverviewTab" Header="Dash_board">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+          <StackPanel Margin="12">
+            <TextBlock Text="Server Manager" FontSize="22" FontWeight="SemiBold"/>
+            <TextBlock Text="LOCAL SERVER  /  INSTALLED SIMULATED ROLES AND SERVICES" Style="{StaticResource Caption}" Margin="0,2,0,10"/>
+            <WrapPanel>
+              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="Active Directory" FontWeight="SemiBold"/><TextBlock x:Name="DirectoryRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
+              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="DNS Server" FontWeight="SemiBold"/><TextBlock x:Name="DnsRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
+              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="DHCP Server" FontWeight="SemiBold"/><TextBlock x:Name="DhcpRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
+              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="File and Storage Services" FontWeight="SemiBold"/><TextBlock x:Name="SharesRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
+            </WrapPanel>
+            <Expander Header="Add roles" Margin="0,0,0,8" Foreground="{StaticResource Text}">
+              <StackPanel Margin="0,7,0,3">
+                <TextBlock Text="Configure this simulated server only. Roles are active when their settings are complete."
+                           Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                <WrapPanel Margin="0,7,0,7">
+                  <Button Content="Configure DNS" Click="ConfigureDnsRoleClick"/>
+                  <Button Content="Configure DHCP" Click="ConfigureDhcpRoleClick"/>
+                </WrapPanel>
+                <TextBlock Text="Add Active Directory Domain Services (new lab domain)" Style="{StaticResource Caption}"/>
+                <DockPanel Margin="0,4,0,3">
+                  <Button x:Name="PromoteDomain" DockPanel.Dock="Right" Content="Promote server"
+                        Click="PromoteDomainClick" Style="{StaticResource Primary}" Margin="7,0,0,0"/>
+                  <TextBox x:Name="DomainName" MaxLength="253" ToolTip="For example: corp.test"
+                       AutomationProperties.Name="New lab domain DNS name"/>
+                </DockPanel>
+              </StackPanel>
+            </Expander>
+            <TextBox x:Name="Overview" IsReadOnly="True" TextWrapping="Wrap" Padding="10"
+                     AutomationProperties.Name="Server network and role overview"/>
+          </StackPanel>
+        </ScrollViewer>
       </TabItem>
-      <TabItem Header="_DNS">
+      <TabItem x:Name="DnsTab" Header="_DNS">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="12">
             <TextBlock x:Name="DnsStatus" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -40,7 +95,7 @@
           </StackPanel>
         </ScrollViewer>
       </TabItem>
-      <TabItem Header="_DHCP">
+      <TabItem x:Name="DhcpTab" Header="D_HCP">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="12">
             <TextBlock x:Name="DhcpStatus" FontWeight="SemiBold" TextWrapping="Wrap"/>
@@ -119,11 +174,53 @@
           </DockPanel>
         </Grid>
       </TabItem>
-    </TabControl>
-    <DockPanel Grid.Row="2" Margin="0,10,0,0">
-      <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Margin="8,0,0,0"/>
-      <TextBlock x:Name="Feedback" Style="{StaticResource Caption}" TextWrapping="Wrap" VerticalAlignment="Center"
-                 AutomationProperties.LiveSetting="Polite"/>
-    </DockPanel>
+      <TabItem x:Name="EventTab" Header="_Events">
+        <Grid Margin="12">
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <DockPanel Margin="0,0,0,8">
+            <Button DockPanel.Dock="Right" Content="_Refresh" Click="RefreshEventsClick"/>
+            <StackPanel><TextBlock Text="Event Viewer" FontSize="17" FontWeight="SemiBold"/>
+              <TextBlock Text="Retained lab events recorded under this server's current name." Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+            </StackPanel>
+          </DockPanel>
+          <TextBox x:Name="ServerEvents" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                   AutomationProperties.Name="Simulated server event log"/>
+        </Grid>
+      </TabItem>
+      </TabControl>
+    </Grid>
+    <TextBlock Grid.Row="2" x:Name="Feedback" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="12,0,12,8"
+               AutomationProperties.LiveSetting="Polite"/>
+    <Border Grid.Row="3" Background="#0E2343" Padding="8,6" BorderBrush="#25436A" BorderThickness="0,1,0,0">
+      <DockPanel LastChildFill="False">
+        <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+          <Button x:Name="StartButton" Click="StartClick" Style="{StaticResource TaskButton}" Background="#164B90" AutomationProperties.Name="Start">
+            <StackPanel Orientation="Horizontal">
+              <Path Fill="#82C5FF" Width="13" Height="13" Stretch="Uniform" VerticalAlignment="Center" Margin="0,0,6,0"
+                    Data="M0,0 H6 V6 H0 Z M7,0 H13 V6 H7 Z M0,7 H6 V13 H0 Z M7,7 H13 V13 H7 Z"/>
+              <AccessText Text="_Start"/>
+            </StackPanel>
+            <Button.ContextMenu>
+              <ContextMenu x:Name="StartMenu" Placement="Top" Background="#142B4C" Foreground="{StaticResource Text}" BorderBrush="#315584">
+                <MenuItem x:Name="StartManager" Header="Server _Manager" Click="ServerManagerClick"/>
+                <MenuItem x:Name="StartDns" Header="_DNS Manager" Click="OpenToolClick" Tag="dns"/>
+                <MenuItem x:Name="StartDhcp" Header="D_HCP Manager" Click="OpenToolClick" Tag="dhcp"/>
+                <MenuItem Header="_File Shares" Click="OpenToolClick" Tag="files"/>
+                <MenuItem Header="Drive _Policy" Click="OpenToolClick" Tag="policy"/>
+                <MenuItem x:Name="StartDirectory" Header="_Active Directory" Click="OpenDirectoryClick" Visibility="Collapsed"/>
+                <MenuItem x:Name="StartGroupPolicy" Header="_Group Policy Management" Click="OpenGroupPolicyClick" Visibility="Collapsed"/>
+                <MenuItem Header="Server _Console" Click="OpenToolClick" Tag="console"/>
+                <MenuItem x:Name="StartEvents" Header="_Event Viewer" Click="OpenToolClick" Tag="events"/>
+                <Separator/>
+                <MenuItem x:Name="PowerMenu" Click="ChangePowerClick"/>
+              </ContextMenu>
+            </Button.ContextMenu>
+          </Button>
+          <Button x:Name="TaskManager" Content="Server _Manager" Click="ServerManagerClick" Style="{StaticResource TaskButton}"/>
+          <Button Content="_Desktop" Click="ShowDesktopClick" Style="{StaticResource TaskButton}" AutomationProperties.Name="Show simulated desktop"/>
+        </StackPanel>
+        <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Style="{StaticResource TaskButton}" Margin="0"/>
+      </DockPanel>
+    </Border>
   </Grid>
 </Window>
