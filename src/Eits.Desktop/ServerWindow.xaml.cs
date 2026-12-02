@@ -8,7 +8,9 @@ namespace Eits.Desktop;
 
 public partial class ServerWindow : Window
 {
+    readonly LabState lab;
     readonly Device server;
+    Func<Window>? createDirectory,createGroupPolicy;
     readonly LabShell shell;
     readonly WindowsServices services;
     readonly TerminalHistory history=new();
@@ -17,16 +19,112 @@ public partial class ServerWindow : Window
     {
         if(server.Kind!=DeviceKind.Server || !lab.Devices.Contains(server))
             throw new ArgumentException("Select a server in this lab.",nameof(server));
-        this.server=server;
+        this.lab=lab;this.server=server;
         shell=new(lab);
         services=new(lab);
         InitializeComponent();
-        Title=Heading.Text=$"{server.Name}  •  Server workspace";
+        Title=Heading.Text=$"{server.Name}  •  Server desktop";
         Prompt.Text=$"PS {server.Name}>";
         Transcript.Text="Simulated console. Type help for supported commands; no host commands can run.";
         Feedback.Text=server.Online?"Changes apply to the current lab. Save the lab to keep them.":
-            "Power this server on in the topology inspector to make changes.";
+            "Power on the simulated server from Start to make changes.";
         Refresh(true);
+    }
+
+    /// <summary>Register the lab-only AD management window once the directory UI is available.</summary>
+    public void SetDirectoryLauncher(Func<Window> launcher)
+    {
+        ArgumentNullException.ThrowIfNull(launcher);
+        createDirectory=launcher;
+        StartDirectory.Visibility=Visibility.Visible;
+        StartDirectory.IsEnabled=server.Online;
+    }
+
+    /// <summary>Register the lab-only Group Policy window once it is available.</summary>
+    public void SetGroupPolicyLauncher(Func<Window> launcher)
+    {
+        ArgumentNullException.ThrowIfNull(launcher);
+        createGroupPolicy=launcher;
+        StartGroupPolicy.Visibility=Visibility.Visible;
+        StartGroupPolicy.IsEnabled=server.Online;
+    }
+
+    void StartClick(object sender,RoutedEventArgs e)
+    {
+        StartMenu.PlacementTarget=StartButton;
+        StartMenu.IsOpen=true;
+    }
+    void ServerManagerClick(object sender,RoutedEventArgs e)=>OpenTool(OverviewTab);
+    void ConfigureDnsRoleClick(object sender,RoutedEventArgs e)=>OpenTool(DnsTab);
+    void ConfigureDhcpRoleClick(object sender,RoutedEventArgs e)=>OpenTool(DhcpTab);
+    void PromoteDomainClick(object sender,RoutedEventArgs e)
+    {
+        if(!server.Online || server.Server.Directory is not null)return;
+        var requested=DomainName.Text.Trim();
+        Apply(()=>services.CreateDomain(server,requested),"This simulated server is now a domain controller.");
+    }
+    void ShowDesktopClick(object sender,RoutedEventArgs e)
+    {
+        WorkspaceTabs.Visibility=Visibility.Collapsed;
+        DesktopSurface.Visibility=Visibility.Visible;
+        DesktopManager.Focus();
+    }
+    void OpenToolClick(object sender,RoutedEventArgs e)
+    {
+        if(sender is not MenuItem {Tag:string action})return;
+        var tab=action switch
+        {
+            "dns"=>DnsTab,"dhcp"=>DhcpTab,"files"=>FileSharesTab,"policy"=>DrivePolicyTab,
+            "console"=>ConsoleTab,"events"=>EventTab,_=>null
+        };
+        if(tab is not null)OpenTool(tab);
+    }
+    void OpenTool(TabItem tab)
+    {
+        StartMenu.IsOpen=false;
+        DesktopSurface.Visibility=Visibility.Collapsed;
+        WorkspaceTabs.Visibility=Visibility.Visible;
+        WorkspaceTabs.SelectedItem=tab;
+        if(tab==EventTab)RefreshServerEvents();
+        if(tab==ConsoleTab && server.Online)Command.Focus();
+        else tab.Focus();
+    }
+    void OpenDirectoryClick(object sender,RoutedEventArgs e)=>OpenManagementWindow(createDirectory);
+    void OpenGroupPolicyClick(object sender,RoutedEventArgs e)=>OpenManagementWindow(createGroupPolicy);
+    void OpenManagementWindow(Func<Window>? create)
+    {
+        if(!server.Online || create is null)return;
+        StartMenu.IsOpen=false;
+        var window=create();
+        window.Owner=this;
+        var area=SystemParameters.WorkArea;
+        window.Width=Math.Max(window.MinWidth,Math.Min(double.IsNaN(window.Width)?area.Width-28:window.Width,area.Width-28));
+        window.Height=Math.Max(window.MinHeight,Math.Min(double.IsNaN(window.Height)?area.Height-28:window.Height,area.Height-28));
+        window.ShowDialog();
+        Refresh();
+    }
+
+    void RefreshEventsClick(object sender,RoutedEventArgs e)=>RefreshServerEvents();
+    void RefreshServerEvents()
+    {
+        var events=lab.Events.Where(item=>item.Source.Equals(server.Name,StringComparison.OrdinalIgnoreCase)).Reverse().ToArray();
+        ServerEvents.Text=events.Length==0?"No events recorded for this server.":string.Join(Environment.NewLine,events.Select(item=>item.ToString()));
+    }
+    void ChangePowerClick(object sender,RoutedEventArgs e)
+    {
+        if(server.Online && MessageBox.Show(this,$"Shut down {server.Name} inside this lab? Its simulated services will go offline.",
+                "Shut down simulated server",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)
+            return;
+        SetServerPower(!server.Online);
+    }
+    void SetServerPower(bool online)
+    {
+        if(server.Online==online)return;
+        server.Online=online;
+        Feedback.Text=online?"Simulated server is powered on.":"Simulated server is off. Start → Power on will bring it back.";
+        lab.Log(server.Name,Feedback.Text);
+        Refresh();
+        if(WorkspaceTabs.SelectedItem==EventTab)RefreshServerEvents();
     }
 
     static string Display(string value)=>string.IsNullOrEmpty(value)?"—":value;
@@ -48,6 +146,15 @@ public partial class ServerWindow : Window
             Web                 {(roles.WebHome is null?"Not published":roles.WebHome.Title)}
             Mail                {(roles.Mail is null?"Not configured":$"{roles.Mail.Domain} · {(roles.Mail.Enabled?"Enabled":"Stopped")}")}
             """;
+        string Role(string? status)=>status is null?"Not configured":$"{(server.Online?"Configured":"Configured · Offline")} · {status}";
+        DirectoryRole.Text=Role(roles.Directory?.Name);
+        DnsRole.Text=Role(roles.DnsEnabled?$"{roles.Records.Count} record(s)":null);
+        DhcpRole.Text=Role(scope is null?null:$"{scope.Leases.Count} lease(s)");
+        SharesRole.Text=Role(roles.Shares.Count>0?$"{roles.Shares.Count} share(s)":null);
+        PowerMenu.Header=server.Online?"Shut _down simulated server":"_Power on simulated server";
+        StartDirectory.IsEnabled=server.Online && createDirectory is not null;
+        StartGroupPolicy.IsEnabled=server.Online && createGroupPolicy is not null;
+        PromoteDomain.IsEnabled=DomainName.IsEnabled=server.Online&&roles.Directory is null;
         DnsStatus.Text=roles.DnsEnabled?$"DNS configured · {roles.Records.Count} record(s)":"DNS not configured";
         DnsRecords.Text=roles.Records.Count==0?"No DNS records.":string.Join(Environment.NewLine,
             roles.Records.Select(r=>$"{r.Name}   →   {r.Address}"));
@@ -135,6 +242,17 @@ public partial class ServerWindow : Window
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!Overview.Text.Contains(server.Network.IPv4,StringComparison.Ordinal) || !Overview.Text.Contains("Active Directory",StringComparison.Ordinal))
             throw new InvalidOperationException("Server dashboard is missing addressing and roles.");
+        if(DesktopSurface.Visibility!=Visibility.Visible || WorkspaceTabs.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("The server workspace did not start on the simulated desktop.");
+        Click(StartButton);
+        if(!StartMenu.IsOpen)
+            throw new InvalidOperationException("Server Start did not open the launcher.");
+        StartManager.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(StartMenu.IsOpen || WorkspaceTabs.SelectedItem!=OverviewTab || WorkspaceTabs.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Start did not open the Server Manager dashboard.");
+        StartDns.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(WorkspaceTabs.SelectedItem!=DnsTab)
+            throw new InvalidOperationException("Start did not open DNS Manager.");
         Click(EnableDns);
         RecordName.Text="workspace.corp.test";RecordAddress.Text=server.Network.IPv4;Click(AddRecord);
         WorkspaceTabs.SelectedItem=ConsoleTab;
@@ -167,9 +285,50 @@ public partial class ServerWindow : Window
         if(server.Server.Scope is not {Start:"10.77.30.100",End:"10.77.30.120"} ||
            !Overview.Text.Contains("Configured · 0 lease(s)",StringComparison.Ordinal))
             throw new InvalidOperationException("The new DHCP scope did not appear in the overview.");
+        if(!DnsRole.Text.Contains("Configured") || !DhcpRole.Text.Contains("Configured"))
+            throw new InvalidOperationException("Server Manager role cards did not reflect the configured services.");
+        StartEvents.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(WorkspaceTabs.SelectedItem!=EventTab ||
+           !ServerEvents.Text.Contains("workspace.corp.test",StringComparison.Ordinal))
+            throw new InvalidOperationException("Event Viewer did not show the DNS management event.");
+        SetServerPower(false);
+        if(server.Online || AddRecord.IsEnabled || !DnsRole.Text.Contains("Offline") ||
+           !ServerEvents.Text.Contains("Simulated server is off",StringComparison.Ordinal))
+            throw new InvalidOperationException("The lab-only shutdown did not update service status or disable editing.");
+        SetServerPower(true);
+        if(!server.Online || !AddRecord.IsEnabled)
+            throw new InvalidOperationException("Simulated power on did not re-enable server management.");
         var applied=server.Server.Scope;
         ScopePrefix.Text="99";Click(ApplyScope);
         if(!ReferenceEquals(applied,server.Server.Scope))
             throw new InvalidOperationException("The DHCP form accepted an invalid prefix.");
+        DomainName.Text="corp.test";Click(PromoteDomain);
+        if(server.Server.Directory?.Name!="corp.test" || PromoteDomain.IsEnabled ||
+            !DirectoryRole.Text.Contains("corp.test",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Server Manager did not promote the simulated domain controller.");
     }
+
+    internal void SmokeManagementLinks()
+    {
+        services.AddUser(server,"smoke-user","Users","SimulatedOnly!");
+        if(StartDirectory.Visibility!=Visibility.Visible || StartGroupPolicy.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Server Start did not expose both management tools.");
+        Verify<DirectoryWindow>(StartDirectory,w=>w.Smoke());
+        Verify<GroupPolicyWindow>(StartGroupPolicy,_=>{});
+        GroupPolicyWindow.RunUiSmoke();
+
+        void Verify<T>(MenuItem command,Action<T> check) where T:Window
+        {
+            bool found=false;Exception? failure=null;
+            var pending=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+                if(OwnedWindows.OfType<T>().SingleOrDefault() is not {} child)return;
+                try{check(child);found=true;}
+                catch(Exception e){failure=e;}
+                finally{child.Close();}
+            }));
+            command.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            if(!found){pending.Abort();throw new InvalidOperationException("Server Start could not open "+typeof(T).Name+".",failure);}
+        }
+    }
+
 }
