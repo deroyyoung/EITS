@@ -33,6 +33,8 @@ public sealed class Device
     public List<FirewallRule> Rules { get; set; } = [];
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DeviceConfig? StartupConfig { get; set; }
     [JsonIgnore] public string SignedIn { get; set; } = "";
     [JsonIgnore] public bool IsGateway => Kind is DeviceKind.Router or DeviceKind.Firewall;
 }

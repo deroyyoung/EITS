@@ -52,7 +52,7 @@ show interfaces trunk
 show running-config
 ```
 
-`switchport mode access` turns a trunk back into an access port, and `switchport trunk allowed vlan remove <list>` removes VLANs while keeping at least one. A trunk lists at most 128 VLANs. `show running-config` displays the current port settings; there is no separate startup configuration yet, so use the main window's **Save** to keep changes. There is no MAC address table yet: it will come from simulated frames per VLAN in a later change. This is a limited lab simulator, not a Cisco IOS shell; it never runs host commands or touches a real switch.
+`switchport mode access` turns a trunk back into an access port, and `switchport trunk allowed vlan remove <list>` removes VLANs while keeping at least one. A trunk lists at most 128 VLANs. `show running-config` displays the current port settings; the startup configuration is separate from running settings. There is no MAC address table yet: it will come from simulated frames per VLAN in a later change. This is a limited lab simulator, not a Cisco IOS shell; it never runs host commands or touches a real switch.
 
 ## Firewall workspace
 
@@ -128,3 +128,9 @@ Restore the Git bundle with:
 Use .NET 8 SDK version 8.0.428 or a later supported .NET 8 servicing SDK. Run the WPF app on Windows with dotnet run --project src/Eits.Desktop -c Release. The core and tests run on Linux. WPF can be compiled from Linux but must be launched on Windows.
 
 Use scripts/package.sh with Bash, .NET SDK, Python 3 and NSIS 3 to cross-publish to artifacts/win-x64 and create the per-user installer. scripts/Verify-Windows.ps1 runs an install/startup/uninstall test in a clean Windows account. See docs/PROGRESS.md for verification status and CLAUDE.md for agent collaboration.
+
+
+### Simulated startup configuration
+In the router or switch console, enter `enable`. Use `show running-config` for current settings, `copy running-config startup-config` to record a device snapshot, and `show startup-config` to inspect it. Unsaved changes take effect immediately while you work. To discard them, enter `reload` for a warning, then `reload confirm`. This restores the device configuration and returns the console to its initial prompt, without restarting the app or any real device.
+
+The snapshot covers the hostname, router static routes, and administrative settings of each cable end belonging to that router or switch. It does not restore device positions, peer settings, link/cable state, runtime/session data, or removed cables. New cables keep their present settings. A hostname collision aborts the entire restore. Use the main window's **Save** to retain the startup snapshot and the current topology when reopening a lab.

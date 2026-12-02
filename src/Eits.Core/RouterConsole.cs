@@ -9,6 +9,7 @@ public sealed class RouterConsole
     sealed record PortBinding(string Alias, Link Cable);
     public sealed record InterfaceInfo(string Alias,string Peer,string IPv4,int Prefix,bool Enabled,bool LinkUp);
     public sealed record Reply(bool Succeeded,string Text);
+    readonly StartupConfiguration startup;
     readonly LabState lab;
     readonly Device router;
     readonly PortBinding[] ports;
@@ -20,6 +21,7 @@ public sealed class RouterConsole
         if(router.Kind != DeviceKind.Router || !lab.Devices.Contains(router))
             throw new ArgumentException("Select a router in this lab.",nameof(router));
         this.lab=lab;this.router=router;
+        startup=new(lab,router);
         ports=lab.Links.Where(l=>l.Has(router.Id)).Select((l,i)=>new PortBinding($"Gi0/{i}",l)).ToArray();
     }
 
@@ -29,7 +31,7 @@ public sealed class RouterConsole
     public string Help=>mode switch
     {
         Mode.User => "enable | show ip interface brief | show ip route | ?",
-        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | ?",
+        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show running-config | show startup-config | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi0/n> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | exit | end | ?",
         _ => "ip address <IPv4> <mask> | no ip address | shutdown | no shutdown | exit | end | ?"
     };
@@ -174,6 +176,13 @@ public sealed class RouterConsole
                 case ["exit"] when mode!=Mode.User:
                     mode=mode switch {Mode.Interface=>Mode.Configuration,Mode.Configuration=>Mode.Privileged,_=>Mode.User};selected=null;result="";break;
                 case ["show","ip","interface","brief"] when mode is Mode.User or Mode.Privileged: result=ShowInterfaces();break;
+                case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
+                case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
+                case ["reload"] when mode==Mode.Privileged:
+                    result="Reload discards unsaved running settings. To restore startup-config, type reload confirm.";break;
+                case ["reload","confirm"] when mode==Mode.Privileged:
+                    result=startup.Reload();mode=Mode.User;selected=null;break;
+                case ["show","running-config"] when mode==Mode.Privileged: result=startup.Show(false);break;
                 case ["show","ip","route"] when mode is Mode.User or Mode.Privileged: result=ShowRoutes();break;
                 case ["interface",var alias] when mode is Mode.Configuration or Mode.Interface:
                     selected=FindPort(alias);mode=Mode.Interface;result="";break;

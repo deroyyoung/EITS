@@ -15,6 +15,8 @@ var tests = new (string Name,Action Test)[] {
     ("switch CLI modes, port status, VLAN and trunk views read the shared lab",SwitchConsoleViews),
     ("switch CLI access VLAN, trunk and shutdown change simulated forwarding and persist",SwitchConsoleForwarding),
     ("switch CLI rejects malformed VLANs, ports and modes without changing the lab",SwitchConsoleRejects),
+    ("router startup config preserves routes, address and safe hostname reload",RouterStartupConfig),
+    ("switch startup config restores by link identity and survives save",SwitchStartupConfig),
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -65,6 +67,64 @@ static void Reject(Action a)
 {
     try{a();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException or JsonException or ArgumentException){return;}
     throw new Exception("Expected rejection.");
+}
+static void RouterStartupConfig()
+{
+    var l=new LabState();var r=l.Add(DeviceKind.Router,0,0);var sw=l.Add(DeviceKind.Switch,0,0);
+    var cable=l.Connect(r,sw);var port=cable.At(r.Id);var cli=new RouterConsole(l,r);
+    T(!cli.Execute("copy running-config startup-config").Succeeded);
+    T(cli.Execute("enable").Succeeded);
+    T(!cli.Execute("reload confirm").Succeeded);
+    T(!cli.Execute("show startup-config").Succeeded);
+    port.Network.IPv4="10.1.1.1";port.Network.IPv6="2001:db8:1::1";port.Network.Prefix6=64;
+    r.Routes=[new("10.2.0.0/16","10.1.1.2"),new("2001:db8:2::/64","2001:db8:1::2")];
+    var initial=r.Name;
+    T(cli.Execute("show running-config").Text.Contains("10.2.0.0/16"));
+    T(cli.Execute("copy running-config startup-config").Succeeded);
+    port.Network.IPv4="10.1.1.7";port.Enabled=false;r.Routes.Clear();r.Name="Modified";
+    T(cli.Execute("show startup-config").Text.Contains("10.1.1.1"));
+    T(cli.Execute("reload").Text.Contains("reload confirm"));Eq("10.1.1.7",port.Network.IPv4);
+    var conflict=l.Add(DeviceKind.Computer,0,0);conflict.Name=initial.ToLowerInvariant();
+    var before=Persistence.Encode(l);
+    T(!cli.Execute("reload confirm").Succeeded);Eq(before,Persistence.Encode(l));
+    conflict.Name="Safe";
+    T(cli.Execute("reload confirm").Succeeded);Eq(initial+">",cli.Prompt);
+    Eq("10.1.1.1",port.Network.IPv4);Eq("2001:db8:1::1",port.Network.IPv6);
+    Eq(2,r.Routes.Count);T(port.Enabled);
+    r.Routes.Clear();port.Network.IPv4="10.1.1.9";
+    Eq(2,r.StartupConfig!.Routes.Count);Eq("10.1.1.1",r.StartupConfig.Ports.Single().Network.IPv4);
+}
+static void SwitchStartupConfig()
+{
+    var l=new LabState();var sw=l.Add(DeviceKind.Switch,0,0);var a=l.Add(DeviceKind.Computer,0,0);
+    var b=l.Add(DeviceKind.Router,0,0);var c=l.Add(DeviceKind.Server,0,0);
+    var gone=l.Connect(sw,a);var kept=l.Connect(sw,b);var port=kept.At(sw.Id);
+    port.AccessVlan=11;port.TaggedVlans=[10,20];port.Enabled=false;
+    var cli=new SwitchConsole(l,sw);T(cli.Execute("enable").Succeeded);
+    T(cli.Execute("copy running-config startup-config").Succeeded);
+    l.Links.Remove(gone);
+    var fresh=l.Connect(sw,c);fresh.At(sw.Id).AccessVlan=99;
+    port.AccessVlan=2;port.TaggedVlans.Clear();port.Enabled=true;
+    kept.At(b.Id).Network.IPv4="10.9.8.7";
+    var loaded=Persistence.Decode(Persistence.Encode(l));var reopened=loaded.Get(sw.Id);
+    var second=new SwitchConsole(loaded,reopened);T(second.Execute("enable").Succeeded);
+    var read=second.Execute("show startup-config");
+    T(read.Succeeded&&read.Text.Contains("Removed cable")&&read.Text.Contains("10,20"));
+    var reply=second.Execute("reload confirm");
+    T(reply.Succeeded&&reply.Text.Contains("skipped 1 removed")&&reply.Text.Contains("left 1 new"));
+    var restored=loaded.Links.Single(x=>x.Id==kept.Id);
+    Eq(11,restored.At(sw.Id).AccessVlan);Eq("10,20",string.Join(",",restored.At(sw.Id).TaggedVlans));
+    T(!restored.At(sw.Id).Enabled);Eq("10.9.8.7",restored.At(b.Id).Network.IPv4);
+    Eq(99,loaded.Links.Single(x=>x.Id==fresh.Id).At(sw.Id).AccessVlan);
+    Eq(2,loaded.Links.Count);
+    var cfg=reopened.StartupConfig!;
+    cfg.Ports.Add(cfg.Ports[0]);
+    Reject(()=>Persistence.Decode(Persistence.Encode(loaded)));
+    cfg.Ports.RemoveAt(cfg.Ports.Count-1);
+    reopened.StartupConfig=cfg with {Routes=[new("not a route","?")]};
+    Reject(()=>Persistence.Decode(Persistence.Encode(loaded)));
+    reopened.StartupConfig=null;loaded.Get(a.Id).StartupConfig=cfg;
+    Reject(()=>Persistence.Decode(Persistence.Encode(loaded)));
 }
 static void SalesDriveWorkflow()
 {
