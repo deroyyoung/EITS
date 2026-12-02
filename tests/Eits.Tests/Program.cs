@@ -255,6 +255,7 @@ static void ArpBehavior()
 static void RouterStartupConfig()
 {
     var l=new LabState();var r=l.Add(DeviceKind.Router,0,0);var sw=l.Add(DeviceKind.Switch,0,0);
+    T(!Persistence.Encode(l).Contains("\"StartupConfig\""));
     var cable=l.Connect(r,sw);var port=cable.At(r.Id);var cli=new RouterConsole(l,r);
     T(!cli.Execute("copy running-config startup-config").Succeeded);
     T(cli.Execute("enable").Succeeded);

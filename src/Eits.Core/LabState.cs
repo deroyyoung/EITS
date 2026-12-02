@@ -29,6 +29,7 @@ public sealed class Device
     public double Y { get; set; }
     public bool Online { get; set; } = true;
     public Addressing Network { get; set; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeviceConfig? StartupConfig { get; set; }
     public List<StaticRoute> Routes { get; set; } = [];
     public List<FirewallRule> Rules { get; set; } = [];
