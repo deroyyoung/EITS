@@ -128,3 +128,9 @@ Restore the Git bundle with:
 Use .NET 8 SDK version 8.0.428 or a later supported .NET 8 servicing SDK. Run the WPF app on Windows with dotnet run --project src/Eits.Desktop -c Release. The core and tests run on Linux. WPF can be compiled from Linux but must be launched on Windows.
 
 Use scripts/package.sh with Bash, .NET SDK, Python 3 and NSIS 3 to cross-publish to artifacts/win-x64 and create the per-user installer. scripts/Verify-Windows.ps1 runs an install/startup/uninstall test in a clean Windows account. See docs/PROGRESS.md for verification status and CLAUDE.md for agent collaboration.
+
+### Update foundation (development only)
+
+The offline verifier accepts a bounded, UTF-8, schema-1 JSON manifest with `schema`, `version`, `architecture`, `installer`, `length`, `sha256`, and optional version-specific plain-text `notes`. The detached RSA-PSS/SHA-256 signature covers the exact manifest bytes. The caller must provide a trusted, pinned DER SubjectPublicKeyInfo, never a key obtained alongside the manifest. Verify the exact installer stream against the signed length and digest. No fetching, storage channel, key provisioning, installer launch or desktop UI is implemented by this library. A future installation path must verify a private staged artifact and avoid replacing it between verification and launch.
+
+For an explicitly approved disposable Windows test profile, `scripts/Verify-WindowsUpgrade.ps1` takes two distinct pre-supplied installers, their independently expected SHA-256 digests, a sample lab file, and the `-DisposableWindowsProfile` switch. It checks in-place replacement, both startups, per-user metadata/shortcuts, sample file byte preservation and uninstall. It does not prove that an arbitrary pre-upgrade lab opens in the new build, or select or run any online update channel. It is not run by existing CI.
