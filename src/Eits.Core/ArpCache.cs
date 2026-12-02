@@ -37,6 +37,11 @@ internal sealed class ArpCache
         if(cache.Count>=Limit&&!cache.ContainsKey(key))cache.Remove(cache.Keys.First());
         cache[key]=new(Identity(neighbor),local.Address.IPv4,AdapterMac.Of(neighbor));
     }
+    // Simulated reboot drops this device's learned rows, not its peers' caches.
+    internal void ClearDevice(Guid device)
+    {
+        foreach(var key in cache.Keys.Where(k=>k.Adapter.Device==device).ToArray())cache.Remove(key);
+    }
     internal void Forget(NetworkEngine.Interface iface,string ipv4)=>cache.Remove((Identity(iface),ipv4));
     internal IEnumerable<(string Address,Entry Entry)> Entries(NetworkEngine.Interface iface)
     {
