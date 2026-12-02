@@ -136,3 +136,8 @@ On a simulated domain controller, **Start → Active Directory** manages lab use
 
 ### Router-on-a-stick
 Use one cable between a router and a switch. Set the switch port to trunk and allow the VLANs you want to route; put hosts in access ports in those VLANs. In the router Console, use `enable`, `configure terminal`, `interface Gi0/0.10`, `encapsulation dot1q 10`, and `ip address 10.10.10.1 255.255.255.0`. Repeat for a second VLAN (for example, `Gi0/0.20` with tag 20 and address `10.10.20.1`). Set each host's gateway to its own VLAN's router address, then try a ping across VLANs. `show ip interface brief` and `show ip route` list the subinterfaces and connected routes. Use `shutdown`/ `no shutdown` on a subinterface or its physical parent; use `no interface Gi0/0.10` to remove one. The suffix and tag must match in EITS. No native VLAN is simulated on trunks; existing untagged router interfaces on access ports still work. Save the lab to retain these settings.
+
+### Simulated MAC addresses, ARP and dotted masks
+`getmac` and `ipconfig /all` show stable simulated Ethernet MAC addresses. VLAN subinterfaces share the physical MAC but maintain separate ARP entries. Explicit `ping`/`tracert` (or Send in the packet tool) learns IPv4 next hops, not remote-destination MACs. `arp -a` shows live, unambiguous learned neighbors. Grading, passive checks and IPv6 do not populate this cache, and it is not written to the lab file.
+
+IPv4 settings, DHCP scope editor and console accept either prefix lengths or contiguous dotted masks. `subnet 10.77.10.129/26` and `subnet 10.77.10.129 255.255.255.192` report the same network. Valid but incorrect mask choices are not auto-corrected.

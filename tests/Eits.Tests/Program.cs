@@ -22,6 +22,8 @@ var tests = new (string Name,Action Test)[] {
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
+    ("explicit packets learn scoped ARP next hops and stable MACs",ArpBehavior),
+    ("contiguous IPv4 masks normalize",IPv4MaskInputs),
     ("packet steps follow the topology and locate failures",PacketSteps),
     ("Office lab starter and complete console workflow",Office),
     ("DNS/DHCP lab grades repair stages and save/reopen",ClientConnectivity),
@@ -186,6 +188,66 @@ static void RouterSubinterfaceInvalid()
     cable.At(r.Id).Subinterfaces=null;
     cable.At(sw.Id).Subinterfaces=[new(){Vlan=10}];
     Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+}
+static void IPv4MaskInputs()
+{
+    foreach(var prefix in Enumerable.Range(0,33))
+    {
+        T(IpMath.TryIPv4Prefix(IpMath.IPv4Mask(prefix),out var bits));Eq(prefix,bits);
+    }
+    T(IpMath.TryIPv4Prefix("/26",out var slash));Eq(26,slash);
+    T(!IpMath.TryIPv4Prefix("255.0.255.0",out _));
+    T(!IpMath.TryIPv4Prefix("255.255.255.193",out _));
+    T(!IpMath.TryIPv4Prefix("ffff:ffff::",out _));
+    T(!IpMath.TryIPv4Prefix("33",out _));
+    var shell=new LabShell(new());
+    var cidr=shell.Run(null,"subnet 10.77.10.129/26");
+    Eq(cidr,shell.Run(null,"subnet 10.77.10.129 255.255.255.192"));
+    T(cidr.StartsWith("10.77.10.128/26"));
+    T(shell.Run(null,"subnet 10.77.10.129 255.0.255.0").StartsWith("ERROR:"));
+}
+static void ArpBehavior()
+{
+    var lab=new LabState();
+    var router=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    var a=lab.Add(DeviceKind.Computer,0,0);var b=lab.Add(DeviceKind.Server,0,0);
+    var trunk=lab.Connect(router,sw);
+    trunk.At(sw.Id).TaggedVlans=[10,20];
+    trunk.At(router.Id).Subinterfaces=[
+        new(){Vlan=10,Network=new(){IPv4="10.10.10.1"}},
+        new(){Vlan=20,Network=new(){IPv4="10.10.20.1"}}
+    ];
+    lab.Connect(a,sw).At(sw.Id).AccessVlan=10;
+    lab.Connect(b,sw).At(sw.Id).AccessVlan=20;
+    a.Network.IPv4="10.10.10.50";a.Network.Gateway4="10.10.10.1";
+    b.Network.IPv4="10.10.20.50";b.Network.Gateway4="10.10.20.1";
+    var net=new NetworkEngine(lab);var shell=new LabShell(lab);
+    var aMac=AdapterMac.Of(net.Adapters(a).Single());
+    var routerMac=AdapterMac.Of(net.Adapters(router).First());
+    T(aMac!=routerMac);T(net.Adapters(router).All(i=>AdapterMac.Of(i)==routerMac));
+    T(shell.Run(a,"getmac").Contains(aMac));T(shell.Run(a,"ipconfig /all").Contains(aMac));
+    T(net.Send(a,b.Network.IPv4).Success);Eq(0,net.ArpEntries(a).Count);
+    T(shell.Run(a,"ping SRV01").StartsWith("PASS"));
+    var gateway=net.ArpEntries(a).Single();
+    Eq("10.10.10.1",gateway.Address);Eq(routerMac,gateway.PhysicalAddress);
+    T(shell.Run(a,"arp -a").Contains("dynamic"));
+    Eq("Gi0/0.10",net.ArpEntries(router).Single(r=>r.Address==a.Network.IPv4).Adapter);
+    Eq("Gi0/0.20",net.ArpEntries(router).Single(r=>r.Address==b.Network.IPv4).Adapter);
+    var clash=lab.Add(DeviceKind.Computer,0,0);
+    var clashPort=lab.Connect(clash,sw).At(sw.Id);
+    clash.Network.IPv4=gateway.Address;clashPort.AccessVlan=20;
+    T(net.Send(a,b.Network.IPv4,learnArp:true).Success);Eq(1,net.ArpEntries(a).Count);
+    clashPort.AccessVlan=10;
+    Eq(0,net.ArpEntries(a).Count);
+    T(net.Send(a,b.Network.IPv4,learnArp:true).Message.Contains("duplicate"));
+    Eq(0,net.ArpEntries(a).Count);
+    clashPort.AccessVlan=20;
+    Eq(0,net.ArpEntries(a).Count);
+    T(net.Send(a,b.Network.IPv4,learnArp:true).Success);
+    var reopened=Persistence.Decode(Persistence.Encode(lab));var other=new NetworkEngine(reopened);
+    Eq(aMac,AdapterMac.Of(other.Adapters(reopened.Get(a.Id)).Single()));
+    Eq(routerMac,AdapterMac.Of(other.Adapters(reopened.Get(router.Id)).First()));
+    Eq(0,other.ArpEntries(reopened.Get(a.Id)).Count);
 }
 static void SalesDriveWorkflow()
 {

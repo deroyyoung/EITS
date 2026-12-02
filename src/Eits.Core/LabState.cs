@@ -81,6 +81,7 @@ public sealed class LabState
     /// <summary>Lab-local help desk queue; omitted from the file until the first ticket is opened.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<LabTicket>? Tickets { get; set; }
+    [JsonIgnore] internal ArpCache LearnedArp { get; } = new();
     [JsonIgnore] public int Revision { get; private set; }
     public Device? Find(string name) => Devices.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Device Get(Guid id) => Devices.First(d => d.Id == id);
@@ -139,6 +140,31 @@ public static class IpMath
         if (bits < 0 || bits > bytes.Length * 8) throw new ArgumentOutOfRangeException(nameof(bits));
         for (var i = bits; i < bytes.Length * 8; i++) bytes[i / 8] &= (byte)~(128 >> (i % 8));
         return new IPAddress(bytes);
+    }
+    public static bool TryIPv4Prefix(string text,out int prefix)
+    {
+        prefix=0;
+        if(text.StartsWith('/'))text=text[1..];
+        if(int.TryParse(text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var bits))
+        {
+            if(bits is <0 or >32)return false;
+            prefix=bits;return true;
+        }
+        if(!Parse(text,out var mask)||mask.AddressFamily!=AddressFamily.InterNetwork)return false;
+        int count=0;bool zero=false;
+        foreach(byte b in mask.GetAddressBytes())
+            for(int bit=7;bit>=0;bit--)
+                if((b&(1<<bit))==0)zero=true;
+                else if(zero)return false;
+                else count++;
+        prefix=count;return true;
+    }
+
+    public static string IPv4Mask(int prefix)
+    {
+        if(prefix is <0 or >32)throw new ArgumentOutOfRangeException(nameof(prefix));
+        uint bits=prefix==0?0:uint.MaxValue<<(32-prefix);
+        return new IPAddress(new[]{(byte)(bits>>24),(byte)(bits>>16),(byte)(bits>>8),(byte)bits}).ToString();
     }
     public static bool Cidr(string value, out IPAddress network, out int bits)
     {
