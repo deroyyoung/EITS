@@ -13,12 +13,20 @@ public record PacketResult(bool Success, string Message, IReadOnlyList<string> T
 }
 public sealed class NetworkEngine(LabState lab)
 {
-    public record Interface(Device Device, Link? Cable, Addressing Address);
+    public record Interface(Device Device, Link? Cable, Addressing Address, int? Vlan = null);
     public record FrameStep(Guid DeviceId, Guid CableId, string Label);
     public record L2Hop(Interface Interface, IReadOnlyList<FrameStep> Path);
     public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
-        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).Select(l => new Interface(d, l, l.At(d.Id).Network))
+        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).SelectMany(l => PortInterfaces(d,l))
         : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
+    static IEnumerable<Interface> PortInterfaces(Device d, Link wire)
+    {
+        var port = wire.At(d.Id);
+        yield return new(d, wire, d.IsGateway ? port.Network : d.Network);
+        if (d.Kind == DeviceKind.Router && port.Subinterfaces is { } subinterfaces)
+            foreach (var sub in subinterfaces.Where(s=>s.Enabled))
+                yield return new(d,wire,sub.Network,sub.Vlan);
+    }
     bool Active(Link l) => l.Enabled && l.PortA.Enabled && l.PortB.Enabled && lab.Get(l.A).Online && lab.Get(l.B).Online;
     // VLAN tags exist only on trunk wires; access ports classify incoming untagged traffic.
     public IEnumerable<L2Hop> Neighbors(Interface origin)
@@ -26,17 +34,22 @@ public sealed class NetworkEngine(LabState lab)
         var start = origin.Cable;
         if (start is null || !Active(start)) yield break;
         var seen = new HashSet<(Guid, int)>();
-        var found = new HashSet<(Guid, Guid)>();
+        var found = new HashSet<(Guid, Guid, int?)>();
         var queue = new Queue<(Guid from, Link wire, int? tag, FrameStep[] path)>();
-        queue.Enqueue((origin.Device.Id, start, null, []));
+        queue.Enqueue((origin.Device.Id, start, origin.Vlan, []));
         while (queue.TryDequeue(out var frame))
         {
             var next = lab.Get(frame.wire.Other(frame.from));
             var port = frame.wire.At(next.Id);
             if (next.Kind != DeviceKind.Switch)
             {
-                if (frame.tag is null && next != origin.Device && found.Add((next.Id, frame.wire.Id)))
-                    yield return new L2Hop(new Interface(next, frame.wire, next.IsGateway ? port.Network : next.Network), [..frame.path, new(next.Id, frame.wire.Id, next.Name)]);
+                if (next != origin.Device)
+                {
+                    var iface = PortInterfaces(next,frame.wire).FirstOrDefault(i=>i.Vlan==frame.tag);
+                    if (iface is not null && found.Add((next.Id,frame.wire.Id,frame.tag)))
+                        yield return new L2Hop(iface,[..frame.path,new(next.Id,frame.wire.Id,
+                            iface.Vlan is int tag ? $"{next.Name} [802.1Q VLAN {tag}]" : next.Name)]);
+                }
                 continue;
             }
             int vlan;
