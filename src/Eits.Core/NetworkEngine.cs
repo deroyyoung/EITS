@@ -19,13 +19,46 @@ public sealed class NetworkEngine(LabState lab)
     public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
         d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).SelectMany(l => PortInterfaces(d,l))
         : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
-    static IEnumerable<Interface> PortInterfaces(Device d, Link wire)
+    static IEnumerable<Interface> PortInterfaces(Device d, Link wire, bool includeDown=false)
     {
         var port = wire.At(d.Id);
         yield return new(d, wire, d.IsGateway ? port.Network : d.Network);
         if (d.Kind == DeviceKind.Router && port.Subinterfaces is { } subinterfaces)
-            foreach (var sub in subinterfaces.Where(s=>s.Enabled))
+            foreach (var sub in subinterfaces.Where(s=>includeDown||s.Enabled))
                 yield return new(d,wire,sub.Network,sub.Vlan);
+    }
+    public IEnumerable<Interface> Adapters(Device d) => d.Kind == DeviceKind.Switch ? [] :
+        d.IsGateway ? lab.Links.Where(l=>l.Has(d.Id)).SelectMany(l=>PortInterfaces(d,l,true)) :
+        Interfaces(d);
+
+    public string AdapterName(Interface iface)
+    {
+        if(!iface.Device.IsGateway)return "Ethernet";
+        var index=lab.Links.Where(l=>l.Has(iface.Device.Id)).ToList().IndexOf(iface.Cable!);
+        return $"Gi0/{index}"+(iface.Vlan is int vlan?$".{vlan}":"");
+    }
+
+    public IReadOnlyList<ArpRow> ArpEntries(Device d)
+    {
+        if(!d.Online || !lab.Devices.Contains(d))return [];
+        var rows=new List<ArpRow>();
+        foreach(var iface in Interfaces(d))
+        {
+            if(!IpMath.Parse(iface.Address.IPv4,out var local)||local.AddressFamily!=AddressFamily.InterNetwork)continue;
+            var remembered=lab.LearnedArp.Entries(iface).ToArray();
+            if(remembered.Length==0)continue;
+            var current=Neighbors(iface).Select(n=>n.Interface)
+                .Where(n=>IpMath.Parse(n.Address.IPv4,out var ip)&&ip.AddressFamily==AddressFamily.InterNetwork)
+                .ToLookup(n=>n.Address.IPv4,StringComparer.Ordinal);
+            foreach(var (ip,entry) in remembered)
+            {
+                var peers=current[ip].Take(2).ToArray();
+                if(entry.LocalAddress==local.ToString() && IpMath.Matches(IPAddress.Parse(ip),local,iface.Address.Prefix4)
+                    && peers.Length==1 && entry.Peer==ArpCache.Identity(peers[0]))
+                    rows.Add(new(AdapterName(iface),local.ToString(),ip,entry.Mac));
+            }
+        }
+        return rows.OrderBy(r=>r.Adapter,StringComparer.Ordinal).ThenBy(r=>r.Address,StringComparer.Ordinal).ToArray();
     }
     bool Active(Link l) => l.Enabled && l.PortA.Enabled && l.PortB.Enabled && lab.Get(l.A).Online && lab.Get(l.B).Online;
     // VLAN tags exist only on trunk wires; access ports classify incoming untagged traffic.
@@ -75,7 +108,7 @@ public sealed class NetworkEngine(LabState lab)
             }
         }
     }
-    public PacketResult Send(Device source, string target, Traffic traffic = Traffic.Icmp)
+    public PacketResult Send(Device source, string target, Traffic traffic = Traffic.Icmp, bool learnArp = false)
     {
         var trace = new List<string>();
         var steps = new List<PacketStep>();
@@ -100,17 +133,17 @@ public sealed class NetworkEngine(LabState lab)
         if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]) {ResponderId=source.Id, Steps=[new(PacketStage.Delivered,source.Id,null,"Local stack: no frame sent.") ]};
         trace.Add($"{source.Name}  {origin} → {destination}  {traffic}");
         steps.Add(new(PacketStage.Origin,source.Id,null,trace[^1]));
-        var outbound = Walk(source, origin, destination, traffic, trace, steps);
+        var outbound = Walk(source, origin, destination, traffic, trace, steps, learnArp);
         if (outbound.node is null) return Fail(outbound.error,outbound.failedAt);
         trace.Add("Reply");
         steps.Add(new(PacketStage.Reply,outbound.node.Id,null,$"{outbound.node.Name} starts the reply."));
-        var inbound = Walk(outbound.node, destination, origin, traffic, trace, steps);
+        var inbound = Walk(outbound.node, destination, origin, traffic, trace, steps, learnArp);
         if (inbound.node != source)
             return Fail($"Reply failed: {(string.IsNullOrEmpty(inbound.error) ? "reply reached a different device" : inbound.error)}",inbound.failedAt ?? inbound.node?.Id);
         steps.Add(new(PacketStage.Delivered,source.Id,null,$"Reply delivered to {source.Name}."));
         return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {ResponderId=outbound.node.Id, Steps=steps.AsReadOnly()};
     }
-    (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps)
+    (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp)
     {
         var current = start;
         var visited = new HashSet<Guid>();
@@ -124,8 +157,12 @@ public sealed class NetworkEngine(LabState lab)
             steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
             var candidates = Neighbors(route.output).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next)).Take(2).ToArray();
             if (candidates.Length != 1)
+            {
+                if(learnArp&&!v6)lab.LearnedArp.Forget(route.output,route.next.ToString());
                 return (null, $"{current.Name}: {resolution} for {route.next} {(candidates.Length == 0 ? "got no reply" : "found duplicate addresses")}.",current.Id);
+            }
             var next = candidates[0];
+            if(learnArp&&!v6)lab.LearnedArp.Learn(route.output,route.next.ToString(),next.Interface);
             trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path.Select(h=>h.Label))}");
             current = next.Interface.Device;
             foreach (var stage in next.Path)

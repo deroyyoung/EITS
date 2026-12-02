@@ -105,16 +105,8 @@ public sealed class RouterConsole
             throw new InvalidOperationException("Enter a valid dotted IPv4 address.");
         return ip;
     }
-    static int Prefix(string mask)
-    {
-        var bytes=IPv4(mask).GetAddressBytes();int prefix=0;bool zero=false;
-        foreach(var b in bytes)
-            for(var bit=7;bit>=0;bit--)
-                if((b&(1<<bit))==0)zero=true;
-                else if(zero)throw new InvalidOperationException("Use a contiguous subnet mask, such as 255.255.255.0.");
-                else prefix++;
-        return prefix;
-    }
+    static int Prefix(string mask) => IpMath.TryIPv4Prefix(mask,out var prefix)?prefix:
+        throw new InvalidOperationException("Use a prefix from 0 to 32 or a contiguous subnet mask, such as 255.255.255.0.");
     void Update(PortBinding port,string? address=null,int? prefix=null,bool? enabled=null)
     {
         RequireOnline();

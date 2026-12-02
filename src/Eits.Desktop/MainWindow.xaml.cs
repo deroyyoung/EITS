@@ -47,7 +47,7 @@ public partial class MainWindow : Window
     const double CardW = 132, CardH = 65;
     sealed record MouseDrag(Device Device,Border Card,Point Down,double X,double Y);
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
-    static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
+    static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix or mask","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
     static readonly string[] Addresses = ["","24","","","64","",""];
 
     public MainWindow()
@@ -346,7 +346,7 @@ public partial class MainWindow : Window
     {
         if(device is not {} d){Say("Select a source device first.");return;}
         if(string.IsNullOrWhiteSpace(PacketTarget.Text)){Say("Enter the destination address or device name.");return;}
-        var p=new NetworkEngine(lab).Send(d,PacketTarget.Text.Trim());
+        var p=new NetworkEngine(lab).Send(d,PacketTarget.Text.Trim(),learnArp:true);
         TraceOutput.Text=p+Environment.NewLine+string.Join(Environment.NewLine,p.Trace);Workbench.SelectedItem=PacketsTab;
         lab.Log(d.Name,p.ToString());replay=p.Steps;replayIndex=0;replayRevision=lab.Revision;PaintReplay(true);UpdateLog();Titles();Say(p.ToString());
     }
@@ -419,7 +419,7 @@ public partial class MainWindow : Window
             Need(Family(v[0],AddressFamily.InterNetwork)&&Family(v[2],AddressFamily.InterNetwork),"Enter valid IPv4 addresses.");
             Need(Family(v[3],AddressFamily.InterNetworkV6)&&Family(v[5],AddressFamily.InterNetworkV6),"Enter valid IPv6 addresses.");
             Need(v[6]==""||IpMath.Parse(v[6],out _),"Enter a valid DNS server IP.");
-            Need(int.TryParse(v[1],out int a)&&a is >=0 and <=32,"IPv4 prefix must be 0–32.");
+            Need(IpMath.TryIPv4Prefix(v[1],out int a),"Enter an IPv4 prefix (0–32) or contiguous dotted-decimal mask.");
             Need(int.TryParse(v[4],out int b)&&b is >=0 and <=128,"IPv6 prefix must be 0–128.");
             return new Addressing{IPv4=v[0],Prefix4=a,Gateway4=v[2],IPv6=v[3],Prefix6=b,Gateway6=v[5],Dns=v[6]};
         };
@@ -554,7 +554,7 @@ public partial class MainWindow : Window
             if(!d.Server.DnsEnabled)ActionButton(ToolsPane,"Enable DNS",()=>{svc.DnsEnable(d);Draw();});
             Change("Add DNS A / AAAA record",["DNS name","Address"],[],x=>svc.DnsAdd(d,x[0],x[1]));
             Change("Configure IPv4 DHCP scope",["Start IP","End IP","Prefix","Gateway (optional)","DNS (optional)"],["","","24","",d.Network.IPv4],x=>{
-                Need(int.TryParse(x[2],out var bits),"Prefix must be a number.");svc.SetScope(d,x[0],x[1],bits,x[3],x[4]);});
+                Need(IpMath.TryIPv4Prefix(x[2],out var bits),"Enter an IPv4 prefix or contiguous dotted-decimal mask.");svc.SetScope(d,x[0],x[1],bits,x[3],x[4]);});
             var home=d.Server.WebHome;
             Change("Publish HTTP home page",["Page title (1–80 characters)","Plain text (1–256 characters)"],
                 [home?.Title??"Lab portal",home?.Body??"Welcome to this simulated server."],
