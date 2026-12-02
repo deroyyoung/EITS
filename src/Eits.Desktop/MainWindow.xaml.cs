@@ -221,6 +221,12 @@ public partial class MainWindow : Window
             DeviceKind.Firewall=>new FirewallWindow(lab,target),
             _=>throw new InvalidOperationException("This device has no workspace.")
         };
+        if(window is ServerWindow desktopServer)
+        {
+            var workspaceLab=lab;
+            desktopServer.SetDirectoryLauncher(()=>new DirectoryWindow(workspaceLab,target));
+            desktopServer.SetGroupPolicyLauncher(()=>new GroupPolicyWindow(workspaceLab,target));
+        }
         if(target.Online && window is PcWindow pc && pcSessions.TryGetValue(target.Id,out var state))pc.RestoreSession(state);
         window.Owner=this;
         var workArea=SystemParameters.WorkArea;
@@ -799,7 +805,7 @@ public partial class MainWindow : Window
         var inspect=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
             var workspace=OwnedWindows.OfType<ServerWindow>().SingleOrDefault();
             if(workspace is null)return;
-            try{workspace.Smoke();inspected=true;}
+            try{workspace.Smoke();workspace.SmokeManagementLinks();inspected=true;}
             catch(Exception ex){failure=ex;}
             finally{workspace.Close();}
         }));
