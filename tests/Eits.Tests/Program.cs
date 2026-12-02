@@ -40,6 +40,8 @@ var tests = new (string Name,Action Test)[] {
     ("lab mail preserves isolated inboxes and validates saved ownership",MailRoundTrip),
     ("SMTP and POP3 follow separate stateless ACLs",MailFirewall),
     ("domain join cannot use wrong DNS domain or offline DC",Join),
+    ("Directory account properties and password reset preserve OU and memberships", DirectoryPropertiesReset),
+    ("Deleted directory users preserve parent and groups, and restore with conflict checks", DirectoryRecycle),
     ("lab password is hashed and authentication checked",Auth),
     ("Group Policy follows computer or user OU",Policies),
     ("effective share/NTFS access, group allows, deny precedence",Shares),
@@ -67,6 +69,56 @@ static void Reject(Action a)
     try{a();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException or JsonException or ArgumentException){return;}
     throw new Exception("Expected rejection.");
 }
+
+static void DirectoryPropertiesReset()
+{
+    var lab=Exercises.Create(SalesDriveLab.Id,solved:true);var pc=lab.Find("PC01")!;var server=lab.Find("SRV01")!;
+    var svc=new WindowsServices(lab);
+    var user=SalesDriveLab.SalesUser;
+    var profile=new DirectoryProfile("Sales Practice User","Lab user","sales1@corp.test","Training");
+    svc.SetAccountProfile(server,user,profile);
+    Reject(()=>svc.ResetAccountPassword(pc,user,"Practice-Updated!"));
+    Reject(()=>svc.ResetAccountPassword(server,user,"short"));
+    svc.ResetAccountPassword(server,user,"Practice-Updated!");
+    Reject(()=>svc.SignIn(pc,user,SalesDriveLab.LabPassword));
+    svc.SignIn(pc,user,"Practice-Updated!");
+    var account=svc.GetAccountInfo(server,user);
+    Eq("Sales",account.Ou);T(account.Groups.Contains("SalesStaff"));Eq(profile,account.Profile);
+    T(svc.OpenMappedDrive(pc,'S'));
+    T(lab.Events.All(e=>!e.Message.Contains("Practice-Updated!")));
+    var json=Persistence.Encode(lab); T(!json.Contains("Practice-Updated!"));
+    svc.SetAccountEnabled(server,user,false); Eq("",pc.SignedIn);
+    Reject(()=>svc.SignIn(pc,user,"Practice-Updated!"));
+    svc.SetAccountEnabled(server,user,true);
+    svc.SignIn(pc,user,"Practice-Updated!");
+    var reloaded=Persistence.Decode(Persistence.Encode(lab));var svc2=new WindowsServices(reloaded);
+    Eq(profile,svc2.GetAccountInfo(reloaded.Find("SRV01")!,user).Profile);
+}
+static void DirectoryRecycle()
+{
+    var lab=Exercises.Create(SalesDriveLab.Id,solved:true);var pc=lab.Find("PC01")!;var server=lab.Find("SRV01")!;
+    var svc=new WindowsServices(lab);var user=SalesDriveLab.SalesUser;
+    svc.SignIn(pc,user,SalesDriveLab.LabPassword);
+    svc.DeleteAccount(server,user);Eq("",pc.SignedIn);
+    var item=svc.GetDeletedAccounts(server).Single();Eq("Sales",item.LastKnownOu);
+    Reject(()=>svc.SignIn(pc,user,SalesDriveLab.LabPassword));
+    var loaded=Persistence.Decode(Persistence.Encode(lab));
+    var loadedServer=loaded.Find("SRV01")!;var loadedPc=loaded.Find("PC01")!;var loadedSvc=new WindowsServices(loaded);
+    Eq(item.Id,loadedSvc.GetDeletedAccounts(loadedServer).Single().Id);
+    Reject(()=>loadedSvc.RestoreAccount(loadedServer,item.Id,"Missing"));
+    Eq(1,loadedSvc.GetDeletedAccounts(loadedServer).Count);
+    loadedSvc.RestoreAccount(loadedServer,item.Id);
+    loadedSvc.SignIn(loadedPc,user,SalesDriveLab.LabPassword);
+    T(loadedSvc.GetAccountInfo(loadedServer,user).Groups.Contains("SalesStaff"));
+    T(loadedSvc.OpenMappedDrive(loadedPc,'S'));
+    loadedSvc.DeleteAccount(loadedServer,user);
+    var newer=loadedSvc.GetDeletedAccounts(loadedServer).Single();
+    loadedSvc.AddUser(loadedServer,user,"Users","Separate-123!");
+    Reject(()=>loadedSvc.RestoreAccount(loadedServer,newer.Id));
+    Eq("Users",loadedSvc.GetAccountInfo(loadedServer,user).Ou);
+    Eq(1,loadedSvc.GetDeletedAccounts(loadedServer).Count);
+}
+
 static void SalesDriveWorkflow()
 {
     var lab=Exercises.Create(SalesDriveLab.Id);
