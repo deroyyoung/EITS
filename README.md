@@ -129,6 +129,10 @@ Use .NET 8 SDK version 8.0.428 or a later supported .NET 8 servicing SDK. Run th
 
 Use scripts/package.sh with Bash, .NET SDK, Python 3 and NSIS 3 to cross-publish to artifacts/win-x64 and create the per-user installer. scripts/Verify-Windows.ps1 runs an install/startup/uninstall test in a clean Windows account. See docs/PROGRESS.md for verification status and CLAUDE.md for agent collaboration.
 
+### Simulated server desktop
+Double-click a server to open its desktop. **Start → Server Manager** or the pinned taskbar button shows live status for the lab's directory, DNS, DHCP and shares. In **Add roles**, open DNS or DHCP configuration or enter a lab DNS domain such as `corp.test` to promote the selected server. Configure an IP on the server first. The existing File Shares, Console and Event Viewer use the same lab state. Power affects only this simulated device.
+
+On a simulated domain controller, **Start → Active Directory** manages lab users, groups and OUs. A masked reset sets a new invented lab password. Deleted Objects can restore a user to the original OU or another lab OU; a conflicting account name or invalid destination prevents restoration. **Start → Group Policy Management** shows OU-linked settings, configures supported mapped-drive policies and reports the results for a selected joined lab computer. A mapped drive still needs separate Share and NTFS permissions to open. Save the lab to keep changes. Unsupported Windows roles and policy categories are not emulated.
 ### Create a custom practice lab
 1. Build a working topology. In **Practice lab → Lab Builder**, give it a learner title and a help-desk ticket. Add IPv4, IPv6, or domain membership goals, then click **Check current lab**.
 2. Add optional one-line hints. Apply the draft, save your authoring lab, then introduce a fault so at least one goal fails.
