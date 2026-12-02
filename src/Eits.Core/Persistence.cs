@@ -51,6 +51,7 @@ public static class Persistence
             lab.Devices.Any(d => !d.IsGateway && d.Kind != DeviceKind.Switch && lab.Links.Count(l => l.Has(d.Id)) > 1) ||
             lab.Events.Any(e => e is null || e.Source is null || e.Message is null))
             throw new InvalidDataException("Lab contains an invalid cable or log entry.");
+        if (!LabBuilder.Valid(lab.CustomExercise)) throw new InvalidDataException("Lab contains an invalid custom exercise.");
         if (!TicketDesk.Valid(lab.Tickets))
             throw new InvalidDataException("Lab contains an invalid ticket.");
         return lab;

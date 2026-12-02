@@ -183,6 +183,7 @@ public static class Exercises
 
     public static IReadOnlyList<GradeItem> Grade(LabState l)
     {
+        if(l.CustomExercise is { } custom)return LabBuilder.Grade(l,custom);
         if(l.Exercise==BranchOutage.Id)return BranchOutage.Grade(l);
         if(l.Exercise==SalesDriveLab.Id)return SalesDriveLab.Grade(l);
         if(l.Exercise==ServiceDesk)return GradeServiceDesk(l);
