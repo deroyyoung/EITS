@@ -34,6 +34,10 @@ public sealed class Device
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
     [JsonIgnore] public string SignedIn { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<LabFile>? LocalFiles { get; set; }
+    [JsonIgnore] public Guid DesktopSessionId { get; internal set; }
+    [JsonIgnore] public LocalPcRole LocalRole { get; internal set; }
+    [JsonIgnore] public string WorkingFolder { get; internal set; } = WorkstationFiles.Root;
     [JsonIgnore] public bool IsGateway => Kind is DeviceKind.Router or DeviceKind.Firewall;
 }
 public sealed class Port

@@ -157,7 +157,7 @@ public sealed class WindowsServices(LabState lab)
         CheckOu(d,ou);
         d.Computers.RemoveAll(m=>m.Id == client.Id);
         d.Computers.Add(new(client.Id,client.Name,ou));
-        client.Domain = d.Name; client.SignedIn = "";
+        client.Domain = d.Name; WorkstationAccounts.SignOut(client);
         lab.Log(client.Name,$"Joined {d.Name} in {ou}.");
     }
     static void CheckOu(DirectoryDomain d, string ou) => Need(d.Ous.Contains(ou,StringComparer.OrdinalIgnoreCase), "OU not found.");
@@ -183,9 +183,11 @@ public sealed class WindowsServices(LabState lab)
                 catch (FormatException) { }
             }
         }
-        if (!verified) lab.Log(client.Name,$"Rejected simulated sign-in for {name}.");
+        if (!verified) lab.Log(client.Name,"Rejected simulated sign-in.");
         Need(verified,"Incorrect or disabled lab account.");
+        WorkstationAccounts.SignOut(client);
         client.SignedIn = user!.Name;
+        client.DesktopSessionId = Guid.NewGuid();
         lab.Log(client.Name,$"Signed in as {user.Name}.");
     }
     public void SetPolicy(Device s,string name,string ou,string key,string value)
