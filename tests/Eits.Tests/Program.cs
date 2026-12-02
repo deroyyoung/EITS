@@ -31,6 +31,8 @@ var tests = new (string Name,Action Test)[] {
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("served web image makes a separate simulated HTTP request and persists",WebImageHttp),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
+    ("custom lab export removes author state; guided copy supports repair and grading", CustomLabFlow),
+    ("custom lab rejects invalid goals and ignores stale devices during learner grading", CustomLabValidation),
     ("branch incident separates trunk, lease and DNS faults while keeping guests blocked",BranchIncident),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
     ("ticket queue lifecycle, notes, resolution and save/reopen",Tickets),
@@ -1011,6 +1013,47 @@ static void ShellSafety()
     T(LabShell.IsSecret("SiGnin sales1 abcDEF"));T(LabShell.IsSecret("user add a b abcDEF"));
     T(!LabShell.IsSecret("help"));T(shell.Run(a,"subnet 10.77.10.129/26").StartsWith("10.77.10.128/26"));
     T(shell.Run(a,"signin \"broken").StartsWith("ERROR:"));
+}
+
+static void CustomLabFlow()
+{
+    var lab=new LabState{Name="Author work"};var a=lab.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.12.1.10";
+    var b=lab.Add(DeviceKind.Server,200,0);b.Network.IPv4="10.12.1.20";
+    var cable=lab.Connect(a,b);lab.Log("Author","Private solution note.");
+    var c=new CustomLab("Repair link","Restore the workstation connection.",[new(GoalKind.ReachIPv4,a.Id,b.Id)],["Inspect the physical link."]);
+    LabBuilder.Apply(lab,c);
+    T(Exercises.Grade(lab).Single().Pass);Reject(()=>LabBuilder.LearnerCopy(lab,c,true));
+    cable.Enabled=false;
+    var before=Persistence.Encode(lab);
+    var guided=LabBuilder.LearnerCopy(lab,c,true);
+    var noHints=LabBuilder.LearnerCopy(lab,c,false);
+    Eq(1,guided.CustomExercise!.Hints.Count);Eq(0,noHints.CustomExercise!.Hints.Count);
+    Eq(0,noHints.Events.Count);T(!Persistence.Encode(noHints).Contains("Inspect the physical link."));
+    T(!Persistence.Encode(guided).Contains("Private solution note."));
+    Eq(before,Persistence.Encode(lab));
+    foreach(var starter in new[]{guided,noHints})
+    {
+        var reopened=Persistence.Decode(Persistence.Encode(starter));
+        var prior=reopened.Revision;
+        T(!Exercises.Grade(reopened).Single().Pass);Eq(prior,reopened.Revision);
+        reopened.Links.Single().Enabled=true;
+        T(Exercises.Grade(reopened).Single().Pass);
+    }
+}
+static void CustomLabValidation()
+{
+    var l=Exercises.Create(SalesDriveLab.Id,solved:true);var pc=l.Find("PC01")!;var server=l.Find("SRV01")!;
+    var goal=new LabGoal(GoalKind.DomainMembership,pc.Id,server.Id);
+    var c=new CustomLab("Domain ticket","Join the workstation to the lab domain.",[goal],[]);
+    LabBuilder.Apply(l,c);
+    T(Exercises.Grade(l).Single().Pass);
+    Reject(()=>LabBuilder.Apply(l,c with {Goals=[goal,goal]}));
+    Reject(()=>LabBuilder.Apply(l,c with {Hints=["Invalid\tHint"]}));
+    T(!LabBuilder.Valid(c with {Goals=[goal with {Kind=(GoalKind)999}]}));
+    l.Devices.Remove(pc);
+    T(!Exercises.Grade(l).Single().Pass);
+    T(Exercises.Grade(l).Single().Label.Contains("(missing device)"));
+    Reject(()=>LabBuilder.LearnerCopy(l,c,false));
 }
 static void Events()
 {

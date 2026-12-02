@@ -128,3 +128,9 @@ Restore the Git bundle with:
 Use .NET 8 SDK version 8.0.428 or a later supported .NET 8 servicing SDK. Run the WPF app on Windows with dotnet run --project src/Eits.Desktop -c Release. The core and tests run on Linux. WPF can be compiled from Linux but must be launched on Windows.
 
 Use scripts/package.sh with Bash, .NET SDK, Python 3 and NSIS 3 to cross-publish to artifacts/win-x64 and create the per-user installer. scripts/Verify-Windows.ps1 runs an install/startup/uninstall test in a clean Windows account. See docs/PROGRESS.md for verification status and CLAUDE.md for agent collaboration.
+
+### Create a custom practice lab
+1. Build a working topology. In **Practice lab → Lab Builder**, give it a learner title and a help-desk ticket. Add IPv4, IPv6, or domain membership goals, then click **Check current lab**.
+2. Add optional one-line hints. Apply the draft, save your authoring lab, then introduce a fault so at least one goal fails.
+3. Open Lab Builder again and choose **Export with hints** or **Export without hints**. Share only that separate learner file. It contains the current, unsolved topology and no original event history or ticket queue. The no-hints export omits hint text from the file; use it when hints must not be recoverable from the file.
+4. Open the exported file, read the ticket, and click **Grade**. Custom labs start without hints shown. When the file includes hints, learners can select **Guided mode → Reveal next hint**. Both modes grade against the same criteria.

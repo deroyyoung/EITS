@@ -108,7 +108,7 @@ public partial class MainWindow : Window
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
         ResetConsoleHistory(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
-        Brief.Text=Exercises.Brief(lab.Exercise); Draw();
+        ResetLabBrief(); Draw();
         Say($"Opened {lab.Name}.");
     }
     bool CanReplace()
@@ -131,6 +131,48 @@ public partial class MainWindow : Window
         window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,workArea.Height-28));
         window.ShowDialog();
         UpdateLog();Titles();
+    }
+    int hintsRevealed;
+    void ResetLabBrief()
+    {
+        HintMode.SelectedIndex=0;hintsRevealed=0;
+        var custom=lab.CustomExercise;
+        HintMode.Visibility=custom is null?Visibility.Collapsed:Visibility.Visible;
+        HintMode.IsEnabled=custom?.Hints.Count>0;
+        Brief.Text=custom is null?Exercises.Brief(lab.Exercise):
+            $"{custom.Title}\n\n{custom.Ticket}\n\nPASS CRITERIA\n"+
+            string.Join("\n",custom.Goals.Select(g=>"• "+LabBuilder.Describe(lab,g)));
+        RefreshHints();
+    }
+    void RefreshHints()
+    {
+        var h=lab.CustomExercise?.Hints;
+        bool guided=HintMode.SelectedIndex==1&&h is {Count:>0};
+        RevealHint.Visibility=guided?Visibility.Visible:Visibility.Collapsed;
+        RevealHint.IsEnabled=guided&&hintsRevealed<h!.Count;
+        RevealedHints.Visibility=guided&&hintsRevealed>0?Visibility.Visible:Visibility.Collapsed;
+        RevealedHints.Text=guided?string.Join("\n",h!.Take(hintsRevealed).Select((v,i)=>$"Hint {i+1}: {v}")):"";
+    }
+    void HintModeChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(RevealedHints is null)return;
+        hintsRevealed=0;
+        RefreshHints();
+    }
+    void RevealHintClick(object sender,RoutedEventArgs e)
+    {
+        if(HintMode.SelectedIndex!=1||lab.CustomExercise is not { } c||hintsRevealed>=c.Hints.Count)return;
+        hintsRevealed++;RefreshHints();
+    }
+    void LabBuilderClick(object sender,RoutedEventArgs e)
+    {
+        var previous=lab.CustomExercise;
+        var w=new LabBuilderWindow(lab,path){Owner=this};
+        var area=SystemParameters.WorkArea;
+        w.Width=Math.Max(w.MinWidth,Math.Min(w.Width,area.Width-28));
+        w.Height=Math.Max(w.MinHeight,Math.Min(w.Height,area.Height-28));
+        w.ShowDialog();
+        if(!ReferenceEquals(previous,lab.CustomExercise)){ResetLabBrief();GradeOutput.Text="";Titles();Say("Custom lab applied.");}
     }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
@@ -716,6 +758,30 @@ public partial class MainWindow : Window
            !GradeOutput.Text.StartsWith("2 / 6 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("Branch outage did not open or show its expected initial grade.");
         savedRevision=lab.Revision;
+        var authorLab=new LabState();
+        var source=authorLab.Add(DeviceKind.Computer,0,0);source.Network.IPv4="10.12.1.10";
+        var destination=authorLab.Add(DeviceKind.Server,200,0);destination.Network.IPv4="10.12.1.20";
+        authorLab.Connect(source,destination);
+        var author=new LabBuilderWindow(authorLab,null);
+        try{author.Smoke();}
+        finally{author.Close();}
+        authorLab.Links.Single().Enabled=false;
+        var lesson=authorLab.CustomExercise! with {Hints=["Check the link light.","Check the cable state."]};
+        var previousLab=lab;
+        Replace(LabBuilder.LearnerCopy(authorLab,lesson,true),null);
+        if(HintMode.SelectedIndex!=0 || RevealHint.Visibility!=Visibility.Collapsed || RevealedHints.Text.Length!=0)
+            throw new InvalidOperationException("A guided lab did not open in No Hints mode.");
+        HintMode.SelectedIndex=1;
+        RevealHint.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(RevealedHints.Text!="Hint 1: Check the link light.")
+            throw new InvalidOperationException("Guided mode did not reveal exactly one hint.");
+        HintMode.SelectedIndex=0;
+        if(RevealedHints.Text.Length!=0 || RevealedHints.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Switching to No Hints did not clear revealed hints.");
+        Replace(LabBuilder.LearnerCopy(authorLab,lesson,false),null);
+        if(HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("A hint-free starter exposed guided controls.");
+        Replace(previousLab,null);
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);
         try { tickets.Smoke(); }

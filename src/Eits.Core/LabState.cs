@@ -66,6 +66,7 @@ public sealed class LabState
     public int SchemaVersion { get; init; } = 1;
     public string Name { get; set; } = "Untitled lab";
     public string Exercise { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public CustomLab? CustomExercise { get; set; }
     public List<Device> Devices { get; set; } = [];
     public List<Link> Links { get; set; } = [];
     public List<LabEvent> Events { get; set; } = [];
