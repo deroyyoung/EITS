@@ -128,3 +128,7 @@ Restore the Git bundle with:
 Use .NET 8 SDK version 8.0.428 or a later supported .NET 8 servicing SDK. Run the WPF app on Windows with dotnet run --project src/Eits.Desktop -c Release. The core and tests run on Linux. WPF can be compiled from Linux but must be launched on Windows.
 
 Use scripts/package.sh with Bash, .NET SDK, Python 3 and NSIS 3 to cross-publish to artifacts/win-x64 and create the per-user installer. scripts/Verify-Windows.ps1 runs an install/startup/uninstall test in a clean Windows account. See docs/PROGRESS.md for verification status and CLAUDE.md for agent collaboration.
+
+### DNS outage variants
+
+In **Practice lab**, choose **Start / replay DNS variant**. Both variants use the same INC-1058 ticket, grading goals, and initial score; the fault changes. Selecting the button again alternates to a fresh starter with a new save target. Save your current work first if you want to return to it. The ticket and grade do not reveal which fault is active.

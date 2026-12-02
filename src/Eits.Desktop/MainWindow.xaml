@@ -65,7 +65,7 @@
         <TabControl x:Name="Workbench" Grid.Row="3">
           <TabItem x:Name="LabTab" Header="Practice lab">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
-              <StackPanel Margin="12,8"><TextBox x:Name="Brief" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Padding="0" AutomationProperties.Name="Copyable practice lab instructions"/><TextBlock x:Name="GradeOutput" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/></StackPanel>
+              <StackPanel Margin="12,8"><Button x:Name="DnsVariantButton" Content="Start / replay DNS variant" Click="DnsVariantClick" HorizontalAlignment="Left" Margin="0,0,0,7" ToolTip="Open a fresh starter without overwriting a saved lab."/><TextBox x:Name="Brief" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Padding="0" AutomationProperties.Name="Copyable practice lab instructions"/><TextBlock x:Name="GradeOutput" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="{StaticResource Accent}"/></StackPanel>
             </ScrollViewer>
           </TabItem>
           <TabItem x:Name="ConsoleTab" Header="Console">

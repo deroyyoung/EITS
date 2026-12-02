@@ -62,12 +62,13 @@ public static class Exercises
             Firewall hint: rules are stateless. For each needed protocol, allow {ServiceDeskClients} → {ServiceDeskServer} and the reverse. Do not add an allow-all rule.
             """,
         BranchOutage.Id => BranchOutage.Brief,
+        DnsOutage.First or DnsOutage.Alternate => DnsOutage.Brief,
         SalesDriveLab.Id => SalesDriveLab.Brief,
         _ => "Free build. Load a practice lab from the toolbar to get objectives and automated grading."
     };
     public static LabState Create(string id,bool solved=false) => id switch
     {
-        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), ServiceDesk=>ServiceDeskLab(solved), BranchOutage.Id=>BranchOutage.Create(solved), SalesDriveLab.Id=>SalesDriveLab.Create(solved), _=>new LabState()
+        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), ServiceDesk=>ServiceDeskLab(solved), BranchOutage.Id=>BranchOutage.Create(solved), SalesDriveLab.Id=>SalesDriveLab.Create(solved), DnsOutage.First or DnsOutage.Alternate=>DnsOutage.Create(id,solved), _=>new LabState()
     };
     static LabState OfficeLab(bool solved)
     {
@@ -184,6 +185,7 @@ public static class Exercises
     public static IReadOnlyList<GradeItem> Grade(LabState l)
     {
         if(l.Exercise==BranchOutage.Id)return BranchOutage.Grade(l);
+        if(DnsOutage.IsVariant(l.Exercise))return DnsOutage.Grade(l);
         if(l.Exercise==SalesDriveLab.Id)return SalesDriveLab.Grade(l);
         if(l.Exercise==ServiceDesk)return GradeServiceDesk(l);
         var pc=l.Find("PC01"); var srv=l.Find("SRV01"); var n=new NetworkEngine(l); var svc=new WindowsServices(l);

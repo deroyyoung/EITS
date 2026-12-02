@@ -31,6 +31,7 @@ var tests = new (string Name,Action Test)[] {
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("served web image makes a separate simulated HTTP request and persists",WebImageHttp),
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
+    ("DNS variants share the ticket but need different repairs and preserve saved progress",DnsOutageVariants),
     ("branch incident separates trunk, lease and DNS faults while keeping guests blocked",BranchIncident),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
     ("ticket queue lifecycle, notes, resolution and save/reopen",Tickets),
@@ -1012,6 +1013,52 @@ static void ShellSafety()
     T(!LabShell.IsSecret("help"));T(shell.Run(a,"subnet 10.77.10.129/26").StartsWith("10.77.10.128/26"));
     T(shell.Run(a,"signin \"broken").StartsWith("ERROR:"));
 }
+static void DnsOutageVariants()
+{
+    Eq(DnsOutage.Brief,Exercises.Brief(DnsOutage.First));
+    Eq(DnsOutage.Brief,Exercises.Brief(DnsOutage.Alternate));
+    Eq(DnsOutage.Alternate,DnsOutage.Next(DnsOutage.First));
+    Eq(DnsOutage.First,DnsOutage.Next(DnsOutage.Alternate));
+    var a=Exercises.Create(DnsOutage.First);
+    var b=Exercises.Create(DnsOutage.Alternate);
+    T(Exercises.Grade(a).SequenceEqual(Exercises.Grade(b)));
+    foreach(var lab in new[]{a,b})
+    {
+        var pc=lab.Find("PC01")!;var web=new WebSimulation(lab);
+        var before=Persistence.Encode(lab);var revision=lab.Revision;
+        Eq(WebOutcome.Ok,web.Open(pc,DnsOutage.PortalIp).Outcome);
+        Eq(WebOutcome.DnsFailed,web.Open(pc,DnsOutage.Portal).Outcome);
+        Eq(2,Exercises.Grade(lab).Count(x=>x.Pass));
+        Eq(before,Persistence.Encode(lab)); Eq(revision,lab.Revision);
+        T(lab.Events.Count==0);
+    }
+    var pcA=a.Find("PC01")!;
+    var fwB=b.Find("FW01")!;
+    Eq(DnsOutage.PortalIp,b.Find("PC01")!.Network.Dns);
+    T(pcA.Network.Dns!=DnsOutage.PortalIp);
+    var repairs=a.Find("FW01")!.Rules.Where(r=>r.Protocol==Traffic.Dns).ToArray();
+    pcA.Network.Dns=DnsOutage.PortalIp;
+    T(Exercises.Grade(a).All(x=>x.Pass));
+    T(!Exercises.Grade(b).All(x=>x.Pass));
+    fwB.Rules.AddRange(repairs);
+    T(Exercises.Grade(b).All(x=>x.Pass));
+    foreach(var repaired in new[]{a,b})
+    {
+        var saved=Persistence.Encode(repaired);
+        var reopen=Persistence.Decode(saved);
+        Eq(repaired.Exercise,reopen.Exercise);
+        T(Exercises.Grade(reopen).All(x=>x.Pass));
+        var fresh=Exercises.Create(DnsOutage.Next(reopen.Exercise));
+        T(fresh.Exercise!=reopen.Exercise);
+        Eq(2,Exercises.Grade(fresh).Count(x=>x.Pass));
+        Eq(saved,Persistence.Encode(repaired));
+    }
+    // Changing only the client configuration cannot bypass the blocked case.
+    var blocked=Exercises.Create(DnsOutage.Alternate);
+    blocked.Find("PC01")!.Network.Dns=DnsOutage.PortalIp;
+    Eq(2,Exercises.Grade(blocked).Count(x=>x.Pass));
+}
+
 static void Events()
 {
     var(l,_,_,_)=Happy();var revision=l.Revision;_ = Exercises.Grade(l);Eq(revision,l.Revision);
