@@ -128,3 +128,7 @@ Restore the Git bundle with:
 Use .NET 8 SDK version 8.0.428 or a later supported .NET 8 servicing SDK. Run the WPF app on Windows with dotnet run --project src/Eits.Desktop -c Release. The core and tests run on Linux. WPF can be compiled from Linux but must be launched on Windows.
 
 Use scripts/package.sh with Bash, .NET SDK, Python 3 and NSIS 3 to cross-publish to artifacts/win-x64 and create the per-user installer. scripts/Verify-Windows.ps1 runs an install/startup/uninstall test in a clean Windows account. See docs/PROGRESS.md for verification status and CLAUDE.md for agent collaboration.
+
+
+### Router-on-a-stick
+Use one cable between a router and a switch. Set the switch port to trunk and allow the VLANs you want to route; put hosts in access ports in those VLANs. In the router Console, use `enable`, `configure terminal`, `interface Gi0/0.10`, `encapsulation dot1q 10`, and `ip address 10.10.10.1 255.255.255.0`. Repeat for a second VLAN (for example, `Gi0/0.20` with tag 20 and address `10.10.20.1`). Set each host's gateway to its own VLAN's router address, then try a ping across VLANs. `show ip interface brief` and `show ip route` list the subinterfaces and connected routes. Use `shutdown`/ `no shutdown` on a subinterface or its physical parent; use `no interface Gi0/0.10` to remove one. The suffix and tag must match in EITS. No native VLAN is simulated on trunks; existing untagged router interfaces on access ports still work. Save the lab to retain these settings.

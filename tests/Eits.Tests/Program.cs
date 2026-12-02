@@ -12,6 +12,8 @@ var tests = new (string Name,Action Test)[] {
     ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
     ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
     ("router CLI static route affects simulated forwarding",RouterRouteConsole),
+    ("tagged router subinterfaces route both ways and obey trunk membership",RouterOnAStick),
+    ("router subinterface save imports reject duplicate tags and wrong devices",RouterSubinterfaceInvalid),
     ("switch CLI modes, port status, VLAN and trunk views read the shared lab",SwitchConsoleViews),
     ("switch CLI access VLAN, trunk and shutdown change simulated forwarding and persist",SwitchConsoleForwarding),
     ("switch CLI rejects malformed VLANs, ports and modes without changing the lab",SwitchConsoleRejects),
@@ -65,6 +67,73 @@ static void Reject(Action a)
 {
     try{a();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException or JsonException or ArgumentException){return;}
     throw new Exception("Expected rejection.");
+}
+static void RouterOnAStick()
+{
+    var lab=new LabState();
+    var router=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    var a=lab.Add(DeviceKind.Computer,0,0);var b=lab.Add(DeviceKind.Server,0,0);
+    var trunk=lab.Connect(router,sw);
+    trunk.At(sw.Id).TaggedVlans=[10,20];
+    lab.Connect(a,sw).At(sw.Id).AccessVlan=10;
+    lab.Connect(b,sw).At(sw.Id).AccessVlan=20;
+    a.Network.IPv4="10.10.10.50";a.Network.Gateway4="10.10.10.1";
+    b.Network.IPv4="10.10.20.50";b.Network.Gateway4="10.10.20.1";
+    var net=new NetworkEngine(lab);
+    T(!net.Send(a,b.Network.IPv4).Success);
+    var cli=new RouterConsole(lab,router);
+    void Cmd(string line){var reply=cli.Execute(line);T(reply.Succeeded,reply.Text);}
+    Cmd("enable");Cmd("configure terminal");Cmd("interface Gi0/0.10");
+    T(!cli.Execute("ip address 10.10.10.1 255.255.255.0").Succeeded);
+    T(!cli.Execute("encapsulation dot1q 20").Succeeded);
+    Cmd("encapsulation dot1q 10");Cmd("ip address 10.10.10.1 255.255.255.0");
+    Cmd("interface GigabitEthernet0/0.20");Cmd("encapsulation dot1q 20");Cmd("ip address 10.10.20.1 255.255.255.0");
+    var ping=net.Send(a,b.Network.IPv4);
+    T(ping.Success,ping.Message);
+    T(ping.Trace.Any(x=>x.Contains("802.1Q VLAN 10")));
+    T(ping.Steps.Any(x=>x.Stage==PacketStage.Reply && x.DeviceId==b.Id));
+    T(net.Send(b,a.Network.IPv4).Success);
+    T(cli.Routes().Any(row=>row.Destination=="10.10.20.0/24" && row.Interface=="Gi0/0.20"));
+    Eq("",trunk.At(router.Id).Network.IPv4);
+
+    b.Network.Gateway4="";
+    var failed=net.Send(a,b.Network.IPv4);
+    T(!failed.Success && failed.Message.StartsWith("Reply failed:"));
+    b.Network.Gateway4="10.10.20.1";
+    trunk.At(sw.Id).TaggedVlans.Remove(20);
+    T(!net.Send(a,b.Network.IPv4).Success);
+    trunk.At(sw.Id).TaggedVlans.Add(20);
+    Cmd("shutdown");
+    T(!net.Send(a,b.Network.IPv4).Success);
+    T(net.Send(a,"10.10.10.1").Success);
+    Cmd("no shutdown");
+    Cmd("interface Gi0/0"); Cmd("shutdown");
+    T(!net.Send(a,"10.10.10.1").Success);
+    Cmd("no shutdown");Cmd("end");
+    T(cli.Execute("show ip interface brief").Text.Contains("Gi0/0.20"));
+
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    var second=new RouterConsole(reopened,reopened.Get(router.Id));
+    T(new NetworkEngine(reopened).Send(reopened.Get(a.Id),b.Network.IPv4).Success);
+    T(second.Execute("show ip route").Text.Contains("Gi0/0.20"));
+    T(second.Execute("enable").Succeeded);
+    T(second.Execute("configure terminal").Succeeded);
+    T(second.Execute("no interface Gi0/0.20").Succeeded);
+    T(!new NetworkEngine(reopened).Send(reopened.Get(a.Id),b.Network.IPv4).Success);
+}
+static void RouterSubinterfaceInvalid()
+{
+    var lab=new LabState();var r=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    var cable=lab.Connect(r,sw);
+    cable.At(r.Id).Subinterfaces=[new(){Vlan=10},new(){Vlan=10}];
+    Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    cable.At(r.Id).Subinterfaces=[new(){Vlan=4095}];
+    Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    cable.At(r.Id).Subinterfaces=[new(){Vlan=10,Network=new(){IPv4="2001:db8::1"}}];
+    Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    cable.At(r.Id).Subinterfaces=null;
+    cable.At(sw.Id).Subinterfaces=[new(){Vlan=10}];
+    Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
 }
 static void SalesDriveWorkflow()
 {

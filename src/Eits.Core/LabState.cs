@@ -36,11 +36,20 @@ public sealed class Device
     [JsonIgnore] public string SignedIn { get; set; } = "";
     [JsonIgnore] public bool IsGateway => Kind is DeviceKind.Router or DeviceKind.Firewall;
 }
+public sealed class VlanSubinterface
+{
+    public const int MaxPerPort = 128;
+    public int Vlan { get; init; }
+    public bool Enabled { get; set; } = true;
+    public Addressing Network { get; set; } = new();
+}
 public sealed class Port
 {
     public bool Enabled { get; set; } = true;
     public int AccessVlan { get; set; } = 1;
     public List<int> TaggedVlans { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<VlanSubinterface>? Subinterfaces { get; set; }
     public Addressing Network { get; set; } = new();
 }
 public sealed class Link

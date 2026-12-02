@@ -44,7 +44,8 @@ public static class Persistence
         var pcIds=lab.Devices.Where(d=>d.Kind==DeviceKind.Computer).Select(d=>d.Id).ToHashSet();
         if (lab.Devices.Any(d=>d.Server.Mail is { } mail && mail.Mailboxes.Any(b=>!pcIds.Contains(b.PcId))))
             throw new InvalidDataException("A lab mailbox is not assigned to a valid PC.");
-        if (lab.Links.Any(l => l is null || l.Id == Guid.Empty || l.A == l.B || !ids.Contains(l.A) || !ids.Contains(l.B) || !ValidPort(l.PortA) || !ValidPort(l.PortB)) ||
+        var routers=lab.Devices.Where(d=>d.Kind==DeviceKind.Router).Select(d=>d.Id).ToHashSet();
+        if (lab.Links.Any(l => l is null || l.Id == Guid.Empty || l.A == l.B || !ids.Contains(l.A) || !ids.Contains(l.B) || !ValidPort(l.PortA,routers.Contains(l.A)) || !ValidPort(l.PortB,routers.Contains(l.B))) ||
             lab.Links.Select(l => l.Id).Distinct().Count() != lab.Links.Count ||
             lab.Links.Select(l => l.A.CompareTo(l.B) <= 0 ? (l.A,l.B) : (l.B,l.A)).Distinct().Count() != lab.Links.Count ||
             lab.Devices.Any(d => !d.IsGateway && d.Kind != DeviceKind.Switch && lab.Links.Count(l => l.Has(d.Id)) > 1) ||
@@ -54,7 +55,21 @@ public static class Persistence
             throw new InvalidDataException("Lab contains an invalid ticket.");
         return lab;
     }
-    static bool ValidPort(Port? p) => p is not null && p.AccessVlan is >= 1 and <= 4094 && p.TaggedVlans is not null && p.TaggedVlans.All(v => v is >= 1 and <= 4094) && p.Network is not null && ValidAddress(p.Network);
+    static bool ValidPort(Port? p,bool router) => p is not null && p.AccessVlan is >= 1 and <= 4094 && p.TaggedVlans is not null && p.TaggedVlans.All(v => v is >= 1 and <= 4094) && p.Network is not null && ValidAddress(p.Network) &&
+        (p.Subinterfaces is null || router && p.Subinterfaces.Count<=VlanSubinterface.MaxPerPort &&
+         p.Subinterfaces.All(s=>s is not null && s.Vlan is >=1 and <=4094 && s.Network is not null && ValidTaggedAddress(s.Network)) &&
+         p.Subinterfaces.Select(s=>s.Vlan).Distinct().Count()==p.Subinterfaces.Count);
+    static bool ValidTaggedAddress(Addressing a)
+    {
+        static bool OptionalIp(string text,System.Net.Sockets.AddressFamily family) =>
+            text.Length==0 || IpMath.Parse(text,out var ip) && ip.AddressFamily==family;
+        return ValidAddress(a) &&
+            OptionalIp(a.IPv4,System.Net.Sockets.AddressFamily.InterNetwork) &&
+            OptionalIp(a.Gateway4,System.Net.Sockets.AddressFamily.InterNetwork) &&
+            OptionalIp(a.IPv6,System.Net.Sockets.AddressFamily.InterNetworkV6) &&
+            OptionalIp(a.Gateway6,System.Net.Sockets.AddressFamily.InterNetworkV6) &&
+            (a.Dns.Length==0 || IpMath.Parse(a.Dns,out _));
+    }
     static bool ValidAddress(Addressing a) => a.IPv4 is not null && a.IPv6 is not null && a.Gateway4 is not null && a.Gateway6 is not null && a.Dns is not null && a.Prefix4 is >= 0 and <= 32 && a.Prefix6 is >= 0 and <= 128;
     public static LabState Read(string path)
     {
