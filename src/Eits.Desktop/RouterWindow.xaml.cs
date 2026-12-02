@@ -47,8 +47,8 @@ public partial class RouterWindow : Window
     void ApplyClick(object sender,RoutedEventArgs e)
     {
         if(PortList.SelectedItem is not RouterConsole.InterfaceInfo port)return;
-        if(!int.TryParse(Prefix.Text,NumberStyles.None,CultureInfo.InvariantCulture,out var prefix))
-        { Feedback.Text="Enter a prefix length from 0 to 32.";return; }
+        if(!IpMath.TryIPv4Prefix(Prefix.Text.Trim(),out var prefix))
+        { Feedback.Text="Enter an IPv4 prefix (0–32) or contiguous dotted-decimal mask.";return; }
         try
         {
             console.ConfigureInterface(port.Alias,Address.Text.Trim(),prefix,EnabledPort.IsChecked==true);

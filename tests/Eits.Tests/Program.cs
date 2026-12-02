@@ -3,6 +3,9 @@ using Eits.Core;
 using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
+    ("router startup config preserves routes, address and safe hostname reload",RouterStartupConfig),
+    ("switch startup config restores by link identity and survives save",SwitchStartupConfig),
+    ("router reload restores tagged config and leaves peer ARP transient",TaggedStartupConfig),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
     ("endpoint and cable validation",ValidateTopology),
     ("same VLAN IPv4 and IPv6 and disabled port",SameVlan),
@@ -12,6 +15,8 @@ var tests = new (string Name,Action Test)[] {
     ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
     ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
     ("router CLI static route affects simulated forwarding",RouterRouteConsole),
+    ("tagged router subinterfaces route both ways and obey trunk membership",RouterOnAStick),
+    ("router subinterface save imports reject duplicate tags and wrong devices",RouterSubinterfaceInvalid),
     ("switch CLI modes, port status, VLAN and trunk views read the shared lab",SwitchConsoleViews),
     ("switch CLI access VLAN, trunk and shutdown change simulated forwarding and persist",SwitchConsoleForwarding),
     ("switch CLI rejects malformed VLANs, ports and modes without changing the lab",SwitchConsoleRejects),
@@ -20,6 +25,8 @@ var tests = new (string Name,Action Test)[] {
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
+    ("explicit packets learn scoped ARP next hops and stable MACs",ArpBehavior),
+    ("contiguous IPv4 masks normalize",IPv4MaskInputs),
     ("packet steps follow the topology and locate failures",PacketSteps),
     ("Office lab starter and complete console workflow",Office),
     ("DNS/DHCP lab grades repair stages and save/reopen",ClientConnectivity),
@@ -120,6 +127,238 @@ static void DirectoryRecycle()
     Eq(1,loadedSvc.GetDeletedAccounts(loadedServer).Count);
 }
 
+static void RouterOnAStick()
+{
+    var lab=new LabState();
+    var router=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    var a=lab.Add(DeviceKind.Computer,0,0);var b=lab.Add(DeviceKind.Server,0,0);
+    var trunk=lab.Connect(router,sw);
+    trunk.At(sw.Id).TaggedVlans=[10,20];
+    lab.Connect(a,sw).At(sw.Id).AccessVlan=10;
+    lab.Connect(b,sw).At(sw.Id).AccessVlan=20;
+    a.Network.IPv4="10.10.10.50";a.Network.Gateway4="10.10.10.1";
+    b.Network.IPv4="10.10.20.50";b.Network.Gateway4="10.10.20.1";
+    var net=new NetworkEngine(lab);
+    T(!net.Send(a,b.Network.IPv4).Success);
+    var cli=new RouterConsole(lab,router);
+    void Cmd(string line){var reply=cli.Execute(line);T(reply.Succeeded,reply.Text);}
+    Cmd("enable");Cmd("configure terminal");Cmd("interface Gi0/0.10");
+    T(!cli.Execute("ip address 10.10.10.1 255.255.255.0").Succeeded);
+    T(!cli.Execute("encapsulation dot1q 20").Succeeded);
+    Cmd("encapsulation dot1q 10");Cmd("ip address 10.10.10.1 255.255.255.0");
+    Cmd("interface GigabitEthernet0/0.20");Cmd("encapsulation dot1q 20");Cmd("ip address 10.10.20.1 255.255.255.0");
+    var ping=net.Send(a,b.Network.IPv4);
+    T(ping.Success,ping.Message);
+    T(ping.Trace.Any(x=>x.Contains("802.1Q VLAN 10")));
+    T(ping.Steps.Any(x=>x.Stage==PacketStage.Reply && x.DeviceId==b.Id));
+    T(net.Send(b,a.Network.IPv4).Success);
+    T(cli.Routes().Any(row=>row.Destination=="10.10.20.0/24" && row.Interface=="Gi0/0.20"));
+    Eq("",trunk.At(router.Id).Network.IPv4);
+
+    b.Network.Gateway4="";
+    var failed=net.Send(a,b.Network.IPv4);
+    T(!failed.Success && failed.Message.StartsWith("Reply failed:"));
+    b.Network.Gateway4="10.10.20.1";
+    trunk.At(sw.Id).TaggedVlans.Remove(20);
+    T(!net.Send(a,b.Network.IPv4).Success);
+    trunk.At(sw.Id).TaggedVlans.Add(20);
+    Cmd("shutdown");
+    T(!net.Send(a,b.Network.IPv4).Success);
+    T(net.Send(a,"10.10.10.1").Success);
+    Cmd("no shutdown");
+    Cmd("interface Gi0/0"); Cmd("shutdown");
+    T(!net.Send(a,"10.10.10.1").Success);
+    Cmd("no shutdown");Cmd("end");
+    T(cli.Execute("show ip interface brief").Text.Contains("Gi0/0.20"));
+
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    var second=new RouterConsole(reopened,reopened.Get(router.Id));
+    T(new NetworkEngine(reopened).Send(reopened.Get(a.Id),b.Network.IPv4).Success);
+    T(second.Execute("show ip route").Text.Contains("Gi0/0.20"));
+    T(second.Execute("enable").Succeeded);
+    T(second.Execute("configure terminal").Succeeded);
+    T(second.Execute("no interface Gi0/0.20").Succeeded);
+    T(!new NetworkEngine(reopened).Send(reopened.Get(a.Id),b.Network.IPv4).Success);
+}
+static void RouterSubinterfaceInvalid()
+{
+    var lab=new LabState();var r=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    var cable=lab.Connect(r,sw);
+    cable.At(r.Id).Subinterfaces=[new(){Vlan=10},new(){Vlan=10}];
+    Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    cable.At(r.Id).Subinterfaces=[new(){Vlan=4095}];
+    Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    cable.At(r.Id).Subinterfaces=[new(){Vlan=10,Network=new(){IPv4="2001:db8::1"}}];
+    Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    cable.At(r.Id).Subinterfaces=null;
+    cable.At(sw.Id).Subinterfaces=[new(){Vlan=10}];
+    Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+}
+static void IPv4MaskInputs()
+{
+    foreach(var prefix in Enumerable.Range(0,33))
+    {
+        T(IpMath.TryIPv4Prefix(IpMath.IPv4Mask(prefix),out var bits));Eq(prefix,bits);
+    }
+    T(IpMath.TryIPv4Prefix("/26",out var slash));Eq(26,slash);
+    T(!IpMath.TryIPv4Prefix("255.0.255.0",out _));
+    T(!IpMath.TryIPv4Prefix("255.255.255.193",out _));
+    T(!IpMath.TryIPv4Prefix("ffff:ffff::",out _));
+    T(!IpMath.TryIPv4Prefix("33",out _));
+    var shell=new LabShell(new());
+    var cidr=shell.Run(null,"subnet 10.77.10.129/26");
+    Eq(cidr,shell.Run(null,"subnet 10.77.10.129 255.255.255.192"));
+    T(cidr.StartsWith("10.77.10.128/26"));
+    T(shell.Run(null,"subnet 10.77.10.129 255.0.255.0").StartsWith("ERROR:"));
+}
+static void ArpBehavior()
+{
+    var lab=new LabState();
+    var router=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    var a=lab.Add(DeviceKind.Computer,0,0);var b=lab.Add(DeviceKind.Server,0,0);
+    var trunk=lab.Connect(router,sw);
+    trunk.At(sw.Id).TaggedVlans=[10,20];
+    trunk.At(router.Id).Subinterfaces=[
+        new(){Vlan=10,Network=new(){IPv4="10.10.10.1"}},
+        new(){Vlan=20,Network=new(){IPv4="10.10.20.1"}}
+    ];
+    lab.Connect(a,sw).At(sw.Id).AccessVlan=10;
+    lab.Connect(b,sw).At(sw.Id).AccessVlan=20;
+    a.Network.IPv4="10.10.10.50";a.Network.Gateway4="10.10.10.1";
+    b.Network.IPv4="10.10.20.50";b.Network.Gateway4="10.10.20.1";
+    var net=new NetworkEngine(lab);var shell=new LabShell(lab);
+    var aMac=AdapterMac.Of(net.Adapters(a).Single());
+    var routerMac=AdapterMac.Of(net.Adapters(router).First());
+    T(aMac!=routerMac);T(net.Adapters(router).All(i=>AdapterMac.Of(i)==routerMac));
+    T(shell.Run(a,"getmac").Contains(aMac));T(shell.Run(a,"ipconfig /all").Contains(aMac));
+    T(net.Send(a,b.Network.IPv4).Success);Eq(0,net.ArpEntries(a).Count);
+    T(shell.Run(a,"ping SRV01").StartsWith("PASS"));
+    var gateway=net.ArpEntries(a).Single();
+    Eq("10.10.10.1",gateway.Address);Eq(routerMac,gateway.PhysicalAddress);
+    T(shell.Run(a,"arp -a").Contains("dynamic"));
+    Eq("Gi0/0.10",net.ArpEntries(router).Single(r=>r.Address==a.Network.IPv4).Adapter);
+    Eq("Gi0/0.20",net.ArpEntries(router).Single(r=>r.Address==b.Network.IPv4).Adapter);
+    var clash=lab.Add(DeviceKind.Computer,0,0);
+    var clashPort=lab.Connect(clash,sw).At(sw.Id);
+    clash.Network.IPv4=gateway.Address;clashPort.AccessVlan=20;
+    T(net.Send(a,b.Network.IPv4,learnArp:true).Success);Eq(1,net.ArpEntries(a).Count);
+    clashPort.AccessVlan=10;
+    Eq(0,net.ArpEntries(a).Count);
+    T(net.Send(a,b.Network.IPv4,learnArp:true).Message.Contains("duplicate"));
+    Eq(0,net.ArpEntries(a).Count);
+    clashPort.AccessVlan=20;
+    Eq(0,net.ArpEntries(a).Count);
+    T(net.Send(a,b.Network.IPv4,learnArp:true).Success);
+    var reopened=Persistence.Decode(Persistence.Encode(lab));var other=new NetworkEngine(reopened);
+    Eq(aMac,AdapterMac.Of(other.Adapters(reopened.Get(a.Id)).Single()));
+    Eq(routerMac,AdapterMac.Of(other.Adapters(reopened.Get(router.Id)).First()));
+    Eq(0,other.ArpEntries(reopened.Get(a.Id)).Count);
+}
+static void RouterStartupConfig()
+{
+    var l=new LabState();var r=l.Add(DeviceKind.Router,0,0);var sw=l.Add(DeviceKind.Switch,0,0);
+    T(!Persistence.Encode(l).Contains("\"StartupConfig\""));
+    var cable=l.Connect(r,sw);var port=cable.At(r.Id);var cli=new RouterConsole(l,r);
+    T(!cli.Execute("copy running-config startup-config").Succeeded);
+    T(cli.Execute("enable").Succeeded);
+    T(!cli.Execute("reload confirm").Succeeded);
+    T(!cli.Execute("show startup-config").Succeeded);
+    port.Network.IPv4="10.1.1.1";port.Network.IPv6="2001:db8:1::1";port.Network.Prefix6=64;
+    r.Routes=[new("10.2.0.0/16","10.1.1.2"),new("2001:db8:2::/64","2001:db8:1::2")];
+    var initial=r.Name;
+    T(cli.Execute("show running-config").Text.Contains("10.2.0.0/16"));
+    T(cli.Execute("copy running-config startup-config").Succeeded);
+    port.Network.IPv4="10.1.1.7";port.Enabled=false;r.Routes.Clear();r.Name="Modified";
+    T(cli.Execute("show startup-config").Text.Contains("10.1.1.1"));
+    T(cli.Execute("reload").Text.Contains("reload confirm"));Eq("10.1.1.7",port.Network.IPv4);
+    var conflict=l.Add(DeviceKind.Computer,0,0);conflict.Name=initial.ToLowerInvariant();
+    var before=Persistence.Encode(l);
+    T(!cli.Execute("reload confirm").Succeeded);Eq(before,Persistence.Encode(l));
+    conflict.Name="Safe";
+    T(cli.Execute("reload confirm").Succeeded);Eq(initial+">",cli.Prompt);
+    Eq("10.1.1.1",port.Network.IPv4);Eq("2001:db8:1::1",port.Network.IPv6);
+    Eq(2,r.Routes.Count);T(port.Enabled);
+    r.Routes.Clear();port.Network.IPv4="10.1.1.9";
+    Eq(2,r.StartupConfig!.Routes.Count);Eq("10.1.1.1",r.StartupConfig.Ports.Single().Network.IPv4);
+}
+static void SwitchStartupConfig()
+{
+    var l=new LabState();var sw=l.Add(DeviceKind.Switch,0,0);var a=l.Add(DeviceKind.Computer,0,0);
+    var b=l.Add(DeviceKind.Router,0,0);var c=l.Add(DeviceKind.Server,0,0);
+    var gone=l.Connect(sw,a);var kept=l.Connect(sw,b);var port=kept.At(sw.Id);
+    port.AccessVlan=11;port.TaggedVlans=[10,20];port.Enabled=false;
+    var cli=new SwitchConsole(l,sw);T(cli.Execute("enable").Succeeded);
+    T(cli.Execute("copy running-config startup-config").Succeeded);
+    l.Links.Remove(gone);
+    var fresh=l.Connect(sw,c);fresh.At(sw.Id).AccessVlan=99;
+    port.AccessVlan=2;port.TaggedVlans.Clear();port.Enabled=true;
+    kept.At(b.Id).Network.IPv4="10.9.8.7";
+    var loaded=Persistence.Decode(Persistence.Encode(l));var reopened=loaded.Get(sw.Id);
+    var second=new SwitchConsole(loaded,reopened);T(second.Execute("enable").Succeeded);
+    var read=second.Execute("show startup-config");
+    T(read.Succeeded&&read.Text.Contains("Removed cable")&&read.Text.Contains("10,20"));
+    var reply=second.Execute("reload confirm");
+    T(reply.Succeeded&&reply.Text.Contains("skipped 1 removed")&&reply.Text.Contains("left 1 new"));
+    var restored=loaded.Links.Single(x=>x.Id==kept.Id);
+    Eq(11,restored.At(sw.Id).AccessVlan);Eq("10,20",string.Join(",",restored.At(sw.Id).TaggedVlans));
+    T(!restored.At(sw.Id).Enabled);Eq("10.9.8.7",restored.At(b.Id).Network.IPv4);
+    Eq(99,loaded.Links.Single(x=>x.Id==fresh.Id).At(sw.Id).AccessVlan);
+    Eq(2,loaded.Links.Count);
+    var cfg=reopened.StartupConfig!;
+    cfg.Ports.Add(cfg.Ports[0]);
+    Reject(()=>Persistence.Decode(Persistence.Encode(loaded)));
+    cfg.Ports.RemoveAt(cfg.Ports.Count-1);
+    reopened.StartupConfig=cfg with {Routes=[new("not a route","?")]};
+    Reject(()=>Persistence.Decode(Persistence.Encode(loaded)));
+    reopened.StartupConfig=null;loaded.Get(a.Id).StartupConfig=cfg;
+    Reject(()=>Persistence.Decode(Persistence.Encode(loaded)));
+}
+static void TaggedStartupConfig()
+{
+    var lab=new LabState();
+    var r=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    var pc=lab.Add(DeviceKind.Computer,0,0);
+    var link=lab.Connect(r,sw);var local=link.At(r.Id);var peer=link.At(sw.Id);
+    peer.TaggedVlans=[10,20];
+    lab.Connect(pc,sw).At(sw.Id).AccessVlan=10;
+    pc.Network.IPv4="10.10.10.50";pc.Network.Gateway4="10.10.10.1";
+    local.Network.IPv4="172.16.1.1";
+    local.Subinterfaces=[
+        new(){Vlan=10,Network=new(){IPv4="10.10.10.1",Prefix4=26}},
+        new(){Vlan=20,Enabled=false,Network=new(){IPv4="10.10.20.1"}}];
+    var net=new NetworkEngine(lab);
+    T(net.Send(pc,"10.10.10.1",learnArp:true).Success);
+    Eq(1,net.ArpEntries(pc).Count);Eq(1,net.ArpEntries(r).Count);
+    var cli=new RouterConsole(lab,r);T(cli.Execute("enable").Succeeded);
+    T(cli.Execute("copy running-config startup-config").Succeeded);
+    Eq(1,net.ArpEntries(r).Count);
+    T(cli.Execute("reload confirm").Succeeded);
+    Eq(0,net.ArpEntries(r).Count);Eq(1,net.ArpEntries(pc).Count);
+    local.Subinterfaces![0].Network.IPv4="10.10.10.2"; local.Subinterfaces[0].Enabled=false;
+    local.Subinterfaces.RemoveAt(1);local.Subinterfaces.Add(new(){Vlan=30});
+    peer.TaggedVlans.Add(30);link.Enabled=false;
+    var restored=Persistence.Decode(Persistence.Encode(lab));
+    var rr=restored.Get(r.Id);var second=new RouterConsole(restored,rr);T(second.Execute("enable").Succeeded);
+    var saved=second.Execute("show startup-config").Text;
+    T(saved.Contains("interface Gi0/0.10\n encapsulation dot1q 10\n ip address 10.10.10.1/26\n no shutdown"));
+    T(saved.Contains("interface Gi0/0.20\n encapsulation dot1q 20\n ip address 10.10.20.1/24\n shutdown"));
+    T(second.Execute("reload confirm").Succeeded);
+    var reopened=restored.Links.Single(l=>l.Id==link.Id);var myPort=reopened.At(r.Id);
+    T(myPort.Enabled);Eq("172.16.1.1",myPort.Network.IPv4);T(!reopened.Enabled);
+    Eq("10,20,30",string.Join(",",reopened.At(sw.Id).TaggedVlans));
+    Eq(2,myPort.Subinterfaces!.Count);var sub=myPort.Subinterfaces[0];
+    Eq(10,sub.Vlan);Eq("10.10.10.1",sub.Network.IPv4);Eq(26,sub.Network.Prefix4);T(sub.Enabled);
+    Eq(20,myPort.Subinterfaces[1].Vlan);T(!myPort.Subinterfaces[1].Enabled);
+    var reopenedNet=new NetworkEngine(restored);
+    Eq(0,reopenedNet.ArpEntries(rr).Count);Eq(0,reopenedNet.ArpEntries(restored.Get(pc.Id)).Count);
+    reopened.Enabled=true;T(reopenedNet.Send(restored.Get(pc.Id),"10.10.10.1",learnArp:true).Success);
+    sub.Network.IPv4="10.10.10.3";
+    var snapshot=rr.StartupConfig!.Ports.Single().Subinterfaces!;
+    Eq("10.10.10.1",snapshot[0].Network.IPv4);snapshot.Add(new(){Vlan=10});
+    T(second.Execute("enable").Succeeded);
+    T(!second.Execute("reload confirm").Succeeded);Eq("10.10.10.3",sub.Network.IPv4);
+    Reject(()=>Persistence.Decode(Persistence.Encode(restored)));
+}
 static void SalesDriveWorkflow()
 {
     var lab=Exercises.Create(SalesDriveLab.Id);
