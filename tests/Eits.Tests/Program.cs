@@ -3,6 +3,7 @@ using Eits.Core;
 using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
+    ("offline help searches and allows only bundled official references",StudyHelp),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
     ("endpoint and cable validation",ValidateTopology),
     ("same VLAN IPv4 and IPv6 and disabled port",SameVlan),
@@ -1012,6 +1013,23 @@ static void ShellSafety()
     T(!LabShell.IsSecret("help"));T(shell.Run(a,"subnet 10.77.10.129/26").StartsWith("10.77.10.128/26"));
     T(shell.Run(a,"signin \"broken").StartsWith("ERROR:"));
 }
+static void StudyHelp()
+{
+    var docs=StudyCatalog.Search(StudySection.Documentation,"");
+    var tutorials=StudyCatalog.Search(StudySection.Tutorials,"");
+    T(docs.Count>=10 && tutorials.Count==4);
+    T(docs.All(x=>x.Reference is {} r && StudyCatalog.IsBundledReference(r.Address)));
+    T(tutorials.All(x=>x.Reference is null && x.Body.Contains("Expected:",StringComparison.Ordinal)));
+    Eq("IPv4 subnets and CIDR",StudyCatalog.Search(StudySection.Documentation,"CIDR gateway").First().Title);
+    Eq("Save a lab and reopen it",StudyCatalog.Search(StudySection.Tutorials,"save REOPEN").Single().Title);
+    Eq(0,StudyCatalog.Search(StudySection.Tutorials,"BGP").Count);
+    T(StudyCatalog.Search(StudySection.Documentation,"BGP").Single().Support.StartsWith("Study only:",StringComparison.Ordinal));
+    foreach(var bad in new[]{"file:///tmp/doc", "https://learn.microsoft.com.evil.test/", "https://attacker@learn.microsoft.com/",
+                             "https://learn.microsoft.com/en-us/windows-server/networking/dns/dns-overview?redirect=1",
+                             "http://www.rfc-editor.org/info/rfc826/", "https://www.rfc-editor.org/info/rfc826/#x"})
+        T(!StudyCatalog.IsBundledReference(bad));
+}
+
 static void Events()
 {
     var(l,_,_,_)=Happy();var revision=l.Revision;_ = Exercises.Grade(l);Eq(revision,l.Revision);

@@ -132,6 +132,16 @@ public partial class MainWindow : Window
         window.ShowDialog();
         UpdateLog();Titles();
     }
+    void StudyDocumentationClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Documentation);
+    void StudyTutorialsClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Tutorials);
+    void OpenStudy(StudySection section)
+    {
+        var window=new StudyWindow(section){Owner=this};
+        var area=SystemParameters.WorkArea;
+        window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,area.Width-28));
+        window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,area.Height-28));
+        window.ShowDialog();
+    }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if (!CanReplace()) return;
@@ -716,6 +726,12 @@ public partial class MainWindow : Window
            !GradeOutput.Text.StartsWith("2 / 6 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("Branch outage did not open or show its expected initial grade.");
         savedRevision=lab.Revision;
+        var documentation=new StudyWindow(StudySection.Documentation);
+        try { documentation.Smoke("CIDR default gateway","IPv4 subnets and CIDR",true); }
+        finally { documentation.Close(); }
+        var tutorials=new StudyWindow(StudySection.Tutorials);
+        try { tutorials.Smoke("save reopen","Save a lab and reopen it",false); }
+        finally { tutorials.Close(); }
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);
         try { tickets.Smoke(); }
