@@ -26,8 +26,8 @@
               <StackPanel x:Name="PortEditor" Margin="0,9,0,0">
                 <TextBlock Text="IPv4 address" Style="{StaticResource Caption}"/>
                 <TextBox x:Name="Address" AutomationProperties.Name="IPv4 address" MaxLength="15" Margin="0,4,0,9"/>
-                <TextBlock Text="Prefix length (0–32)" Style="{StaticResource Caption}"/>
-                <TextBox x:Name="Prefix" AutomationProperties.Name="IPv4 prefix length" MaxLength="2" Margin="0,4,0,2"/>
+                <TextBlock Text="IPv4 prefix or mask" Style="{StaticResource Caption}"/>
+                <TextBox x:Name="Prefix" AutomationProperties.Name="IPv4 prefix or mask" MaxLength="15" Margin="0,4,0,2"/>
                 <CheckBox x:Name="EnabledPort" Content="Administratively enabled"/>
                 <Button x:Name="ApplyInterface" HorizontalAlignment="Left" Click="ApplyClick" Content="Apply interface" Style="{StaticResource Primary}"/>
               </StackPanel>

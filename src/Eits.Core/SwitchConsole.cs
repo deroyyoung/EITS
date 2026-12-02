@@ -20,6 +20,7 @@ public sealed class SwitchConsole
     /// <summary>Upper bound on VLANs a single trunk may list, keeping saved labs and console output small.</summary>
     public const int MaxAllowedVlans = 128;
 
+    readonly StartupConfiguration startup;
     readonly LabState lab;
     readonly Device device;
     readonly PortBinding[] ports;
@@ -31,6 +32,7 @@ public sealed class SwitchConsole
         if (device.Kind != DeviceKind.Switch || !lab.Devices.Contains(device))
             throw new ArgumentException("Select a switch in this lab.", nameof(device));
         this.lab = lab; this.device = device;
+        startup=new(lab,device);
         ports = lab.Links.Where(l => l.Has(device.Id)).Select((l, i) => new PortBinding($"Gi1/0/{i + 1}", l)).ToArray();
     }
 
@@ -41,7 +43,7 @@ public sealed class SwitchConsole
     public string Help => mode switch
     {
         Mode.User => "enable | show interfaces status | show vlan brief | show interfaces trunk | ?",
-        Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show running-config | ?",
+        Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show running-config | show startup-config | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi1/0/n> | exit | end | ?",
         _ => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
              "switchport trunk allowed vlan add|remove <list> | shutdown | no shutdown | exit | end | ?"
@@ -211,6 +213,12 @@ public sealed class SwitchConsole
                 case ["show", "interfaces", "status"] when mode is Mode.User or Mode.Privileged: result = ShowStatus(); break;
                 case ["show", "vlan", "brief"] when mode is Mode.User or Mode.Privileged: result = ShowVlans(); break;
                 case ["show", "interfaces", "trunk"] when mode is Mode.User or Mode.Privileged: result = ShowTrunks(); break;
+                case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
+                case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
+                case ["reload"] when mode==Mode.Privileged:
+                    result="Reload discards unsaved running settings. To restore startup-config, type reload confirm.";break;
+                case ["reload","confirm"] when mode==Mode.Privileged:
+                    result=startup.Reload();mode=Mode.User;selected=null;break;
                 case ["show", "running-config"] when mode == Mode.Privileged: result = ShowRunning(); break;
                 case ["interface", var alias] when mode is Mode.Configuration or Mode.Interface:
                     selected = FindPort(alias); mode = Mode.Interface; result = ""; break;
