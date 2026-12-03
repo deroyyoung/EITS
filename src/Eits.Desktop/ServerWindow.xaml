@@ -202,6 +202,21 @@
             </StackPanel>
             <Button.ContextMenu>
               <ContextMenu x:Name="StartMenu" Placement="Top" Background="#142B4C" Foreground="{StaticResource Text}" BorderBrush="#315584">
+                <!-- The system template paints a separate light icon gutter. Keep the entire launcher dark. -->
+                <ContextMenu.Template>
+                  <ControlTemplate TargetType="{x:Type ContextMenu}">
+                    <Border x:Name="StartMenuSurface" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" Padding="2"
+                            SnapsToDevicePixels="True">
+                      <ScrollViewer x:Name="StartMenuScroll" Focusable="False" CanContentScroll="True"
+                                    HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                        <ItemsPresenter x:Name="ItemsPresenter"
+                                        KeyboardNavigation.DirectionalNavigation="Cycle"
+                                        KeyboardNavigation.TabNavigation="Cycle"/>
+                      </ScrollViewer>
+                    </Border>
+                  </ControlTemplate>
+                </ContextMenu.Template>
                 <MenuItem x:Name="StartManager" Header="Server _Manager" Click="ServerManagerClick"/>
                 <MenuItem x:Name="StartDns" Header="_DNS Manager" Click="OpenToolClick" Tag="dns"/>
                 <MenuItem x:Name="StartDhcp" Header="D_HCP Manager" Click="OpenToolClick" Tag="dhcp"/>

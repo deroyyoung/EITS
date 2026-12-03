@@ -247,6 +247,12 @@ public partial class ServerWindow : Window
         Click(StartButton);
         if(!StartMenu.IsOpen)
             throw new InvalidOperationException("Server Start did not open the launcher.");
+        StartMenu.ApplyTemplate();
+        if(StartMenu.Template.FindName("StartMenuSurface",StartMenu) is not Border surface ||
+           surface.Background is not System.Windows.Media.SolidColorBrush background ||
+           background.Color != System.Windows.Media.Color.FromRgb(0x14,0x2B,0x4C) ||
+           surface.Child is not ScrollViewer { Content: ItemsPresenter })
+            throw new InvalidOperationException("Server Start did not use the full-width dark menu surface.");
         StartManager.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         if(StartMenu.IsOpen || WorkspaceTabs.SelectedItem!=OverviewTab || WorkspaceTabs.Visibility!=Visibility.Visible)
             throw new InvalidOperationException("Start did not open the Server Manager dashboard.");
