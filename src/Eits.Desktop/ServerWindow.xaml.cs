@@ -313,8 +313,8 @@ public partial class ServerWindow : Window
         services.AddUser(server,"smoke-user","Users","SimulatedOnly!");
         if(StartDirectory.Visibility!=Visibility.Visible || StartGroupPolicy.Visibility!=Visibility.Visible)
             throw new InvalidOperationException("Server Start did not expose both management tools.");
-        Verify<DirectoryWindow>(StartDirectory,w=>w.Smoke());
-        Verify<GroupPolicyWindow>(StartGroupPolicy,_=>{});
+        Verify<DirectoryWindow>(StartDirectory,w=>{MainWindow.SmokeWorkspaceContrast(w);w.Smoke();});
+        Verify<GroupPolicyWindow>(StartGroupPolicy,w=>MainWindow.SmokeWorkspaceContrast(w,"LinkOu","ClientPicker"));
         GroupPolicyWindow.RunUiSmoke();
 
         void Verify<T>(MenuItem command,Action<T> check) where T:Window
