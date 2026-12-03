@@ -163,7 +163,11 @@ The offline verifier accepts a bounded, UTF-8, schema-1 JSON manifest with `sche
 
 For an explicitly approved disposable Windows test profile, `scripts/Verify-WindowsUpgrade.ps1` takes two distinct pre-supplied installers, their independently expected SHA-256 digests, a sample lab file, and the `-DisposableWindowsProfile` switch. It checks in-place replacement, both startups, per-user metadata/shortcuts, sample file byte preservation and uninstall. It does not prove that an arbitrary pre-upgrade lab opens in the new build, or select or run any online update channel. It is not run by existing CI.
 
-### Windows-first PC desktop (Option A)
+## Offline study help
+
+Use **Help → Documentation** above the topology for searchable, bundled concept explanations, support notes, and optional official references. **Help → Tutorials** contains separate step-by-step EITS walkthroughs. Reading either section works offline; only clicking an official reference passes its fixed HTTPS address to the default browser.
+
+## Windows-first PC desktop (Option A)
 
 Double-click a PC to sign in. Local practice accounts are `student` (standard user) or `administrator` (local administrator); the invented password for both is `Practice123!`. On a joined PC, select **Domain account** to use the account from your lab. Domain membership by itself does not grant local administrator rights. **Start → Sign out / Switch user** returns to sign-in.
 
