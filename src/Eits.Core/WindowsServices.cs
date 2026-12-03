@@ -42,13 +42,20 @@ public sealed class DirectoryDomain
     public List<DirectoryGroup> Groups { get; set; } = [];
     public List<DirectoryComputer> Computers { get; set; } = [];
     public List<Policy> Policies { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DeletedDirectoryUser>? DeletedUsers { get; set; }
     internal bool Valid() => Name is not null && Ous is not null && Ous.All(x=>x is not null)
         && Users is not null && Users.All(x=>x is not null && x.Name is not null && x.Ou is not null && x.Password is not null)
         && Groups is not null && Groups.All(x=>x is not null && x.Name is not null && x.Users is not null && x.Users.All(u=>u is not null))
         && Computers is not null && Computers.All(x=>x is not null && x.Name is not null && x.Ou is not null)
-        && Policies is not null && Policies.All(x=>x is not null && x.Name is not null && x.Ou is not null && x.Key is not null && x.Value is not null);
+        && Policies is not null && Policies.All(x=>x is not null && x.Name is not null && x.Ou is not null && x.Key is not null && x.Value is not null)
+        && WindowsServices.ValidDirectoryExtras(this);
 }
-public record DirectoryUser(string Name, string Ou, string Password, bool Enabled = true);
+public record DirectoryUser(string Name, string Ou, string Password, bool Enabled = true)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DirectoryProfile? Profile { get; init; }
+}
 public record DirectoryGroup(string Name, List<string> Users);
 public record DirectoryComputer(Guid Id, string Name, string Ou);
 public record Policy(string Name, string Ou, string Key, string Value);
@@ -60,7 +67,7 @@ public record FileShare(string Name)
     public List<Ace> NtfsAcl { get; init; } = [];
 }
 
-public sealed class WindowsServices(LabState lab)
+public sealed partial class WindowsServices(LabState lab)
 {
     readonly NetworkEngine net = new(lab);
     static bool Eq(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
@@ -99,11 +106,8 @@ public sealed class WindowsServices(LabState lab)
     public void AddUser(Device s, string name, string ou, string password)
     {
         var d = DomainOn(s); Name(name); CheckOu(d, ou);
-        Need(password.Length is >= 6 and <= 128, "Use a made-up lab password of 6–128 characters.");
         Need(!d.Users.Any(u=>Eq(u.Name,name)), "User already exists.");
-        var salt = RandomNumberGenerator.GetBytes(16);
-        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 120_000, HashAlgorithmName.SHA256, 32);
-        d.Users.Add(new(name,ou,Convert.ToHexString(salt)+":"+Convert.ToHexString(hash)));
+        d.Users.Add(new(name,ou,HashLabPassword(password)));
         lab.Log(s.Name, $"Created user {name} in {ou}.");
     }
     public void AddGroup(Device s, string name)

@@ -147,7 +147,9 @@ public sealed class WorkstationFiles(LabState lab, Device device)
             if(touch&&!old.IsFolder)return;
             throw new InvalidOperationException("A file or folder already has that name.");
         }
-        if(Disk.Count>=MaxEntries || text.Length>MaxText || lab.Devices.Sum(d=>FileChars(d.LocalFiles)) + target.Length+text.Length>MaxLabChars)
+        // The first write persists the default folders too. Count them before changing the disk.
+        int defaultChars=device.LocalFiles is null?Defaults.Sum(f=>f.Path.Length+f.Text.Length):0;
+        if(Disk.Count>=MaxEntries || text.Length>MaxText || lab.Devices.Sum(d=>FileChars(d.LocalFiles)) + defaultChars+target.Length+text.Length>MaxLabChars)
             throw new InvalidOperationException("Simulated disk limit reached.");
         (device.LocalFiles ??= [..Defaults]).Add(new(target,dir,text));
         lab.Touch();

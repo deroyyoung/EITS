@@ -129,6 +129,40 @@ Use .NET 8 SDK version 8.0.428 or a later supported .NET 8 servicing SDK. Run th
 
 Use scripts/package.sh with Bash, .NET SDK, Python 3 and NSIS 3 to cross-publish to artifacts/win-x64 and create the per-user installer. scripts/Verify-Windows.ps1 runs an install/startup/uninstall test in a clean Windows account. See docs/PROGRESS.md for verification status and CLAUDE.md for agent collaboration.
 
+### Simulated server desktop
+Double-click a server to open its desktop. **Start → Server Manager** or the pinned taskbar button shows live status for the lab's directory, DNS, DHCP and shares. In **Add roles**, open DNS or DHCP configuration or enter a lab DNS domain such as `corp.test` to promote the selected server. Configure an IP on the server first. The existing File Shares, Console and Event Viewer use the same lab state. Power affects only this simulated device.
+
+On a simulated domain controller, **Start → Active Directory** manages lab users, groups and OUs. A masked reset sets a new invented lab password. Deleted Objects can restore a user to the original OU or another lab OU; a conflicting account name or invalid destination prevents restoration. **Start → Group Policy Management** shows OU-linked settings, configures supported mapped-drive policies and reports the results for a selected joined lab computer. A mapped drive still needs separate Share and NTFS permissions to open. Save the lab to keep changes. Unsupported Windows roles and policy categories are not emulated.
+
+### Router-on-a-stick
+Use one cable between a router and a switch. Set the switch port to trunk and allow the VLANs you want to route; put hosts in access ports in those VLANs. In the router Console, use `enable`, `configure terminal`, `interface Gi0/0.10`, `encapsulation dot1q 10`, and `ip address 10.10.10.1 255.255.255.0`. Repeat for a second VLAN (for example, `Gi0/0.20` with tag 20 and address `10.10.20.1`). Set each host's gateway to its own VLAN's router address, then try a ping across VLANs. `show ip interface brief` and `show ip route` list the subinterfaces and connected routes. Use `shutdown`/ `no shutdown` on a subinterface or its physical parent; use `no interface Gi0/0.10` to remove one. The suffix and tag must match in EITS. No native VLAN is simulated on trunks; existing untagged router interfaces on access ports still work. Save the lab to retain these settings.
+
+### Simulated MAC addresses, ARP and dotted masks
+`getmac` and `ipconfig /all` show stable simulated Ethernet MAC addresses. VLAN subinterfaces share the physical MAC but maintain separate ARP entries. Explicit `ping`/`tracert` (or Send in the packet tool) learns IPv4 next hops, not remote-destination MACs. `arp -a` shows live, unambiguous learned neighbors. Grading, passive checks and IPv6 do not populate this cache, and it is not written to the lab file.
+
+IPv4 settings, DHCP scope editor and console accept either prefix lengths or contiguous dotted masks. `subnet 10.77.10.129/26` and `subnet 10.77.10.129 255.255.255.192` report the same network. Valid but incorrect mask choices are not auto-corrected.
+
+### Simulated startup configuration
+In the router or switch console, enter `enable`. Use `show running-config` for current settings, `copy running-config startup-config` to record a device snapshot, and `show startup-config` to inspect it. Unsaved changes take effect immediately while you work. To discard them, enter `reload` for a warning, then `reload confirm`. This restores the device configuration and returns the console to its initial prompt, without restarting the app or any real device.
+
+The snapshot covers the hostname, router static routes, and typed 802.1Q router subinterface addresses and enabled state, as well as administrative settings of each cable end belonging to that router or switch. It does not restore device positions, peer settings, link/cable state, runtime/session data, or removed cables. Reload clears only that device's learned ARP rows; they are not snapshotted. New cables keep their present settings. A hostname collision aborts the entire restore. Use the main window's **Save** to retain the startup snapshot and the current topology when reopening a lab.
+
+### Create a custom practice lab
+1. Build a working topology. In **Practice lab → Lab Builder**, give it a learner title and a help-desk ticket. Add IPv4, IPv6, or domain membership goals, then click **Check current lab**.
+2. Add optional one-line hints. Apply the draft, save your authoring lab, then introduce a fault so at least one goal fails.
+3. Open Lab Builder again and choose **Export with hints** or **Export without hints**. Share only that separate learner file. It contains the current, unsolved topology and no original event history or ticket queue. The no-hints export omits hint text from the file; use it when hints must not be recoverable from the file.
+4. Open the exported file, read the ticket, and click **Grade**. Custom labs start without hints shown. When the file includes hints, learners can select **Guided mode → Reveal next hint**. Both modes grade against the same criteria.
+
+### DNS outage variants
+
+In **Practice lab**, choose **Start / replay DNS variant**. Both variants use the same INC-1058 ticket, grading goals, and initial score; the fault changes. Selecting the button again alternates to a fresh starter with a new save target. Save your current work first if you want to return to it. The ticket and grade do not reveal which fault is active.
+
+### Update foundation (development only)
+
+The offline verifier accepts a bounded, UTF-8, schema-1 JSON manifest with `schema`, `version`, `architecture`, `installer`, `length`, `sha256`, and optional version-specific plain-text `notes`. The detached RSA-PSS/SHA-256 signature covers the exact manifest bytes. The caller must provide a trusted, pinned DER SubjectPublicKeyInfo, never a key obtained alongside the manifest. Verify the exact installer stream against the signed length and digest. No fetching, storage channel, key provisioning, installer launch or desktop UI is implemented by this library. A future installation path must verify a private staged artifact and avoid replacing it between verification and launch.
+
+For an explicitly approved disposable Windows test profile, `scripts/Verify-WindowsUpgrade.ps1` takes two distinct pre-supplied installers, their independently expected SHA-256 digests, a sample lab file, and the `-DisposableWindowsProfile` switch. It checks in-place replacement, both startups, per-user metadata/shortcuts, sample file byte preservation and uninstall. It does not prove that an arbitrary pre-upgrade lab opens in the new build, or select or run any online update channel. It is not run by existing CI.
+
 ### Windows-first PC desktop (Option A)
 
 Double-click a PC to sign in. Local practice accounts are `student` (standard user) or `administrator` (local administrator); the invented password for both is `Practice123!`. On a joined PC, select **Domain account** to use the account from your lab. Domain membership by itself does not grant local administrator rights. **Start → Sign out / Switch user** returns to sign-in.

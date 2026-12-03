@@ -11,7 +11,7 @@ public sealed class LabShell(LabState lab)
         EITS command console • No host commands or network traffic are executed.
         Select a topology device before running a command. Quote names with spaces.
         CMD: ipconfig | ipconfig /all | ipconfig /renew | ping <IP|device> | tracert <IP|device>
-             nslookup <DNS name> | whoami | gpresult /r | net use \\SERVER\SHARE [read|write]
+             getmac | arp -a | nslookup <DNS name> | whoami | gpresult /r | net use \\SERVER\SHARE [read|write]
         PowerShell-style aliases: Get-NetIPConfiguration, Test-Connection, Resolve-DnsName,
              Add-Computer -DomainName <name>, Get-ADUser, Get-ADGroup, Get-ADComputer,
              Get-ADOrganizationalUnit, Get-GPO, Get-SmbShare, Get-DnsServerResourceRecord,
@@ -21,7 +21,7 @@ public sealed class LabShell(LabState lab)
              user add <user> <ou> <lab-password>
              group add <group>                 group member <group> <user>
              dns enable                        dns add <name> <ip>
-             dhcp scope <first IPv4> <last IPv4> <prefix> <gateway|-> <dns|->
+             dhcp scope <first IPv4> <last IPv4> <prefix|mask> <gateway|-> <dns|->
              gpo link <name> <ou> <key> <value>
              share add <name>
              acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>
@@ -29,7 +29,7 @@ public sealed class LabShell(LabState lab)
              join <domain> [ou]                signin <user> <lab-password>
              signout                           gpresult
         FILES: pwd | ls [path] | cd <path> | mkdir <path> | touch <file> | cp <from> <to> | cat <file>
-        OTHER: roles | subnet <ip/prefix> | help
+        OTHER: roles | subnet <ip/prefix> | subnet <IPv4> <mask> | help
         Use invented credentials only. Passwords are never echoed in the console.
         """;
     public static bool IsSecret(string command)
@@ -60,6 +60,19 @@ public sealed class LabShell(LabState lab)
         if (started) result.Add(word.ToString());
         return result;
     }
+    static string Subnet(IReadOnlyList<string> args)
+    {
+        var parts=args.Count==2?args[1].Split('/'):args.Count==3?new[]{args[1],args[2]}:[];
+        if(parts.Length!=2||!IpMath.Parse(parts[0],out var ip))
+            throw new InvalidOperationException("Use subnet <IP/prefix> or subnet <IPv4> <dotted mask>.");
+        bool v4=ip.AddressFamily==AddressFamily.InterNetwork;
+        int bits;
+        if(!(v4?IpMath.TryIPv4Prefix(parts[1],out bits):
+            int.TryParse(parts[1],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out bits)&&bits is >=0 and <=128))
+            throw new InvalidOperationException("Enter a valid prefix length or contiguous IPv4 subnet mask.");
+        return $"{IpMath.FirstAddress(ip,bits)}/{bits}  •  {ip.GetAddressBytes().Length*8-bits} host bits"+
+            (v4?$"  •  Subnet mask {IpMath.IPv4Mask(bits)}":"");
+    }
     public string Run(Device? device,string line)
     {
         try
@@ -68,11 +81,7 @@ public sealed class LabShell(LabState lab)
             if (p.Count == 0) return "";
             string Token(int i) => p[i].ToLowerInvariant();
             if (Token(0) is "help" or "?") return Help;
-            if (Token(0) == "subnet" && p.Count == 2 && IpMath.Cidr(p[1],out var subnet,out var bits))
-            {
-                var netIp = IpMath.FirstAddress(subnet,bits);
-                return $"{netIp}/{bits}  •  {subnet.GetAddressBytes().Length * 8 - bits} host bits";
-            }
+            if (Token(0) == "subnet") return Subnet(p);
             if (device is null) return "Select a topology device.";
             var d = device;
             string List<T>(IEnumerable<T> entries) { var a=entries.ToArray(); return a.Length==0 ? "(none)" : string.Join(Environment.NewLine,a); }
@@ -89,11 +98,25 @@ public sealed class LabShell(LabState lab)
                 case "cp" when p.Count==3: new WorkstationFiles(lab,d).Copy(p[1],p[2]); return "File copied.";
                 case "cat" when p.Count==2: return new WorkstationFiles(lab,d).Read(p[1]);
                 case "ping" or "tracert" or "test-connection" when p.Count == 2:
-                    var packet = net.Send(d,p[1]); lab.Log(d.Name,packet.ToString());
+                    var packet = net.Send(d,p[1],learnArp:true); lab.Log(d.Name,packet.ToString());
                     return packet + Environment.NewLine + List(packet.Trace);
                 case "ipconfig" when p.Count == 2 && Token(1)=="/renew":
                     return $"DHCP lease: {svc.Renew(d)}";
-                case "ipconfig" or "get-netipconfiguration" when p.Count == 1 || p.Count == 2 && Token(1)=="/all":
+                case "getmac" when p.Count==1:
+                    return List(net.Adapters(d).Select(i=>$"{net.AdapterName(i)}  {AdapterMac.Of(i)}"));
+                case "arp" when p.Count==2 && Token(1)=="-a":
+                    var arp=net.ArpEntries(d);
+                    return arp.Count==0?"No dynamic IPv4 ARP entries.":List(
+                        arp.GroupBy(r=>(r.Adapter,r.AdapterIPv4)).Select(g=>
+                            $"Interface: {g.Key.AdapterIPv4} ({g.Key.Adapter})"+Environment.NewLine+
+                            "  Internet Address   Physical Address    Type"+Environment.NewLine+
+                            List(g.Select(e=>$"  {e.Address,-18} {e.PhysicalAddress,-19} dynamic"))));
+                case "ipconfig" when p.Count==2 && Token(1)=="/all":
+                    return List(net.Adapters(d).Select(i=>
+                        $"{net.AdapterName(i)}  Physical Address {AdapterMac.Of(i)} | "+
+                        $"IPv4 {i.Address.IPv4}/{i.Address.Prefix4}  Subnet Mask {IpMath.IPv4Mask(i.Address.Prefix4)}  GW {i.Address.Gateway4} | "+
+                        $"IPv6 {i.Address.IPv6}/{i.Address.Prefix6}  GW {i.Address.Gateway6} | DNS {i.Address.Dns}"));
+                case "ipconfig" or "get-netipconfiguration" when p.Count==1 || p.Count==2 && Token(1)=="/all":
                     return List(net.Interfaces(d).Select((i,n)=>$"Interface {n+1}  IPv4 {i.Address.IPv4}/{i.Address.Prefix4}  GW {i.Address.Gateway4} | IPv6 {i.Address.IPv6}/{i.Address.Prefix6}  GW {i.Address.Gateway6} | DNS {i.Address.Dns}"));
                 case "domain" when p.Count == 3 && Token(1)=="new": return $"Domain {svc.CreateDomain(d,p[2]).Name} ready.";
                 case "ou" when p.Count == 3 && Token(1)=="add": svc.AddOu(d,p[2]); return "OU created.";
@@ -103,7 +126,7 @@ public sealed class LabShell(LabState lab)
                 case "dns" when p.Count == 2 && Token(1)=="enable": svc.DnsEnable(d); return "DNS enabled.";
                 case "dns" when p.Count == 4 && Token(1)=="add": svc.DnsAdd(d,p[2],p[3]); return "Record added.";
                 case "nslookup" or "resolve-dnsname" when p.Count==2: return List(svc.Resolve(d,p[1]).Select(r=>$"{r.Name} → {r.Address}"));
-                case "dhcp" when p.Count==7 && Token(1)=="scope" && int.TryParse(p[4],out var prefix):
+                case "dhcp" when p.Count==7 && Token(1)=="scope" && IpMath.TryIPv4Prefix(p[4],out var prefix):
                     svc.SetScope(d,p[2],p[3],prefix,Optional(p[5]),Optional(p[6])); return "DHCP scope enabled.";
                 case "join" when p.Count is 2 or 3: svc.Join(d,p[1],p.Count==3?p[2]:"Computers"); return $"Joined {d.Domain}.";
                 case "add-computer" when p.Count==3 && Token(1)=="-domainname": svc.Join(d,p[2]); return $"Joined {d.Domain}.";
