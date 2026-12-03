@@ -47,7 +47,7 @@ public partial class MainWindow : Window
     const double CardW = 132, CardH = 65;
     sealed record MouseDrag(Device Device,Border Card,Point Down,double X,double Y);
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
-    static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
+    static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix or mask","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
     static readonly string[] Addresses = ["","24","","","64","",""];
 
     public MainWindow()
@@ -108,7 +108,7 @@ public partial class MainWindow : Window
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
         ResetConsoleHistory(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
-        Brief.Text=Exercises.Brief(lab.Exercise); Draw();
+        ResetLabBrief(); Draw();
         Say($"Opened {lab.Name}.");
     }
     bool CanReplace()
@@ -131,6 +131,54 @@ public partial class MainWindow : Window
         window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,workArea.Height-28));
         window.ShowDialog();
         UpdateLog();Titles();
+    }
+    int hintsRevealed;
+    void ResetLabBrief()
+    {
+        HintMode.SelectedIndex=0;hintsRevealed=0;
+        var custom=lab.CustomExercise;
+        HintMode.Visibility=custom is null?Visibility.Collapsed:Visibility.Visible;
+        HintMode.IsEnabled=custom?.Hints.Count>0;
+        Brief.Text=custom is null?Exercises.Brief(lab.Exercise):
+            $"{custom.Title}\n\n{custom.Ticket}\n\nPASS CRITERIA\n"+
+            string.Join("\n",custom.Goals.Select(g=>"• "+LabBuilder.Describe(lab,g)));
+        RefreshHints();
+    }
+    void RefreshHints()
+    {
+        var h=lab.CustomExercise?.Hints;
+        bool guided=HintMode.SelectedIndex==1&&h is {Count:>0};
+        RevealHint.Visibility=guided?Visibility.Visible:Visibility.Collapsed;
+        RevealHint.IsEnabled=guided&&hintsRevealed<h!.Count;
+        RevealedHints.Visibility=guided&&hintsRevealed>0?Visibility.Visible:Visibility.Collapsed;
+        RevealedHints.Text=guided?string.Join("\n",h!.Take(hintsRevealed).Select((v,i)=>$"Hint {i+1}: {v}")):"";
+    }
+    void HintModeChanged(object sender,SelectionChangedEventArgs e)
+    {
+        if(RevealedHints is null)return;
+        hintsRevealed=0;
+        RefreshHints();
+    }
+    void RevealHintClick(object sender,RoutedEventArgs e)
+    {
+        if(HintMode.SelectedIndex!=1||lab.CustomExercise is not { } c||hintsRevealed>=c.Hints.Count)return;
+        hintsRevealed++;RefreshHints();
+    }
+    void LabBuilderClick(object sender,RoutedEventArgs e)
+    {
+        var previous=lab.CustomExercise;
+        var w=new LabBuilderWindow(lab,path){Owner=this};
+        var area=SystemParameters.WorkArea;
+        w.Width=Math.Max(w.MinWidth,Math.Min(w.Width,area.Width-28));
+        w.Height=Math.Max(w.MinHeight,Math.Min(w.Height,area.Height-28));
+        w.ShowDialog();
+        if(!ReferenceEquals(previous,lab.CustomExercise)){ResetLabBrief();GradeOutput.Text="";Titles();Say("Custom lab applied.");}
+    }
+    void DnsVariantClick(object sender,RoutedEventArgs e)
+    {
+        if(!CanReplace())return;
+        // Use a new document; never overwrite the current lab's saved file.
+        Replace(Exercises.Create(DnsOutage.Next(lab.Exercise)),null);
     }
     void StudyDocumentationClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Documentation);
     void StudyTutorialsClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Tutorials);
@@ -362,7 +410,7 @@ public partial class MainWindow : Window
     {
         if(device is not {} d){Say("Select a source device first.");return;}
         if(string.IsNullOrWhiteSpace(PacketTarget.Text)){Say("Enter the destination address or device name.");return;}
-        var p=new NetworkEngine(lab).Send(d,PacketTarget.Text.Trim());
+        var p=new NetworkEngine(lab).Send(d,PacketTarget.Text.Trim(),learnArp:true);
         TraceOutput.Text=p+Environment.NewLine+string.Join(Environment.NewLine,p.Trace);Workbench.SelectedItem=PacketsTab;
         lab.Log(d.Name,p.ToString());replay=p.Steps;replayIndex=0;replayRevision=lab.Revision;PaintReplay(true);UpdateLog();Titles();Say(p.ToString());
     }
@@ -435,7 +483,7 @@ public partial class MainWindow : Window
             Need(Family(v[0],AddressFamily.InterNetwork)&&Family(v[2],AddressFamily.InterNetwork),"Enter valid IPv4 addresses.");
             Need(Family(v[3],AddressFamily.InterNetworkV6)&&Family(v[5],AddressFamily.InterNetworkV6),"Enter valid IPv6 addresses.");
             Need(v[6]==""||IpMath.Parse(v[6],out _),"Enter a valid DNS server IP.");
-            Need(int.TryParse(v[1],out int a)&&a is >=0 and <=32,"IPv4 prefix must be 0–32.");
+            Need(IpMath.TryIPv4Prefix(v[1],out int a),"Enter an IPv4 prefix (0–32) or contiguous dotted-decimal mask.");
             Need(int.TryParse(v[4],out int b)&&b is >=0 and <=128,"IPv6 prefix must be 0–128.");
             return new Addressing{IPv4=v[0],Prefix4=a,Gateway4=v[2],IPv6=v[3],Prefix6=b,Gateway6=v[5],Dns=v[6]};
         };
@@ -570,7 +618,7 @@ public partial class MainWindow : Window
             if(!d.Server.DnsEnabled)ActionButton(ToolsPane,"Enable DNS",()=>{svc.DnsEnable(d);Draw();});
             Change("Add DNS A / AAAA record",["DNS name","Address"],[],x=>svc.DnsAdd(d,x[0],x[1]));
             Change("Configure IPv4 DHCP scope",["Start IP","End IP","Prefix","Gateway (optional)","DNS (optional)"],["","","24","",d.Network.IPv4],x=>{
-                Need(int.TryParse(x[2],out var bits),"Prefix must be a number.");svc.SetScope(d,x[0],x[1],bits,x[3],x[4]);});
+                Need(IpMath.TryIPv4Prefix(x[2],out var bits),"Enter an IPv4 prefix or contiguous dotted-decimal mask.");svc.SetScope(d,x[0],x[1],bits,x[3],x[4]);});
             var home=d.Server.WebHome;
             Change("Publish HTTP home page",["Page title (1–80 characters)","Plain text (1–256 characters)"],
                 [home?.Title??"Lab portal",home?.Body??"Welcome to this simulated server."],
@@ -732,6 +780,40 @@ public partial class MainWindow : Window
            !GradeOutput.Text.StartsWith("2 / 6 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("Branch outage did not open or show its expected initial grade.");
         savedRevision=lab.Revision;
+        var authorLab=new LabState();
+        var source=authorLab.Add(DeviceKind.Computer,0,0);source.Network.IPv4="10.12.1.10";
+        var destination=authorLab.Add(DeviceKind.Server,200,0);destination.Network.IPv4="10.12.1.20";
+        authorLab.Connect(source,destination);
+        var author=new LabBuilderWindow(authorLab,null);
+        try{author.Smoke();}
+        finally{author.Close();}
+        authorLab.Links.Single().Enabled=false;
+        var lesson=authorLab.CustomExercise! with {Hints=["Check the link light.","Check the cable state."]};
+        var previousLab=lab;
+        Replace(LabBuilder.LearnerCopy(authorLab,lesson,true),null);
+        if(HintMode.SelectedIndex!=0 || RevealHint.Visibility!=Visibility.Collapsed || RevealedHints.Text.Length!=0)
+            throw new InvalidOperationException("A guided lab did not open in No Hints mode.");
+        HintMode.SelectedIndex=1;
+        RevealHint.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(RevealedHints.Text!="Hint 1: Check the link light.")
+            throw new InvalidOperationException("Guided mode did not reveal exactly one hint.");
+        HintMode.SelectedIndex=0;
+        if(RevealedHints.Text.Length!=0 || RevealedHints.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Switching to No Hints did not clear revealed hints.");
+        Replace(LabBuilder.LearnerCopy(authorLab,lesson,false),null);
+        if(HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("A hint-free starter exposed guided controls.");
+        Replace(previousLab,null);
+        DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=DnsOutage.First || path!=null || !Brief.Text.Contains("INC-1058",StringComparison.Ordinal) ||
+           !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("DNS variant did not open as a fresh lab or show the expected grade.");
+        DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=DnsOutage.Alternate || path!=null || Brief.Text!=DnsOutage.Brief ||
+           !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("DNS replay did not open the alternate starter with the same ticket and grade.");
         var documentation=new StudyWindow(StudySection.Documentation);
         try { documentation.Smoke("CIDR default gateway","IPv4 subnets and CIDR",true); }
         finally { documentation.Close(); }

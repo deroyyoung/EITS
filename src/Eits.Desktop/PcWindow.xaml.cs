@@ -9,7 +9,9 @@ public partial class PcWindow : Window
 {
     const string ClientHelp = """
         hostname                  Display this simulated PC name
-        ipconfig /all             Show addresses, gateway and DNS
+        ipconfig /all             Show IP settings and physical addresses
+        getmac                    Show simulated adapter MAC addresses
+        arp -a                    Show learned IPv4 neighbors
         ipconfig /renew           Request a simulated DHCP lease
         ping <IP|device>          Test reachability in the topology
         tracert <IP|device>       Explain the simulated packet path
