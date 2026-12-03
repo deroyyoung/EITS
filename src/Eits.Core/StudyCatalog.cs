@@ -13,13 +13,13 @@ public static class StudyCatalog
     static readonly StudyTopic[] Documentation =
     [
         new("IPv4 subnets and CIDR","prefix mask IPv6 default gateway","Supported: addresses, prefixes and gateways",
-            "A prefix length counts network bits. Devices on the same subnet normally exchange frames directly; a device uses a gateway to reach a different network. In EITS, select a device and use Configure to set its address and prefix. For a /24, enter 24 in the IPv4 prefix field.",
+            "A prefix length counts network bits. Devices on the same subnet normally exchange frames directly; a device uses a gateway to reach a different network. In EITS, select a device and use Configure to set its address and prefix. For a /24, enter 24 or 255.255.255.0 in the IPv4 prefix field.",
             new("IETF RFC 4632: CIDR",Rfc+"4632/")),
-        new("ARP and IPv6 Neighbor Discovery","IP MAC layer 2 gateway","Partial: modeled resolution in packet traces",
-            "ARP finds the link-layer address for a local IPv4 next hop. A remote destination generally requires resolving the gateway, not the remote host. IPv6 uses Neighbor Discovery instead. EITS models on-link resolution and can report conflicting addresses; this does not capture physical network frames.",
+        new("ARP and IPv6 Neighbor Discovery","IP MAC layer 2 gateway","Supported: simulated IPv4 ARP cache and IPv6 resolution traces",
+            "ARP finds the link-layer address for a local IPv4 next hop. A remote destination generally requires resolving the gateway, not the remote host. IPv6 uses Neighbor Discovery instead. Run ping, then arp -a to inspect learned IPv4 neighbors. Use getmac to see the PC’s own simulated MAC. EITS can report conflicting addresses and does not capture physical network frames.",
             new("IETF RFC 826: ARP",Rfc+"826/")),
-        new("VLANs, access ports and trunks","802.1Q switch router-on-a-stick subinterfaces","Supported: access VLANs and allowed VLANs on switch trunks",
-            "An access port assigns untagged traffic to one VLAN. A trunk can carry multiple tagged VLANs. A router can connect otherwise separate IP networks. The router-on-a-stick design in the Cisco guide is background material: do not assume every IOS command, trunk option or subinterface example is available in this EITS build.",
+        new("VLANs, access ports and trunks","802.1Q switch router-on-a-stick subinterfaces","Supported: access VLANs, switch trunks and tagged router subinterfaces",
+            "An access port assigns untagged traffic to one VLAN. A trunk can carry multiple tagged VLANs. A router can connect otherwise separate IP networks. EITS supports router-on-a-stick with tagged subinterfaces and allowed VLANs. It does not run IOS or implement every command in the Cisco guide.",
             new("Cisco: Inter-VLAN routing and 802.1Q",CiscoVlan)),
         new("Connected and static routes","IPv4 IPv6 next hop route table default","Supported: connected and static routes",
             "Connected routes come from configured interfaces. A static route tells a router which next hop to use for a specified destination prefix; a default route is the fallback. A more specific matching prefix wins. Check the return route as well as the forward route.",
@@ -27,8 +27,8 @@ public static class StudyCatalog
         new("DNS name resolution","hostname A AAAA Windows Server nslookup","Supported: simulated records and name lookups",
             "DNS resolves names, including hostnames used to find a web server or a domain controller. Compare access by IP with access by name. If direct IP traffic works but names fail, inspect the client's DNS server setting, reachability, and the record on the simulated server.",
             new("Microsoft Learn: DNS overview",Microsoft+"networking/dns/dns-overview")),
-        new("DHCP leases and scope","ipconfig renew address pool prefix gateway","Supported: simulated scopes and leases",
-            "A DHCP scope defines which addresses a server can lease and which network settings it supplies. After fixing the scope, renew the client's lease and check its IP, prefix, gateway and DNS. Do not assume a lease proves that the DNS server can answer.",
+        new("DHCP leases, scopes and relay","ipconfig renew address pool prefix gateway helper giaddr","Supported: multiple IPv4 scopes, reservations and relay",
+            "A DHCP scope defines which addresses a server can lease and which network settings it supplies. After fixing the scope, renew the client's lease and check its IP, prefix, gateway and DNS. For another VLAN, a router helper forwards DHCP to the lab server. The relay’s client-facing address (giaddr) selects the scope, and both routed directions must work. A lease does not prove that DNS can answer. Lease expiry and option 82 are not modeled.",
             new("Microsoft Learn: DHCP Server",Microsoft+"networking/technologies/dhcp/dhcp-top")),
         new("Active Directory Domain Services","AD DS join DC OU users groups Windows Server","Supported: simulated domain setup, join and sign-in",
             "AD DS organizes identities and computers in a domain. Domain members need working DNS to locate a domain controller. EITS models users and computers for practice; use only fictional accounts and passwords.",
@@ -78,6 +78,27 @@ public static class StudyCatalog
             3. If IP reachability works but DNS fails, double-click SRV01, open DHCP, and check the DNS server supplied by the scope against the lab brief. Repair only that setting and click Apply scope.
             4. Return to PC01, renew its lease again, repeat nslookup, and click Grade.
             Expected: the printer remains reachable by IP and its hostname resolves after the client renews.
+            """),
+        new("Use PC desktop apps","workstation Start File Explorer Terminal browser email","Tutorial · works offline",
+            """
+            1. Turn off Connect cable mode and double-click a PC. Choose Local account and use the practice student login.
+            2. Open Start → File Explorer. Under Documents, create a folder named Notes.
+            3. Open Start → Terminal. Run cd Documents, then ls.
+            Expected: Notes appears in Terminal because the two apps share the same simulated files. Minimize Terminal with its own minus button and restore it from the simulated taskbar.
+            """),
+        new("Create and share a practice lab","Lab Builder goals Guided No Hints export","Tutorial · works offline",
+            """
+            1. On a working topology, open Practice lab → Lab Builder. Enter a learner title and help-desk ticket.
+            2. Add a goal, such as IPv4 reachability from one device to another. Click Check current lab. Add optional hints, one per line.
+            3. Apply the draft, then introduce a fault that breaks a goal. Reopen Lab Builder and export with hints or without hints.
+            Expected: the separate learner file contains the broken starter. Grade before and after the repair. Exporting without hints leaves all hint text out of the file.
+            """),
+        new("Troubleshoot DHCP relay across VLANs","DHCP giaddr relay helper scope lease VLAN","Tutorial · works offline",
+            """
+            1. On a topology with working inter-VLAN routing, open the server's DHCP tab. Add a scope for the client subnet with the correct gateway and DNS.
+            2. Under the router interface or tagged subinterface facing that client VLAN, configure ip helper-address followed by the DHCP server’s IPv4 address.
+            3. Check the server’s return route to the client subnet. At the client, run ipconfig /renew, then ipconfig /all.
+            Expected: the trace identifies the relay address (giaddr) and the client receives the scope for its own VLAN. If it fails, check the helper, matching scope, and forward and return reachability.
             """),
         new("Save a lab and reopen it","save open topology saved file project","Tutorial · works offline",
             """

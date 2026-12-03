@@ -114,7 +114,7 @@ Open **Branch outage** to pick up incident INC-1042. Sales cannot open the inter
 - Windows Server: domain promotion, users/groups/membership/computers/flat OUs, join and sign-in, A/AAAA DNS, IPv4 DHCP address assignment, OU-scoped policy display, and share and NTFS allow/deny checks.
 - Simulated CMD and PowerShell-style commands, event log, guided Sales, Routing, DNS/DHCP, Services, and Branch outage labs, automatic objective grading.
 
-Not a full Packet Tracer replacement, Cisco IOS implementation, or real Windows Server. No dynamic routing, STP, NAT, stateful firewall, IPv6 DHCP/SLAAC, DHCP relay, Active Directory replication/forests/nested OUs, real SMB/NTFS files, GPO enforcement or full shell. Printers are network endpoints, not driver/queue simulators. Packet traces are deterministic explanations rather than captures. Hyper-V is deferred.
+Not a full Packet Tracer replacement, Cisco IOS implementation, or real Windows Server. No dynamic routing, STP, NAT, stateful firewall, IPv6 DHCP/SLAAC, Active Directory replication/forests/nested OUs, real SMB/NTFS files, GPO enforcement or full shell. Printers are network endpoints, not driver/queue simulators. Packet traces are deterministic explanations rather than captures. Hyper-V is deferred.
 
 ## Build from source
 
@@ -175,9 +175,9 @@ Start and the centered taskbar open **Browser**, **Terminal**, **Email**, and **
 
 Terminal and File Explorer use the same simulated files. Try `cd Documents`, `mkdir Notes`, `cd Notes`, `touch welcome.txt`, `ls`, `pwd`, `cp welcome.txt copy.txt`, and `cat copy.txt`. Open the file in Explorer to add text, then return to Terminal to read it.
 
-### DHCP scopes and relay
+## DHCP scopes and relay
 
-Open **Server Manager → Add roles → DHCP**. Select an existing scope to edit it or choose **New scope**. Each pool covers one IPv4 subnet, with its own gateway, DNS options and leases. Editing a scope clears only its leases; renew the affected clients. Use the server console's `get-dhcpserverv4scope` to list scopes, `dhcp reserve <IPv4> <client>` to reserve an in-pool address for a lab device, or `dhcp remove <first IPv4>` to remove a scope.
+Open **Server Manager → Add roles → DHCP**. Select an existing scope to edit it or choose **New scope**. Each pool covers one IPv4 subnet, with its own gateway, DNS options and leases. Editing a scope replaces the selected scope and clears only its leases; renew the affected clients. Use the server console's `get-dhcpserverv4scope` to list scopes, `dhcp reserve <IPv4> <client>` to reserve an in-pool address for a lab device, or `dhcp remove <first IPv4>` to remove a scope.
 
 For a remote VLAN, set the gateway on the router and configure `ip helper-address <server IPv4>` under that client-facing router interface or tagged subinterface. Configure the DHCP server's return route to the client subnet (a default gateway works in a directly connected setup). The router's client-facing IPv4 address selects the scope; `ipconfig /renew` shows that relay address and the simulated result. The helper persists in lab saves and router startup config.
 

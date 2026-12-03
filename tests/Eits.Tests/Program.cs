@@ -1458,11 +1458,12 @@ static void StudyHelp()
 {
     var docs=StudyCatalog.Search(StudySection.Documentation,"");
     var tutorials=StudyCatalog.Search(StudySection.Tutorials,"");
-    T(docs.Count>=10 && tutorials.Count==4);
+    T(docs.Count>=10 && tutorials.Count==7);
     T(docs.All(x=>x.Reference is {} r && StudyCatalog.IsBundledReference(r.Address)));
     T(tutorials.All(x=>x.Reference is null && x.Body.Contains("Expected:",StringComparison.Ordinal)));
     Eq("IPv4 subnets and CIDR",StudyCatalog.Search(StudySection.Documentation,"CIDR gateway").First().Title);
     Eq("Save a lab and reopen it",StudyCatalog.Search(StudySection.Tutorials,"save REOPEN").Single().Title);
+    Eq("Troubleshoot DHCP relay across VLANs",StudyCatalog.Search(StudySection.Tutorials,"giaddr").Single().Title);
     Eq(0,StudyCatalog.Search(StudySection.Tutorials,"BGP").Count);
     T(StudyCatalog.Search(StudySection.Documentation,"BGP").Single().Support.StartsWith("Study only:",StringComparison.Ordinal));
     foreach(var bad in new[]{"file:///tmp/doc", "https://learn.microsoft.com.evil.test/", "https://attacker@learn.microsoft.com/",
