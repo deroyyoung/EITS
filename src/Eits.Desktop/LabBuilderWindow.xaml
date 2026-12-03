@@ -1,0 +1,36 @@
+<Window x:Class="Eits.Desktop.LabBuilderWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="EITS Lab Builder" Width="720" Height="680"
+        MinWidth="450" MinHeight="390" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel Margin="18">
+      <TextBlock Text="Lab Builder" FontSize="24" FontWeight="SemiBold"/>
+      <TextBlock Margin="0,5,0,10" TextWrapping="Wrap" Style="{StaticResource Caption}"
+        Text="Set goals on a working topology, then introduce a fault and export the broken starter. Export does not change the current lab."/>
+      <TextBlock Text="Learner title"/><TextBox x:Name="LabTitle" MaxLength="96" Margin="0,3,0,10" AutomationProperties.Name="Learner title"/>
+      <TextBlock Text="Help-desk ticket (shown in both modes)"/>
+      <TextBox x:Name="Ticket" MaxLength="2000" Margin="0,3,0,10" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
+        VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Learner ticket"/>
+      <TextBlock Text="PASS CRITERIA" Style="{StaticResource Caption}"/>
+      <WrapPanel Margin="0,4,0,5">
+        <ComboBox x:Name="Type" Width="159" Margin="0,0,5,4" AutomationProperties.Name="Goal type">
+          <ComboBoxItem Content="IPv4 reachability"/><ComboBoxItem Content="IPv6 reachability"/><ComboBoxItem Content="Domain membership"/>
+        </ComboBox>
+        <ComboBox x:Name="Source" Width="125" Margin="0,0,5,4" AutomationProperties.Name="Source device" ToolTip="Source device or domain member"/>
+        <ComboBox x:Name="Target" Width="125" Margin="0,0,5,4" AutomationProperties.Name="Target device" ToolTip="Destination device or domain controller"/>
+        <Button x:Name="AddGoal" Content="Add goal" Click="AddGoalClick"/>
+      </WrapPanel>
+      <ListBox x:Name="Goals" MinHeight="48" MaxHeight="110" AutomationProperties.Name="Selected grading goals"/>
+      <WrapPanel Margin="0,5,0,10"><Button Content="Remove selected" Click="RemoveClick"/><Button x:Name="Preview" Content="Check current lab" Click="PreviewClick"/></WrapPanel>
+      <TextBlock Text="OPTIONAL GUIDED HINTS" Style="{StaticResource Caption}"/>
+      <TextBlock Text="Enter one hint per line, up to five. Start with the smallest nudge." Margin="0,3,0,4" TextWrapping="Wrap"/>
+      <TextBox x:Name="Hints" Height="65" MaxLength="1220" AcceptsReturn="True" TextWrapping="Wrap"
+        VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Guided hints, one per line"/>
+      <TextBlock x:Name="Feedback" Margin="0,10" TextWrapping="Wrap" Foreground="{StaticResource Accent}" AutomationProperties.LiveSetting="Polite"/>
+      <WrapPanel>
+        <Button x:Name="SaveDraft" Content="Apply to current lab" Click="ApplyClick"/>
+        <Button Content="Export with hints" Click="ExportGuidedClick"/>
+        <Button Content="Export without hints" Click="ExportNoHintsClick" Style="{StaticResource Primary}"/>
+      </WrapPanel>
+    </StackPanel>
+  </ScrollViewer>
+</Window>
