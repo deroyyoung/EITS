@@ -60,6 +60,28 @@ public sealed class LabShell(LabState lab)
         if (started) result.Add(word.ToString());
         return result;
     }
+    static string FullIpConfig(NetworkEngine net,Device device)
+    {
+        static string Field(string label,string value) => $"   {label.PadRight(24,'.')} : {(value.Length==0?"(not set)":value)}";
+        var adapters=net.Adapters(device).Select(adapter=>
+        {
+            var a=adapter.Address;
+            return string.Join(Environment.NewLine,new[]{
+                $"{net.AdapterName(adapter)}:",
+                Field("Physical Address",AdapterMac.Of(adapter)),
+                Field("IPv4 Address",a.IPv4),
+                Field("Subnet Mask",a.IPv4.Length==0?"":IpMath.IPv4Mask(a.Prefix4)),
+                Field("IPv4 Default Gateway",a.Gateway4),
+                Field("IPv6 Address",a.IPv6.Length==0?"":$"{a.IPv6}/{a.Prefix6}"),
+                Field("IPv6 Default Gateway",a.Gateway6),
+                Field("DNS Server",a.Dns)
+            });
+        }).ToArray();
+        var blank=Environment.NewLine+Environment.NewLine;
+        return "IP Configuration (simulated)"+blank+
+            (adapters.Length==0?"No simulated IP adapters.":string.Join(blank,adapters));
+    }
+
     static string Subnet(IReadOnlyList<string> args)
     {
         var parts=args.Count==2?args[1].Split('/'):args.Count==3?new[]{args[1],args[2]}:[];
@@ -112,10 +134,7 @@ public sealed class LabShell(LabState lab)
                             "  Internet Address   Physical Address    Type"+Environment.NewLine+
                             List(g.Select(e=>$"  {e.Address,-18} {e.PhysicalAddress,-19} dynamic"))));
                 case "ipconfig" when p.Count==2 && Token(1)=="/all":
-                    return List(net.Adapters(d).Select(i=>
-                        $"{net.AdapterName(i)}  Physical Address {AdapterMac.Of(i)} | "+
-                        $"IPv4 {i.Address.IPv4}/{i.Address.Prefix4}  Subnet Mask {IpMath.IPv4Mask(i.Address.Prefix4)}  GW {i.Address.Gateway4} | "+
-                        $"IPv6 {i.Address.IPv6}/{i.Address.Prefix6}  GW {i.Address.Gateway6} | DNS {i.Address.Dns}"));
+                    return FullIpConfig(net,d);
                 case "ipconfig" or "get-netipconfiguration" when p.Count==1 || p.Count==2 && Token(1)=="/all":
                     return List(net.Interfaces(d).Select((i,n)=>$"Interface {n+1}  IPv4 {i.Address.IPv4}/{i.Address.Prefix4}  GW {i.Address.Gateway4} | IPv6 {i.Address.IPv6}/{i.Address.Prefix6}  GW {i.Address.Gateway6} | DNS {i.Address.Dns}"));
                 case "domain" when p.Count == 3 && Token(1)=="new": return $"Domain {svc.CreateDomain(d,p[2]).Name} ready.";

@@ -32,6 +32,7 @@ var tests = new (string Name,Action Test)[] {
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
     ("explicit packets learn scoped ARP next hops and stable MACs",ArpBehavior),
+    ("ipconfig /all prints one field per line and preserves missing settings",IpconfigLayout),
     ("contiguous IPv4 masks normalize",IPv4MaskInputs),
     ("packet steps follow the topology and locate failures",PacketSteps),
     ("Office lab starter and complete console workflow",Office),
@@ -220,6 +221,35 @@ static void IPv4MaskInputs()
     T(cidr.StartsWith("10.77.10.128/26"));
     T(shell.Run(null,"subnet 10.77.10.129 255.0.255.0").StartsWith("ERROR:"));
 }
+static void IpconfigLayout()
+{
+    var lab=new LabState();var pc=lab.Add(DeviceKind.Computer,0,0);
+    var adapter=pc.Network;
+    var shell=new LabShell(lab);
+    string[] Lines()=>shell.Run(pc,"ipconfig /all").Split(Environment.NewLine,
+        StringSplitOptions.RemoveEmptyEntries|StringSplitOptions.TrimEntries);
+    string Value(string[] lines,string label)
+    {
+        var line=lines.Single(x=>x.StartsWith(label+".",StringComparison.Ordinal));
+        return line[(line.IndexOf(" : ",StringComparison.Ordinal)+3)..];
+    }
+    var unset=Lines();
+    Eq("(not set)",Value(unset,"IPv4 Address"));Eq("(not set)",Value(unset,"Subnet Mask"));
+    Eq("(not set)",Value(unset,"IPv6 Address"));Eq("(not set)",Value(unset,"DNS Server"));
+    adapter.IPv4="10.77.30.100";adapter.Prefix4=24;adapter.Gateway4="10.77.30.1";
+    adapter.IPv6="2001:db8:30::100";adapter.Prefix6=64;adapter.Gateway6="2001:db8:30::1";
+    adapter.Dns="10.77.30.10";
+    var data=Lines();
+    Eq("Ethernet:",data[1]);Eq(9,data.Length);
+    var mac=shell.Run(pc,"getmac").Split(' ',StringSplitOptions.RemoveEmptyEntries).Last();
+    Eq(mac,Value(data,"Physical Address"));Eq("10.77.30.100",Value(data,"IPv4 Address"));
+    Eq("255.255.255.0",Value(data,"Subnet Mask"));Eq("10.77.30.1",Value(data,"IPv4 Default Gateway"));
+    Eq("2001:db8:30::100/64",Value(data,"IPv6 Address"));Eq("2001:db8:30::1",Value(data,"IPv6 Default Gateway"));
+    Eq("10.77.30.10",Value(data,"DNS Server"));
+    var sw=lab.Add(DeviceKind.Switch,20,0);
+    T(shell.Run(sw,"ipconfig /all").Contains("No simulated IP adapters."));
+}
+
 static void ArpBehavior()
 {
     var lab=new LabState();
