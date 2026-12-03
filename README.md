@@ -156,3 +156,9 @@ The snapshot covers the hostname, router static routes, and typed 802.1Q router 
 ### DNS outage variants
 
 In **Practice lab**, choose **Start / replay DNS variant**. Both variants use the same INC-1058 ticket, grading goals, and initial score; the fault changes. Selecting the button again alternates to a fresh starter with a new save target. Save your current work first if you want to return to it. The ticket and grade do not reveal which fault is active.
+
+### Update foundation (development only)
+
+The offline verifier accepts a bounded, UTF-8, schema-1 JSON manifest with `schema`, `version`, `architecture`, `installer`, `length`, `sha256`, and optional version-specific plain-text `notes`. The detached RSA-PSS/SHA-256 signature covers the exact manifest bytes. The caller must provide a trusted, pinned DER SubjectPublicKeyInfo, never a key obtained alongside the manifest. Verify the exact installer stream against the signed length and digest. No fetching, storage channel, key provisioning, installer launch or desktop UI is implemented by this library. A future installation path must verify a private staged artifact and avoid replacing it between verification and launch.
+
+For an explicitly approved disposable Windows test profile, `scripts/Verify-WindowsUpgrade.ps1` takes two distinct pre-supplied installers, their independently expected SHA-256 digests, a sample lab file, and the `-DisposableWindowsProfile` switch. It checks in-place replacement, both startups, per-user metadata/shortcuts, sample file byte preservation and uninstall. It does not prove that an arbitrary pre-upgrade lab opens in the new build, or select or run any online update channel. It is not run by existing CI.

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Security.Cryptography;
+using System.Text;
 using Eits.Core;
 using NetAccess = Eits.Core.Access;
 
@@ -60,7 +62,9 @@ var tests = new (string Name,Action Test)[] {
     ("valid save with every enum value reopens unchanged",ValidImportRoundTrip),
     ("terminal history is bounded, restores drafts and skips credentials",TerminalHistorySafety),
     ("console does not invoke shell or echo credentials",ShellSafety),
-    ("event log retention and grade is read-only",Events)
+    ("event log retention and grade is read-only",Events),
+    ("pinned signed update manifest and SHA-256 verify exact installer bytes",UpdateManifestVerification),
+    ("upgrade notice requires confirmed newer version and signed release notes",UpdateNoticePolicy)
 };
 int failed=0;
 foreach(var test in tests)
@@ -359,6 +363,56 @@ static void TaggedStartupConfig()
     T(second.Execute("enable").Succeeded);
     T(!second.Execute("reload confirm").Succeeded);Eq("10.10.10.3",sub.Network.IPv4);
     Reject(()=>Persistence.Decode(Persistence.Encode(restored)));
+}
+
+static void UpdateManifestVerification()
+{
+    using var signer=RSA.Create(2048);using var other=RSA.Create(2048);
+    var publicKey=signer.ExportSubjectPublicKeyInfo();
+    byte[] payload=[1,2,3,4];
+    string hash=Convert.ToHexString(SHA256.HashData(payload));
+    byte[] Manifest(string version="0.2.0",string architecture="win-x64",string? installer=null,int length=4)=>
+        JsonSerializer.SerializeToUtf8Bytes(new {schema=1,version,architecture,installer=installer??$"EITS-Setup-{version}-x64.exe",length,sha256=hash});
+    byte[] Sign(byte[] bytes)=>signer.SignData(bytes,HashAlgorithmName.SHA256,RSASignaturePadding.Pss);
+    VerifiedInstaller Verify(byte[] bytes)=>UpdateVerification.VerifyManifest(bytes,Sign(bytes),publicKey,"0.1.0");
+    var original=Manifest();var valid=Verify(original);
+    Eq(new Version(0,2,0),valid.Version);Eq("EITS-Setup-0.2.0-x64.exe",valid.FileName);
+    valid.VerifyBytes(new MemoryStream(payload));
+    Reject(()=>valid.VerifyBytes(new MemoryStream([1,2,3,5])));
+    Reject(()=>valid.VerifyBytes(new MemoryStream([1,2,3])));
+    Reject(()=>valid.VerifyBytes(new MemoryStream([1,2,3,4,5])));
+    Reject(()=>UpdateVerification.VerifyManifest(original,Sign(original),other.ExportSubjectPublicKeyInfo(),"0.1.0"));
+    Reject(()=>UpdateVerification.VerifyManifest(original,Sign(original),[..publicKey,0],"0.1.0"));
+    Reject(()=>UpdateVerification.VerifyManifest(Manifest("0.3.0"),Sign(original),publicKey,"0.1.0"));
+    Reject(()=>Verify(Manifest("0.1.0")));
+    Reject(()=>Verify(Manifest("0.0.9")));
+    Reject(()=>Verify(Manifest("0.02.0")));
+    Reject(()=>Verify(Manifest("0.2.0.3")));
+    Reject(()=>Verify(Manifest(architecture:"win-arm64")));
+    Reject(()=>Verify(Manifest(installer:"../EITS-Setup-0.2.0-x64.exe")));
+    Reject(()=>Verify(Manifest(length:0)));
+    Reject(()=>Verify(Encoding.UTF8.GetBytes("{\"schema\":1,\"schema\":1}")));
+    Reject(()=>Verify(Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(original)[..^1]+",\"extra\":true}")));
+    Reject(()=>Verify(new byte[UpdateVerification.ManifestLimit+1]));
+}
+static void UpdateNoticePolicy()
+{
+    using var signer=RSA.Create(2048);
+    byte[] Accept(string[] notes)=>JsonSerializer.SerializeToUtf8Bytes(new {
+        schema=1,version="0.2.0",architecture="win-x64",installer="EITS-Setup-0.2.0-x64.exe",length=4,
+        sha256=new string('0',64),notes});
+    VerifiedInstaller Load(byte[] bytes)=>UpdateVerification.VerifyManifest(bytes,
+        signer.SignData(bytes,HashAlgorithmName.SHA256,RSASignaturePadding.Pss),signer.ExportSubjectPublicKeyInfo(),"0.1.0");
+    var update=Load(Accept(["New simulator feature."]));
+    Eq("New simulator feature.",update.ReleaseNotes.Single());
+    T(UpgradeNotice.ShouldShow(update,"0.1.0","0.2.0",true,null));
+    T(!UpgradeNotice.ShouldShow(update,null,"0.2.0",true,null));
+    T(!UpgradeNotice.ShouldShow(update,"0.1.0","0.1.0",true,null));
+    T(!UpgradeNotice.ShouldShow(update,"0.1.0","0.2.0",false,null));
+    T(!UpgradeNotice.ShouldShow(update,"0.1.0","0.2.0",true,"0.2.0"));
+    T(!UpgradeNotice.ShouldShow(update,"0.1.0","0.2.0",true,"0.3.0"));
+    T(!UpgradeNotice.ShouldShow(Load(Accept([])),"0.1.0","0.2.0",true,null));
+    Reject(()=>Load(Accept(["bad\ncontrol"])));
 }
 static void SalesDriveWorkflow()
 {
