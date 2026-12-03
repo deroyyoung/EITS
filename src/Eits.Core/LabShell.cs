@@ -28,6 +28,7 @@ public sealed class LabShell(LabState lab)
         SIMULATOR CLIENT ADMIN:
              join <domain> [ou]                signin <user> <lab-password>
              signout                           gpresult
+        FILES: pwd | ls [path] | cd <path> | mkdir <path> | touch <file> | cp <from> <to> | cat <file>
         OTHER: roles | subnet <ip/prefix> | subnet <IPv4> <mask> | help
         Use invented credentials only. Passwords are never echoed in the console.
         """;
@@ -88,6 +89,14 @@ public sealed class LabShell(LabState lab)
             static Access Right(string value) => value.ToLowerInvariant() switch { "read"=>Access.Read,"write"=>Access.Write,_=>throw new InvalidOperationException("Use read or write.") };
             switch (Token(0))
             {
+                case "dnsclient" when p.Count==2: WorkstationAccounts.SetDns(lab,d,Optional(p[1])); return "Simulated DNS settings updated.";
+                case "pwd" when p.Count==1: return new WorkstationFiles(lab,d).ChangeDirectory(".");
+                case "ls" when p.Count is 1 or 2: return List(new WorkstationFiles(lab,d).List(p.Count==1?"":p[1]));
+                case "cd" when p.Count==2: return new WorkstationFiles(lab,d).ChangeDirectory(p[1]);
+                case "mkdir" when p.Count==2: new WorkstationFiles(lab,d).Mkdir(p[1]); return "Folder created.";
+                case "touch" when p.Count==2: new WorkstationFiles(lab,d).Touch(p[1]); return "File ready.";
+                case "cp" when p.Count==3: new WorkstationFiles(lab,d).Copy(p[1],p[2]); return "File copied.";
+                case "cat" when p.Count==2: return new WorkstationFiles(lab,d).Read(p[1]);
                 case "ping" or "tracert" or "test-connection" when p.Count == 2:
                     var packet = net.Send(d,p[1],learnArp:true); lab.Log(d.Name,packet.ToString());
                     return packet + Environment.NewLine + List(packet.Trace);
@@ -122,8 +131,8 @@ public sealed class LabShell(LabState lab)
                 case "join" when p.Count is 2 or 3: svc.Join(d,p[1],p.Count==3?p[2]:"Computers"); return $"Joined {d.Domain}.";
                 case "add-computer" when p.Count==3 && Token(1)=="-domainname": svc.Join(d,p[2]); return $"Joined {d.Domain}.";
                 case "signin" when p.Count==3: svc.SignIn(d,p[1],p[2]); return $"Signed in as {d.SignedIn}.";
-                case "signout" when p.Count==1: d.SignedIn=""; return "Signed out.";
-                case "whoami" when p.Count==1: return d.SignedIn=="" ? "No simulated session." : $"{d.Domain}\\{d.SignedIn}";
+                case "signout" when p.Count==1: WorkstationAccounts.SignOut(d); return "Signed out.";
+                case "whoami" when p.Count==1: return WorkstationAccounts.Identity(d);
                 case "gpo" when p.Count==6 && Token(1)=="link": svc.SetPolicy(d,p[2],p[3],p[4],p[5]); return "Policy linked.";
                 case "gpresult" when p.Count==1 || p.Count==2 && Token(1)=="/r":
                     return List(svc.AppliedPolicies(d).Select(x=>$"{x.Name}  {x.Ou}  {x.Key}={x.Value}"));

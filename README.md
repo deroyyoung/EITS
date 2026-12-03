@@ -60,14 +60,14 @@ Double-click a firewall with **Connect cable** off, or select **Open firewall wo
 
 ## PC desktop
 
-Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Choose **Terminal** to run commands from that PC. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The Desktop tab updates with the simulated lease. Select **Help** for more commands. Use ↑/↓ to recall commands, Ctrl+C/Ctrl+V to copy or paste, and `cls`, `clear`, or Ctrl+L to clear the transcript. History excludes credential commands. Closing and reopening a PC within the same loaded lab restores its tab, transcript, command history, and non-credential drafts. Practice lab instructions are selectable and copyable. Workspace state is not saved to the lab file. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets.
+Double-click a computer on the canvas, or select it and click **Open PC desktop** in the inspector. Sign in to that simulated PC, then choose **Terminal** from Start or the taskbar. In the DNS/DHCP lab, try `ipconfig /all`, `ipconfig /renew`, then `ping 10.77.30.20`. The desktop network summary updates with the simulated lease. Select **Help** for more commands. Use ↑/↓ to recall commands, Ctrl+C/Ctrl+V to copy or paste, and `cls`, `clear`, or Ctrl+L to clear the transcript. History excludes credential commands. Closing and reopening a PC within the same loaded lab restores its tab, transcript, command history, and non-credential drafts. Practice lab instructions are selectable and copyable. Workspace state is not saved to the lab file. Save the lab to keep network settings. Terminal output is not saved. The terminal never reaches the host shell or sends live packets.
 
 ### Practice: map the Sales drive
 
 1. Click **Drive lab**. PC01 is already joined to the lab domain, and the Sales and Accounting users already exist.
 2. Double-click **SRV01**. In **File Shares**, create **Sales** and allow **SalesStaff** Read on both the Share and NTFS lists.
 3. In **Drive Policy**, save **SalesDrive** for the **Sales** OU and map **S:** to `\\SRV01\Sales`.
-4. Double-click **PC01**, open **Drives**, and sign in as **sales1** with the practice password **Demo-Drive-1**. Select **S:**, choose **Open selected drive**, and check for **Read access granted**.
+4. Double-click **PC01**, choose **Domain account**, and sign in as **sales1** with the practice password **Demo-Drive-1**. Open **File Explorer**, expand **Mapped network drives**, and select **S:**, choose **Open selected drive**, and check for **Read access granted**.
 5. Click **Grade**. To verify policy scope, sign out of PC01 and sign in as **accounting1** with the same practice password. Accounting should not see S:. Sign back in as **sales1** before grading.
 
 The drive opens only a simulated SMB read check, not a Windows drive or folder. Drive policies and ACLs save with the lab; sign in again after reopening. The server and workstation use original EITS assets and styling.
@@ -75,7 +75,7 @@ The drive opens only a simulated SMB read check, not a Windows drive or folder. 
 ### Open a simulated website
 
 1. In **DNS/DHCP lab**, select **SRV01** and open **Server / PC**. Expand **Publish HTTP home page**, add a title and plain text, and choose **Apply**.
-2. Double-click **PC01**, open **Terminal**, and run `ipconfig /renew`. Return to **Desktop**, open **Web Browser**, and go to `http://10.77.30.10/`.
+2. Double-click **PC01**, sign in to the local practice account, open **Terminal**, and run `ipconfig /renew`. Open **Web Browser** from the taskbar, and go to `http://10.77.30.10/`.
 3. To use a name, correct the lab's DHCP DNS address to SRV01, renew the PC lease, and add an A record such as `portal.corp.test` → `10.77.30.10` on SRV01. Open `http://portal.corp.test/` from the PC.
 4. Try `/missing` for a 404. Stop simulated HTTP from the server inspector to practice telling a stopped service from a DNS or routing failure. If your lab uses a firewall, permit **Http** (and **Dns** for named requests) in both directions; the rules are stateless.
 
@@ -166,3 +166,11 @@ For an explicitly approved disposable Windows test profile, `scripts/Verify-Wind
 ## Offline study help
 
 Use **Help → Documentation** above the topology for searchable, bundled concept explanations, support notes, and optional official references. **Help → Tutorials** contains separate step-by-step EITS walkthroughs. Reading either section works offline; only clicking an official reference passes its fixed HTTPS address to the default browser.
+
+## Windows-first PC desktop (Option A)
+
+Double-click a PC to sign in. Local practice accounts are `student` (standard user) or `administrator` (local administrator); the invented password for both is `Practice123!`. On a joined PC, select **Domain account** to use the account from your lab. Domain membership by itself does not grant local administrator rights. **Start → Sign out / Switch user** returns to sign-in.
+
+Start and the centered taskbar open **Browser**, **Terminal**, **Email**, and **File Explorer** in the simulated desktop. **Start → Control Panel** lets a local lab administrator change simulated DNS; the terminal's `dnsclient <address>` enforces the same role. No action changes your real PC. **File Explorer** shows the local simulated C: drive; select a text file to read or edit it, or use the name field to create and copy files. The **Mapped network drives** section retains the existing share/NTFS access test. Local files and folders persist with a lab save, but sign-in state does not.
+
+Terminal and File Explorer use the same simulated files. Try `cd Documents`, `mkdir Notes`, `cd Notes`, `touch welcome.txt`, `ls`, `pwd`, `cp welcome.txt copy.txt`, and `cat copy.txt`. Open the file in Explorer to add text, then return to Terminal to read it.

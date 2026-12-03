@@ -9,6 +9,9 @@ var tests = new (string Name,Action Test)[] {
     ("switch startup config restores by link identity and survives save",SwitchStartupConfig),
     ("router reload restores tagged config and leaves peer ARP transient",TaggedStartupConfig),
     ("offline help searches and allows only bundled official references",StudyHelp),
+    ("Workstation local roles, monotonic session boundaries and restricted settings", WorkstationRoles),
+    ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
+    ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
     ("endpoint and cable validation",ValidateTopology),
     ("same VLAN IPv4 and IPv6 and disabled port",SameVlan),
@@ -1468,4 +1471,86 @@ static void Events()
 {
     var(l,_,_,_)=Happy();var revision=l.Revision;_ = Exercises.Grade(l);Eq(revision,l.Revision);
     for(int i=0;i<350;i++)l.Log("Test",i.ToString());Eq(300,l.Events.Count);Eq("349",l.Events.Last().Message);
+}
+
+static void WorkstationRoles()
+{
+    var lab=new LabState();var pc=lab.Add(DeviceKind.Computer,0,0);var shell=new LabShell(lab);
+    Reject(()=>WorkstationAccounts.SignInLocal(pc,"student","bad"));
+    Eq(Guid.Empty,pc.DesktopSessionId);
+    WorkstationAccounts.SignInLocal(pc,"Student",WorkstationAccounts.PracticePassword);
+    T(WorkstationAccounts.IsSignedIn(pc));Eq(LocalPcRole.Standard,pc.LocalRole);
+    Eq(pc.Name+@"\student",shell.Run(pc,"whoami"));
+    T(shell.Run(pc,"dnsclient 10.0.0.1").StartsWith("ERROR:")); Eq("",pc.Network.Dns);
+    var first=pc.DesktopSessionId;
+    WorkstationAccounts.SignInLocal(pc,"administrator",WorkstationAccounts.PracticePassword);
+    T(first!=pc.DesktopSessionId);Eq(LocalPcRole.Administrator,pc.LocalRole);
+    Eq("Simulated DNS settings updated.",shell.Run(pc,"dnsclient 10.0.0.1"));
+    Eq("10.0.0.1",pc.Network.Dns);
+    Reject(()=>WorkstationAccounts.SetDns(lab,pc,"bad"));
+    var reloaded=Persistence.Decode(Persistence.Encode(lab)).Get(pc.Id);
+    T(!WorkstationAccounts.IsSignedIn(reloaded)); Eq(Guid.Empty,reloaded.DesktopSessionId);
+    WorkstationAccounts.SignOut(pc); pc.Online=false;
+    Reject(()=>WorkstationAccounts.SignInLocal(pc,"student",WorkstationAccounts.PracticePassword));
+}
+static void WorkstationDisk()
+{
+    var lab=new LabState();var a=lab.Add(DeviceKind.Computer,0,0);var b=lab.Add(DeviceKind.Computer,0,0);
+    var af=new WorkstationFiles(lab,a);var bf=new WorkstationFiles(lab,b);var shell=new LabShell(lab);
+    Reject(()=>af.List());
+    WorkstationAccounts.SignInLocal(a,"student",WorkstationAccounts.PracticePassword);
+    WorkstationAccounts.SignInLocal(b,"student",WorkstationAccounts.PracticePassword);
+    Eq("Folder created.",shell.Run(a,"mkdir \"Student Notes\""));
+    Eq(@"C:\Student Notes",shell.Run(a,"cd \"STUDENT NOTES\""));
+    Eq("File ready.",shell.Run(a,"touch Welcome.txt"));af.Write("Welcome.txt","Test note");
+    Eq("Test note",shell.Run(a,"cat welcome.txt"));
+    Eq("File copied.",shell.Run(a,"cp Welcome.txt copy.txt"));
+    Eq("Test note",af.Read("copy.txt"));
+    T(shell.Run(a,"ls").Contains("copy.txt"));T(!bf.Folders().Contains(@"C:\Student Notes"));
+    Reject(()=>af.Touch(@"D:\host.txt"));Reject(()=>af.Read(@"\\real\share"));Reject(()=>af.Mkdir("NUL"));
+    Eq(@"C:\",af.ChangeDirectory(@"..\.."));
+    T(!Persistence.Encode(lab).Contains(WorkstationAccounts.PracticePassword));
+    var restored=Persistence.Decode(Persistence.Encode(lab));var fresh=restored.Get(a.Id);
+    WorkstationAccounts.SignInLocal(fresh,"student",WorkstationAccounts.PracticePassword);
+    Eq("Test note",new WorkstationFiles(restored,fresh).Read(@"C:\Student Notes\copy.txt"));
+    a.LocalFiles!.Add(new(@"C:\missing\broken.txt",false,""));
+    try { Persistence.Decode(Persistence.Encode(lab));throw new Exception("Orphan file accepted."); }
+    catch(InvalidDataException) {}
+}
+
+static void WorkstationDiskLimit()
+{
+    var lab=new LabState();
+    var source=lab.Add(DeviceKind.Computer,0,0);
+    var fresh=lab.Add(DeviceKind.Computer,1,0);
+    WorkstationAccounts.SignInLocal(source,"student",WorkstationAccounts.PracticePassword);
+    WorkstationAccounts.SignInLocal(fresh,"student",WorkstationAccounts.PracticePassword);
+    var sourceDisk=new WorkstationFiles(lab,source);
+    int size=@"C:\Desktop".Length+@"C:\Documents".Length;
+    const int limit=200_000;
+    const int freshCost=26; // Two default folders plus C:\z.
+    string last="";
+    for(int i=0;size<limit-freshCost+1;i++)
+    {
+        last=$@"C:\pad{i:D3}";
+        int count=Math.Min(4096,limit-freshCost+1-size-last.Length);
+        T(count>=1);
+        sourceDisk.Touch(last);
+        sourceDisk.Write(last,new string('x',count));
+        size+=last.Length+count;
+    }
+    T(fresh.LocalFiles is null);
+    var before=Persistence.Encode(lab);
+    var freshDisk=new WorkstationFiles(lab,fresh);
+    Reject(()=>freshDisk.Touch("z"));
+    T(fresh.LocalFiles is null);
+    Eq(before,Persistence.Encode(lab));
+    var text=sourceDisk.Read(last);
+    sourceDisk.Write(last,text[..^1]);
+    freshDisk.Touch("z");
+    var restored=Persistence.Decode(Persistence.Encode(lab));
+    Eq(limit,restored.Devices.Sum(d=>d.LocalFiles?.Sum(f=>f.Path.Length+f.Text.Length)??0));
+    var reopened=restored.Devices.Single(d=>d.Id==fresh.Id);
+    WorkstationAccounts.SignInLocal(reopened,"student",WorkstationAccounts.PracticePassword);
+    Eq("",new WorkstationFiles(restored,reopened).Read("z"));
 }

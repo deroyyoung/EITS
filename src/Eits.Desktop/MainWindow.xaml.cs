@@ -523,7 +523,7 @@ public partial class MainWindow : Window
                 foreach(var domain in lab.Devices.Select(n=>n.Server.Directory).OfType<DirectoryDomain>())
                     for(var i=0;i<domain.Computers.Count;i++)if(domain.Computers[i].Id==d.Id)domain.Computers[i]=domain.Computers[i] with {Name=updated};
             d.Name=updated;d.Online=online.IsChecked==true;
-            if(!d.Online)d.SignedIn="";
+            if(!d.Online)WorkstationAccounts.SignOut(d);
             lab.Log(d.Name,"Updated device configuration.");Draw();Say("Device settings saved.");
         });
         if(d.Kind==DeviceKind.Router) ActionButton(ConfigPane,"Open router workspace",()=>OpenWorkspace(d));
@@ -675,7 +675,7 @@ public partial class MainWindow : Window
                 Label(ToolsPane,d.SignedIn==""?"No user signed in.":$"Signed in as {d.SignedIn}.");
                 Change("Join simulated domain",["Domain","Computer OU"],["corp.test","Computers"],x=>svc.Join(d,x[0],x[1]));
                 Change("Sign in with lab account",["Username","Invented lab password"],[],x=>svc.SignIn(d,x[0],x[1]),1);
-                if(d.SignedIn!="")ActionButton(ToolsPane,"Sign out",()=>{d.SignedIn="";Draw();});
+                if(d.SignedIn!="")ActionButton(ToolsPane,"Sign out",()=>{WorkstationAccounts.SignOut(d);Draw();});
                 Builtin("Show applied policy","gpresult /r");
                 Change("Check file share access",["Server device name","Share name","Right: Read or Write"],["SRV01","Sales","Read"],x=>{
                     var server=lab.Find(x[0])??throw new InvalidOperationException("Server not found.");

@@ -22,6 +22,8 @@ public partial class PcWindow : Window
         signout                   End the lab session
         gpresult /r               Show applied simulated policies
         net use \\SERVER\SHARE    Check simulated share access
+        pwd, ls, cd, mkdir, touch, cp, cat   Work with simulated files
+        dnsclient <address|->    Update lab DNS as local administrator
         cls or clear              Clear this terminal
         """;
     readonly Device pc;
@@ -29,7 +31,7 @@ public partial class PcWindow : Window
     readonly LabShell shell;
     TerminalHistory history=new();
     string loadedAddress="";
-    internal sealed record Session(int Tab,TerminalHistory History,string Transcript,string Command,
+    internal sealed record Session(int Tab,Guid SessionId,TerminalHistory History,string Transcript,string Command,
         string Address,string LoadedAddress,string MailHost,string MailTo,string Subject,string Body,
         string Inbox,string MailStatus);
     readonly WebSimulation web;
@@ -51,12 +53,13 @@ public partial class PcWindow : Window
     internal Session CaptureSession()
     {
         history.ResetNavigation();
-        return new(Apps.SelectedIndex,history,Transcript.Text,LabShell.IsSecret(Command.Text)?"":Command.Text,
+        return new(Apps.SelectedIndex,pc.DesktopSessionId,history,Transcript.Text,LabShell.IsSecret(Command.Text)?"":Command.Text,
             Location.Text,loadedAddress,MailHost.Text,MailTo.Text,MailSubject.Text,MailBody.Text,
             MailOutput.Text,MailStatus.Text);
     }
     internal void RestoreSession(Session state)
     {
+        if(!Ready || state.SessionId!=pc.DesktopSessionId)return;
         history=state.History;
         Transcript.Text=state.Transcript;
         Transcript.ScrollToEnd();
@@ -71,6 +74,7 @@ public partial class PcWindow : Window
         MailSubject.Text=state.Subject;MailBody.Text=state.Body;
         if(pc.Online)
         {
+            UpdatePrompt();
             MailOutput.Text=state.Inbox;MailStatus.Text=state.MailStatus;
             Apps.SelectedIndex=state.Tab;
 
@@ -79,7 +83,11 @@ public partial class PcWindow : Window
     void RefreshStatus()
     {
         PowerStatus.Text=pc.Online?"Powered on • offline simulation":"Powered off • offline simulation";
-        OpenTerminal.IsEnabled=Terminal.IsEnabled=OpenBrowser.IsEnabled=Browser.IsEnabled=OpenMail.IsEnabled=MailTab.IsEnabled=pc.Online;
+        OpenTerminal.IsEnabled=Terminal.IsEnabled=OpenBrowser.IsEnabled=Browser.IsEnabled=OpenMail.IsEnabled=MailTab.IsEnabled=Ready;
+        Taskbar.Visibility=Ready?Visibility.Visible:Visibility.Collapsed;
+        LockScreen.Visibility=Ready?Visibility.Collapsed:Visibility.Visible;
+        Apps.IsEnabled=Ready;
+        SettingsTab.IsEnabled=Ready;
         RefreshDriveSession();
         static string Present(string value)=>value.Length>0?value:"Not configured";
         NetworkStatus.Text=pc.Online
@@ -88,14 +96,14 @@ public partial class PcWindow : Window
     }
     void OpenTerminalClick(object sender,RoutedEventArgs e)
     {
-        if(!pc.Online)return;
-        Apps.SelectedItem=Terminal;
+        if(!Ready)return;
+        OpenApp(Terminal);
         Command.Focus();
     }
     void OpenBrowserClick(object sender,RoutedEventArgs e)
     {
-        if(!pc.Online)return;
-        Apps.SelectedItem=Browser;
+        if(!Ready)return;
+        OpenApp(Browser);
         Location.Focus();
     }
     void LocationKey(object sender,KeyEventArgs e)
@@ -104,7 +112,7 @@ public partial class PcWindow : Window
     }
     void GoClick(object sender,RoutedEventArgs e)
     {
-        if(!pc.Online)return;
+        if(!Ready)return;
         loadedAddress=Location.Text;
         var result=web.Open(pc,loadedAddress);
         BrowserStatus.Text=result.Detail;
@@ -128,13 +136,13 @@ public partial class PcWindow : Window
     }
     void OpenMailClick(object sender,RoutedEventArgs e)
     {
-        if(!pc.Online)return;
-        Apps.SelectedItem=MailTab;
+        if(!Ready)return;
+        OpenApp(MailTab);
         MailHost.Focus();
     }
     void SendMailClick(object sender,RoutedEventArgs e)
     {
-        if(!pc.Online)return;
+        if(!Ready)return;
         try
         {
             var recipient=mail.Send(pc,MailHost.Text,MailTo.Text,MailSubject.Text.Trim(),MailBody.Text);
@@ -145,7 +153,7 @@ public partial class PcWindow : Window
     }
     void ReadMailClick(object sender,RoutedEventArgs e)
     {
-        if(!pc.Online)return;
+        if(!Ready)return;
         MailOutput.Clear();
         try
         {
@@ -159,7 +167,8 @@ public partial class PcWindow : Window
     void TerminalSelected(object sender,SelectionChangedEventArgs e)
     {
         if(!ReferenceEquals(e.OriginalSource,Apps))return;
-        if(DriveList is not null && Apps.SelectedItem==DrivesTab){LoadDrives();return;}
+        HighlightApp();
+        if(DriveList is not null && Apps.SelectedItem==DrivesTab){RefreshExplorer();LoadDrives();return;}
         if(Terminal is null || Apps.SelectedItem!=Terminal)return;
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,new Action(()=>{
             if(IsVisible && Apps.SelectedItem==Terminal && pc.Online)Command.Focus();
@@ -195,7 +204,8 @@ public partial class PcWindow : Window
     }
     void Run(string line)
     {
-        if(!pc.Online||line.Length==0)return;
+        if(!Ready||line.Length==0)return;
+        var oldSession=pc.DesktopSessionId;
         history.Record(line);
         if(line.Equals("clear",StringComparison.OrdinalIgnoreCase)||line.Equals("cls",StringComparison.OrdinalIgnoreCase))
             Transcript.Clear();
@@ -209,7 +219,9 @@ public partial class PcWindow : Window
             Transcript.AppendText($"{nl}{Prompt.Text} {echo}{nl}{output}{nl}");
             Transcript.ScrollToEnd();
         }
-        RefreshStatus(); Command.Focus();
+        if(oldSession!=pc.DesktopSessionId) ResetApps();
+        RefreshStatus();
+        if(Ready){UpdatePrompt();Command.Focus();}
     }
 
     // Uses the same WPF button events as the visible terminal.
@@ -217,8 +229,12 @@ public partial class PcWindow : Window
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         void Execute(string line){Command.Text=line;Click(RunButton);}
+        if(Ready || LockScreen.Visibility!=Visibility.Visible)throw new InvalidOperationException("Expected PC sign-in screen.");
+        SmokeLocalSignIn();
+        Click(StartButton);
+        if(StartPanel.Visibility!=Visibility.Visible)throw new InvalidOperationException("Start did not open.");
         Click(OpenTerminal);
-        if(Apps.SelectedItem!=Terminal)throw new InvalidOperationException("PC desktop did not open Terminal.");
+        if(Apps.SelectedItem!=Terminal || StartPanel.Visibility!=Visibility.Collapsed)throw new InvalidOperationException("PC desktop did not open Terminal.");
         Click(HelpButton);
         if(!Transcript.Text.Contains("Query the PC's configured lab DNS server",StringComparison.Ordinal))
             throw new InvalidOperationException("PC Terminal did not show its contextual help.");
@@ -253,6 +269,17 @@ public partial class PcWindow : Window
         finally{reopened.Close();}
         Execute("cls");
         if(Transcript.Text.Length!=0)throw new InvalidOperationException("PC Terminal cls did not clear the output.");
+        Execute("mkdir SmokeNotes");
+        Click(OpenDrives);
+        if(!ExplorerEntries.Items.Cast<LabFile>().Any(f=>f.Name=="SmokeNotes"&&f.IsFolder))
+            throw new InvalidOperationException("File Explorer did not show a folder created in Terminal.");
+        ExplorerNewName.Text="proof.txt";Click(ExplorerTouch);
+        Files.Write("proof.txt","Created in File Explorer.");
+        Click(OpenTerminal);Execute("cat proof.txt");
+        if(!Transcript.Text.Contains("Created in File Explorer.",StringComparison.Ordinal))
+            throw new InvalidOperationException("Terminal did not read the file created in File Explorer.");
+        OpenSettingsClick(this,new RoutedEventArgs());
+        if(ApplyDns.IsEnabled)throw new InvalidOperationException("A standard local account could change DNS.");
     }
 
     internal void SmokeBrowser(string target)
@@ -290,6 +317,8 @@ public partial class PcWindow : Window
     internal void SmokeMail(PcWindow recipient,string host,string subject="Smoke message")
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!Ready)SmokeLocalSignIn();
+        if(!recipient.Ready)recipient.SmokeLocalSignIn();
         Click(OpenMail); Click(recipient.OpenMail);
         if(Apps.SelectedItem!=MailTab||recipient.Apps.SelectedItem!=recipient.MailTab)
             throw new InvalidOperationException("PC desktop did not open Email.");

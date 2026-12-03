@@ -10,19 +10,22 @@ public partial class PcWindow
 
     void RefreshDriveSession()
     {
-        OpenDrives.IsEnabled=DrivesTab.IsEnabled=pc.Online;
-        string summary=!pc.Online?"Power on this workstation to open its apps.":
-            pc.Domain.Length==0?"Not joined to a lab domain.":
-            pc.SignedIn.Length==0?$"{pc.Domain}  ·  Signed out":$"{pc.Domain}  ·  Signed in as {pc.SignedIn}";
-        DesktopSession.Text=DriveSession.Text=summary;
-        DriveSignIn.IsEnabled=DriveUser.IsEnabled=DrivePassword.IsEnabled=pc.Online&&pc.Domain.Length>0;
-        DriveSignOut.IsEnabled=RefreshDrives.IsEnabled=pc.Online&&pc.SignedIn.Length>0;
+        OpenDrives.IsEnabled=DrivesTab.IsEnabled=Ready;
+        DesktopSession.Text=WorkstationAccounts.Identity(pc);
+        DriveSession.Text=pc.Domain.Length==0?"Not joined to a simulated domain.":pc.Domain;
+        DomainOption.IsEnabled=pc.Domain.Length>0;
+        if(!DomainOption.IsEnabled && AccountType.SelectedIndex==1)AccountType.SelectedIndex=0;
+        UpdateLoginHint();
+        RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
+        ApplyDns.IsEnabled=Ready&&pc.LocalRole==LocalPcRole.Administrator;
         UpdateDriveSelection();
     }
 
     void OpenDrivesClick(object sender,RoutedEventArgs e)
     {
-        if(pc.Online) Apps.SelectedItem=DrivesTab;
+        if(!Ready)return;
+        OpenApp(DrivesTab);
+        RefreshExplorer(); LoadDrives();
     }
     void DriveSelectionChanged(object sender,SelectionChangedEventArgs e)=>
         UpdateDriveSelection();
@@ -30,23 +33,25 @@ public partial class PcWindow
 
     void DriveSignInClick(object sender,RoutedEventArgs e)
     {
-        if(!DriveSignIn.IsEnabled)return;
+        if(!DriveSignIn.IsEnabled||Ready)return;
         try
         {
-            windows.SignIn(pc,DriveUser.Text.Trim(),DrivePassword.Password);
-            RefreshStatus();
-            LoadDrives();
+            var name=DriveUser.Text.Trim();
+            if(AccountType.SelectedIndex==1)windows.SignIn(pc,DomainUser(name),DrivePassword.Password);
+            else WorkstationAccounts.SignInLocal(pc,name,DrivePassword.Password);
+            LoginFeedback.Text="";
+            ResetApps(); RefreshStatus(); UpdatePrompt();
         }
-        catch(InvalidOperationException ex){DriveFeedback.Text=ex.Message;}
+        catch(InvalidOperationException ex){LoginFeedback.Text=ex.Message;}
         finally{DrivePassword.Clear();}
     }
     void DriveSignOutClick(object sender,RoutedEventArgs e)
     {
-        if(!DriveSignOut.IsEnabled)return;
-        pc.SignedIn="";
-        DrivePassword.Clear();
-        RefreshStatus();
-        LoadDrives();
+        if(!Ready)return;
+        WorkstationAccounts.SignOut(pc);
+        DriveUser.Clear(); DrivePassword.Clear(); LoginFeedback.Text="";
+        ResetApps(); RefreshStatus();
+        DriveUser.Focus();
     }
     void RefreshDrivesClick(object sender,RoutedEventArgs e)=>LoadDrives();
     void LoadDrives()
@@ -85,18 +90,20 @@ public partial class PcWindow
     internal void SmokeSalesDrive()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        AccountType.SelectedIndex=1;
         void SignIn(string user,string password){DriveUser.Text=user;DrivePassword.Password=password;Click(DriveSignIn);}
-        Click(OpenDrives);
-        if(Apps.SelectedItem!=DrivesTab||DriveList.Items.Count!=0||TestDrive.IsEnabled)
-            throw new InvalidOperationException("The workstation did not open a signed-out drive view.");
+        if(LockScreen.Visibility!=Visibility.Visible||OpenDrives.IsEnabled||TestDrive.IsEnabled)
+            throw new InvalidOperationException("A signed-out PC exposed File Explorer.");
         SignIn(SalesDriveLab.AccountingUser,SalesDriveLab.LabPassword);
+        Click(OpenDrives);
         if(pc.SignedIn!=SalesDriveLab.AccountingUser||DriveList.Items.Count!=0||TestDrive.IsEnabled)
             throw new InvalidOperationException("Accounting saw a Sales-only drive.");
-        Click(DriveSignOut);
+        DriveSignOutClick(this,new RoutedEventArgs());
         SignIn(SalesDriveLab.SalesUser,"wrong-lab-password");
-        if(pc.SignedIn.Length!=0||DrivePassword.Password.Length!=0||DriveFeedback.Text.Contains("wrong-lab-password",StringComparison.Ordinal))
+        if(pc.SignedIn.Length!=0||DrivePassword.Password.Length!=0||LoginFeedback.Text.Contains("wrong-lab-password",StringComparison.Ordinal))
             throw new InvalidOperationException("The workstation accepted or exposed a bad password.");
         SignIn(SalesDriveLab.SalesUser,SalesDriveLab.LabPassword);
+        Click(OpenDrives);
         if(DrivePassword.Password.Length!=0||DriveList.SelectedItem is not MappedDrive {Letter:'S'} drive||drive.Path!=SalesDriveLab.SharePath)
             throw new InvalidOperationException("The Sales drive did not appear after desktop sign-in.");
         Click(TestDrive);
