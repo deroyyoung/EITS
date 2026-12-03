@@ -27,14 +27,14 @@ public sealed partial class WindowsServices
         (Number(a.Start)&Mask(Math.Min(a.Prefix,b.Prefix)))==(Number(b.Start)&Mask(Math.Min(a.Prefix,b.Prefix)));
     static bool Endpoint(Device d) => d.Kind is DeviceKind.Computer or DeviceKind.Printer or DeviceKind.Server;
 
-    static bool ValidScope(DhcpScope? s)
+    static bool ValidScope(DhcpScope? s,bool allowLegacyGateway=false)
     {
         if(s is null || s.Prefix is <1 or >30 || !TryNumber(s.Start,out var a) || !TryNumber(s.End,out var b) ||
            a>b || b-a>=4096 || s.Gateway is null || s.Dns is null || s.Leases is null || s.Leases.Count>4096 ||
            s.Reservations?.Count>128)return false;
         var mask=Mask(s.Prefix);var network=a&mask;var broadcast=network|~mask;
         if((b&mask)!=network || a==network || b==broadcast)return false;
-        if(s.Gateway.Length!=0 && (!TryNumber(s.Gateway,out var gateway) || (gateway&mask)!=network || gateway==network || gateway==broadcast) ||
+        if(s.Gateway.Length!=0 && (!TryNumber(s.Gateway,out var gateway) || (gateway&mask)!=network || (!allowLegacyGateway && (gateway==network || gateway==broadcast))) ||
            s.Dns.Length!=0 && !TryNumber(s.Dns,out _))return false;
         if(s.Leases.Any(x=>x.Key==Guid.Empty || x.Value is null || !InPool(s,x.Value)) ||
            s.Leases.Values.Distinct(StringComparer.Ordinal).Count()!=s.Leases.Count)return false;
@@ -47,20 +47,33 @@ public sealed partial class WindowsServices
     internal static bool ValidScopes(ServerRoles roles)
     {
         var scopes=roles.DhcpScopes.Take(MaxScopes+1).ToArray();
-        return scopes.Length<=MaxScopes && scopes.All(ValidScope) &&
+        return scopes.Length<=MaxScopes && scopes.All(s=>ValidScope(s,allowLegacyGateway:ReferenceEquals(s,roles.Scope))) &&
                !scopes.Where((a,i)=>scopes.Take(i).Any(b=>Overlaps(a,b))).Any();
     }
 
-    public void SetScope(Device server,string start,string end,int prefix,string gateway,string dns)
+    public void SetScope(Device server,string start,string end,int prefix,string gateway,string dns) =>
+        SaveScope(server,start,end,prefix,gateway,dns,null,matchExisting:true);
+
+    public void AddScope(Device server,string start,string end,int prefix,string gateway,string dns) =>
+        SaveScope(server,start,end,prefix,gateway,dns,null,matchExisting:false);
+
+    public void EditScope(Device server,DhcpScope selected,string start,string end,int prefix,string gateway,string dns) =>
+        SaveScope(server,start,end,prefix,gateway,dns,selected,matchExisting:false);
+
+    void SaveScope(Device server,string start,string end,int prefix,string gateway,string dns,DhcpScope? selected,bool matchExisting)
     {
         Server(server);
         Need(lab.Devices.Contains(server),"Select a server in this lab.");
         var serverIp=Number(server.Network.IPv4);
         var scope=new DhcpScope {Start=start,End=end,Prefix=prefix,Gateway=gateway,Dns=dns};
-        Need(ValidScope(scope),"Invalid DHCP scope: use one usable IPv4 subnet, a /1–/30 prefix and at most 4,096 addresses. The gateway must be in that subnet.");
+        Need(ValidScope(scope),"Invalid DHCP scope: use one usable IPv4 subnet, a /1–/30 prefix and at most 4,096 addresses. The gateway must be a usable address in that subnet.");
         var roles=server.Server;
         bool local=Covers(scope,serverIp);
-        var current=local?roles.Scope:roles.AdditionalScopes?.FirstOrDefault(s=>s.Prefix==prefix && Covers(s,Number(start)));
+        Need(selected is null || roles.DhcpScopes.Contains(selected),"The selected DHCP scope no longer exists.");
+        var current=selected ?? (matchExisting
+            ? local?roles.Scope:roles.AdditionalScopes?.FirstOrDefault(s=>s.Prefix==prefix && Covers(s,Number(start)))
+            : null);
+        Need(!local || roles.Scope is null || roles.Scope==current,"This server already has a local scope. Select it to edit it.");
         Need(!roles.DhcpScopes.Any(s=>s!=current&&Overlaps(s,scope)),"DHCP scope overlaps another configured subnet.");
         Need(current is not null || roles.DhcpScopes.Count()<MaxScopes,"This server already has the maximum of 32 scopes.");
         if(current is not null)
@@ -72,13 +85,15 @@ public sealed partial class WindowsServices
                 if(kept.Count>0)scope.Reservations=kept;
             }
         }
-        if(local)roles.Scope=scope;
-        else
+        if(current is not null && roles.Scope==current)roles.Scope=null;
+        if(current is not null && roles.AdditionalScopes is { } existing && existing.IndexOf(current) is var index && index>=0)
         {
-            roles.AdditionalScopes??=[];
-            if(current is not null)roles.AdditionalScopes.Remove(current);
-            roles.AdditionalScopes.Add(scope);
+            if(local)existing.RemoveAt(index);
+            else existing[index]=scope;
         }
+        else if(!local)(roles.AdditionalScopes??=[]).Add(scope);
+        if(local)roles.Scope=scope;
+        if(roles.AdditionalScopes is {Count:0})roles.AdditionalScopes=null;
         lab.Log(server.Name,$"Enabled DHCP scope {start}–{end}/{prefix}.");
     }
 

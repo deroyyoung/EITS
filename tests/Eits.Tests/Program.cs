@@ -6,6 +6,8 @@ using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
+    ("Legacy DHCP scopes reopen with their original gateway settings",DhcpLegacyGateway),
+    ("Editing a selected DHCP scope replaces only that scope",DhcpScopeEdits),
     ("DHCP relay obeys the forward and return firewall policies",DhcpRelayFirewall),
     ("router startup config preserves routes, address and safe hostname reload",RouterStartupConfig),
     ("switch startup config restores by link identity and survives save",SwitchStartupConfig),
@@ -1620,6 +1622,51 @@ static void DhcpRelayScopes()
     replay.Links.Single(l=>l.Id==trunk.Id).At(rr.Id).Subinterfaces!.Single(x=>x.Vlan==10).Network.DhcpHelper="::1";
     try { Persistence.Decode(Persistence.Encode(replay));throw new Exception("Malformed DHCP helper reopened."); }
     catch(InvalidDataException){}
+}
+
+static void DhcpLegacyGateway()
+{
+    foreach(var gateway in new[]{"10.9.0.0","10.9.0.255"})
+    {
+        // Schema-1 fixture: pre-relay saves used only Server.Scope and allowed either subnet endpoint as gateway.
+        var old=new LabState();var srv=old.Add(DeviceKind.Server,0,0);var pc=old.Add(DeviceKind.Computer,10,0);
+        old.Connect(srv,pc);srv.Network.IPv4="10.9.0.10";
+        srv.Server.Scope=new() {Start="10.9.0.100",End="10.9.0.110",Gateway=gateway};
+        var fixture=Persistence.Encode(old);
+        T(!fixture.Contains("AdditionalScopes",StringComparison.Ordinal));
+        var lab=Persistence.Decode(fixture);var server=lab.Get(srv.Id);var client=lab.Get(pc.Id);
+        var services=new WindowsServices(lab);
+        Eq(gateway,server.Server.Scope!.Gateway);
+        Eq("10.9.0.100",services.Renew(client));Eq(gateway,client.Network.Gateway4);
+        Eq(gateway,Persistence.Decode(Persistence.Encode(lab)).Get(srv.Id).Server.Scope!.Gateway);
+        Reject(()=>services.EditScope(server,server.Server.Scope!,"10.9.0.100","10.9.0.110",24,gateway,""));
+        Eq(gateway,server.Server.Scope!.Gateway);
+        services.EditScope(server,server.Server.Scope!,"10.9.0.100","10.9.0.110",24,"10.9.0.1","");
+        Eq("10.9.0.1",server.Server.Scope!.Gateway);
+    }
+}
+
+static void DhcpScopeEdits()
+{
+    var lab=new LabState();var server=lab.Add(DeviceKind.Server,0,0);var pc=lab.Add(DeviceKind.Computer,10,0);
+    server.Network.IPv4="10.9.0.10";
+    var services=new WindowsServices(lab);
+    services.AddScope(server,"10.9.0.100","10.9.0.110",24,"10.9.0.1","");
+    services.AddScope(server,"10.9.1.100","10.9.1.110",24,"10.9.1.1","");
+    var original=server.Server.AdditionalScopes!.Single();var local=server.Server.Scope;
+    services.ReserveAddress(server,pc,"10.9.1.105");
+    Reject(()=>services.AddScope(server,"10.9.1.100","10.9.1.110",24,"10.9.1.1",""));
+    Reject(()=>services.EditScope(server,original,"10.9.0.100","10.9.0.110",24,"10.9.0.1",""));
+    T(ReferenceEquals(original,server.Server.AdditionalScopes!.Single()));
+    services.EditScope(server,original,"10.9.1.100","10.9.1.110",25,"10.9.1.1","");
+    var narrowed=server.Server.AdditionalScopes!.Single();
+    Eq(25,narrowed.Prefix);Eq("10.9.1.105",narrowed.Reservations![pc.Id]);
+    Reject(()=>services.EditScope(server,original,"10.9.2.100","10.9.2.110",24,"10.9.2.1",""));
+    services.EditScope(server,narrowed,"10.9.2.100","10.9.2.110",24,"10.9.2.1","");
+    Eq("10.9.2.100",server.Server.AdditionalScopes!.Single().Start);
+    T(server.Server.AdditionalScopes!.Single().Reservations is null);
+    T(ReferenceEquals(local,server.Server.Scope));
+    Eq(2,Persistence.Decode(Persistence.Encode(lab)).Get(server.Id).Server.DhcpScopes.Count());
 }
 
 static void DhcpRelayFirewall()

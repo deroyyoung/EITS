@@ -224,12 +224,14 @@ public partial class ServerWindow : Window
         }
         var start=FirstAddress.Text.Trim();var end=LastAddress.Text.Trim();
         var gateway=ScopeGateway.Text.Trim();var dns=ScopeDns.Text.Trim();
-        if(server.Server.DhcpScopes.Any(scope=>(scope.Start,scope.End,scope.Prefix,scope.Gateway,scope.Dns)==(start,end,prefix,gateway,dns)))
+        var selected=(ScopeList.SelectedItem as ScopeRow)?.Scope;
+        if(selected is not null && (selected.Start,selected.End,selected.Prefix,selected.Gateway,selected.Dns)==(start,end,prefix,gateway,dns))
         {
             Feedback.Text="The scope is already configured with these settings.";return;
         }
         Apply(()=>{
-            services.SetScope(server,start,end,prefix,gateway,dns);
+            if(selected is null)services.AddScope(server,start,end,prefix,gateway,dns);
+            else services.EditScope(server,selected,start,end,prefix,gateway,dns);
             RefreshScopeRows(true,start);
         },"IPv4 scope applied.",true);
     }
