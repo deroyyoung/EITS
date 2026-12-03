@@ -8,6 +8,7 @@ var tests = new (string Name,Action Test)[] {
     ("router startup config preserves routes, address and safe hostname reload",RouterStartupConfig),
     ("switch startup config restores by link identity and survives save",SwitchStartupConfig),
     ("router reload restores tagged config and leaves peer ARP transient",TaggedStartupConfig),
+    ("offline help searches and allows only bundled official references",StudyHelp),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
     ("endpoint and cable validation",ValidateTopology),
     ("same VLAN IPv4 and IPv6 and disabled port",SameVlan),
@@ -1445,6 +1446,22 @@ static void DnsOutageVariants()
     var blocked=Exercises.Create(DnsOutage.Alternate);
     blocked.Find("PC01")!.Network.Dns=DnsOutage.PortalIp;
     Eq(2,Exercises.Grade(blocked).Count(x=>x.Pass));
+}
+static void StudyHelp()
+{
+    var docs=StudyCatalog.Search(StudySection.Documentation,"");
+    var tutorials=StudyCatalog.Search(StudySection.Tutorials,"");
+    T(docs.Count>=10 && tutorials.Count==4);
+    T(docs.All(x=>x.Reference is {} r && StudyCatalog.IsBundledReference(r.Address)));
+    T(tutorials.All(x=>x.Reference is null && x.Body.Contains("Expected:",StringComparison.Ordinal)));
+    Eq("IPv4 subnets and CIDR",StudyCatalog.Search(StudySection.Documentation,"CIDR gateway").First().Title);
+    Eq("Save a lab and reopen it",StudyCatalog.Search(StudySection.Tutorials,"save REOPEN").Single().Title);
+    Eq(0,StudyCatalog.Search(StudySection.Tutorials,"BGP").Count);
+    T(StudyCatalog.Search(StudySection.Documentation,"BGP").Single().Support.StartsWith("Study only:",StringComparison.Ordinal));
+    foreach(var bad in new[]{"file:///tmp/doc", "https://learn.microsoft.com.evil.test/", "https://attacker@learn.microsoft.com/",
+                             "https://learn.microsoft.com/en-us/windows-server/networking/dns/dns-overview?redirect=1",
+                             "http://www.rfc-editor.org/info/rfc826/", "https://www.rfc-editor.org/info/rfc826/#x"})
+        T(!StudyCatalog.IsBundledReference(bad));
 }
 
 static void Events()
