@@ -152,3 +152,7 @@ The snapshot covers the hostname, router static routes, and typed 802.1Q router 
 2. Add optional one-line hints. Apply the draft, save your authoring lab, then introduce a fault so at least one goal fails.
 3. Open Lab Builder again and choose **Export with hints** or **Export without hints**. Share only that separate learner file. It contains the current, unsolved topology and no original event history or ticket queue. The no-hints export omits hint text from the file; use it when hints must not be recoverable from the file.
 4. Open the exported file, read the ticket, and click **Grade**. Custom labs start without hints shown. When the file includes hints, learners can select **Guided mode → Reveal next hint**. Both modes grade against the same criteria.
+
+### DNS outage variants
+
+In **Practice lab**, choose **Start / replay DNS variant**. Both variants use the same INC-1058 ticket, grading goals, and initial score; the fault changes. Selecting the button again alternates to a fresh starter with a new save target. Save your current work first if you want to return to it. The ticket and grade do not reveal which fault is active.

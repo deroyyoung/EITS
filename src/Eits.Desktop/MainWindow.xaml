@@ -68,6 +68,7 @@
               <StackPanel Margin="12,8">
                 <WrapPanel Margin="0,0,0,7">
                   <Button Content="Lab Builder" Click="LabBuilderClick" ToolTip="Create a custom ticket, grading goals and hints"/>
+                  <Button x:Name="DnsVariantButton" Content="Start / replay DNS variant" Click="DnsVariantClick" ToolTip="Open a fresh starter without overwriting a saved lab."/>
                   <ComboBox x:Name="HintMode" Visibility="Collapsed" MinWidth="100" SelectionChanged="HintModeChanged" AutomationProperties.Name="Practice hint mode">
                     <ComboBoxItem Content="No Hints"/><ComboBoxItem Content="Guided"/>
                   </ComboBox>

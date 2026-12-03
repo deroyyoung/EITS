@@ -174,6 +174,12 @@ public partial class MainWindow : Window
         w.ShowDialog();
         if(!ReferenceEquals(previous,lab.CustomExercise)){ResetLabBrief();GradeOutput.Text="";Titles();Say("Custom lab applied.");}
     }
+    void DnsVariantClick(object sender,RoutedEventArgs e)
+    {
+        if(!CanReplace())return;
+        // Use a new document; never overwrite the current lab's saved file.
+        Replace(Exercises.Create(DnsOutage.Next(lab.Exercise)),null);
+    }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if (!CanReplace()) return;
@@ -788,6 +794,16 @@ public partial class MainWindow : Window
         if(HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
             throw new InvalidOperationException("A hint-free starter exposed guided controls.");
         Replace(previousLab,null);
+        DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=DnsOutage.First || path!=null || !Brief.Text.Contains("INC-1058",StringComparison.Ordinal) ||
+           !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("DNS variant did not open as a fresh lab or show the expected grade.");
+        DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=DnsOutage.Alternate || path!=null || Brief.Text!=DnsOutage.Brief ||
+           !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("DNS replay did not open the alternate starter with the same ticket and grade.");
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);
         try { tickets.Smoke(); }
