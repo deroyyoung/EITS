@@ -180,6 +180,11 @@ public partial class MainWindow : Window
         // Use a new document; never overwrite the current lab's saved file.
         Replace(Exercises.Create(DnsOutage.Next(lab.Exercise)),null);
     }
+    void AddressPlanClick(object sender,RoutedEventArgs e)
+    {
+        new AddressPlanWindow(AddressPlan.Build(lab)){Owner=this}.ShowDialog();
+    }
+
     void StudyDocumentationClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Documentation);
     void StudyTutorialsClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Tutorials);
     void OpenStudy(StudySection section)

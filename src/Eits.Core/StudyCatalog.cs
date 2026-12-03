@@ -13,7 +13,7 @@ public static class StudyCatalog
     static readonly StudyTopic[] Documentation =
     [
         new("IPv4 subnets and CIDR","prefix mask IPv6 default gateway","Supported: addresses, prefixes and gateways",
-            "A prefix length counts network bits. Devices on the same subnet normally exchange frames directly; a device uses a gateway to reach a different network. In EITS, select a device and use Configure to set its address and prefix. For a /24, enter 24 or 255.255.255.0 in the IPv4 prefix field.",
+            "A prefix length counts network bits. Devices on the same subnet normally exchange frames directly; a device uses a gateway to reach a different network. In EITS, select a device and use Configure to set its address and prefix. For a /24, enter 24 or 255.255.255.0 in the IPv4 prefix field. Open Address Plan above the topology to see the IPv4 inventory and warnings. It does not change your settings.",
             new("IETF RFC 4632: CIDR",Rfc+"4632/")),
         new("ARP and IPv6 Neighbor Discovery","IP MAC layer 2 gateway","Supported: simulated IPv4 ARP cache and IPv6 resolution traces",
             "ARP finds the link-layer address for a local IPv4 next hop. A remote destination generally requires resolving the gateway, not the remote host. IPv6 uses Neighbor Discovery instead. Run ping, then arp -a to inspect learned IPv4 neighbors. Use getmac to see the PC’s own simulated MAC. EITS can report conflicting addresses and does not capture physical network frames.",

@@ -182,3 +182,7 @@ Open **Server Manager → Add roles → DHCP**. Select an existing scope to edit
 For a remote VLAN, set the gateway on the router and configure `ip helper-address <server IPv4>` under that client-facing router interface or tagged subinterface. Configure the DHCP server's return route to the client subnet (a default gateway works in a directly connected setup). The router's client-facing IPv4 address selects the scope; `ipconfig /renew` shows that relay address and the simulated result. The helper persists in lab saves and router startup config.
 
 EITS models DHCP scope selection and lease allocation using the existing routed path and firewall rules. It supports one DHCP helper per interface, reports competing offers, and does not model DHCP lease expiry/renewal timing, relay option 82, or real network traffic. See [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.html) and [Microsoft's DHCP scope guide](https://learn.microsoft.com/windows-server/networking/technologies/dhcp/dhcp-scopes).
+
+## IPv4 Address Plan
+
+Click **Address Plan** above the topology. **Subnets** lists configured prefixes, dotted masks, usable ranges, VLAN hints, gateways, DHCP pools and adapters. **Warnings** flags overlapping definitions and pools, unusable gateways, and addresses in a pool without a matching lease. These are review hints, not reachability verdicts: intentionally isolated networks can reuse addresses. The planner reads the lab without changing it. For point-to-point /31 behavior, see [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html).
