@@ -5,6 +5,8 @@ using Eits.Core;
 using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
+    ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
+    ("DHCP relay obeys the forward and return firewall policies",DhcpRelayFirewall),
     ("router startup config preserves routes, address and safe hostname reload",RouterStartupConfig),
     ("switch startup config restores by link identity and survives save",SwitchStartupConfig),
     ("router reload restores tagged config and leaves peer ARP transient",TaggedStartupConfig),
@@ -1553,4 +1555,94 @@ static void WorkstationDiskLimit()
     var reopened=restored.Devices.Single(d=>d.Id==fresh.Id);
     WorkstationAccounts.SignInLocal(reopened,"student",WorkstationAccounts.PracticePassword);
     Eq("",new WorkstationFiles(restored,reopened).Read("z"));
+}
+
+static void DhcpRelayScopes()
+{
+    var lab=new LabState();
+    var r=lab.Add(DeviceKind.Router,0,0); var sw=lab.Add(DeviceKind.Switch,10,0);
+    var a=lab.Add(DeviceKind.Computer,20,0); var b=lab.Add(DeviceKind.Computer,30,0);
+    var c=lab.Add(DeviceKind.Computer,40,0); var overflow=lab.Add(DeviceKind.Computer,50,0);
+    var server=lab.Add(DeviceKind.Server,60,0);
+    var trunk=lab.Connect(r,sw);
+    trunk.At(sw.Id).TaggedVlans=[10,20];
+    foreach(var pc in new[]{a,b,c,overflow})
+        lab.Connect(pc,sw).At(sw.Id).AccessVlan=pc==b?20:10;
+    lab.Connect(r,server);
+    server.Network.IPv4="10.4.30.10";server.Network.Gateway4="10.4.30.1";
+    var rc=new RouterConsole(lab,r);
+    void Command(string command)
+    {
+        var result=rc.Execute(command);if(!result.Succeeded)throw new Exception($"{command}: {result.Text}");
+    }
+    foreach(var cmd in new[]{"enable","configure terminal","interface Gi0/1","ip address 10.4.30.1 /24",
+        "interface Gi0/0.10","encapsulation dot1q 10","ip address 10.4.10.1 /24",
+        "interface Gi0/0.20","encapsulation dot1q 20","ip address 10.4.20.1 /24"})Command(cmd);
+    var svc=new WindowsServices(lab);
+    var shell=new LabShell(lab);
+    void Fails(Device pc,string contains)
+    {
+        var output=shell.Run(pc,"ipconfig /renew");
+        T(output.StartsWith("ERROR:",StringComparison.Ordinal)&&output.Contains(contains,StringComparison.OrdinalIgnoreCase));
+        Eq("",pc.Network.IPv4);
+    }
+    Fails(a,"helper");
+    Command("ip helper-address 10.4.30.10");
+    Fails(b,"no matching DHCP scope");
+    svc.SetScope(server,"10.4.20.100","10.4.20.100",24,"10.4.20.1","10.4.30.11");
+    svc.SetScope(server,"10.4.10.100","10.4.10.101",24,"10.4.10.1","10.4.30.10");
+    Reject(()=>svc.SetScope(server,"10.4.10.65","10.4.10.70",26,"",""));
+    svc.ReserveAddress(server,c,"10.4.10.100");
+    server.Network.Gateway4="";
+    Fails(b,"reply failed");
+    server.Network.Gateway4="10.4.30.1";
+    server.Online=false;
+    Fails(b,"no route");
+    server.Online=true;
+    Command("interface Gi0/0.10");Command("ip helper-address 10.4.30.10");Command("end");
+    Command("copy running-config startup-config");
+    T(rc.Execute("show startup-config").Text.Contains("ip helper-address 10.4.30.10",StringComparison.Ordinal));
+    var output=shell.Run(a,"ipconfig /renew");
+    T(output.Contains("giaddr 10.4.10.1",StringComparison.Ordinal));
+    Eq("10.4.10.101",a.Network.IPv4); Eq("10.4.10.1",a.Network.Gateway4); Eq("10.4.30.10",a.Network.Dns);
+    Eq("10.4.10.100",svc.Renew(c));
+    Fails(overflow,"exhausted");
+    Eq("10.4.20.100",svc.Renew(b)); Eq("10.4.30.11",b.Network.Dns);
+    Eq("10.4.10.101",svc.Renew(a));
+    var replay=Persistence.Decode(Persistence.Encode(lab));
+    var rr=replay.Get(r.Id); var ss=replay.Get(server.Id);
+    Eq(2,ss.Server.DhcpScopes.Count());Eq(3,ss.Server.DhcpScopes.Sum(s=>s.Leases.Count));
+    var sub=replay.Links.Single(l=>l.Id==trunk.Id).At(rr.Id).Subinterfaces!.Single(x=>x.Vlan==10);
+    Eq("10.4.10.100",new WindowsServices(replay).Renew(replay.Get(c.Id)));
+    sub.Network.DhcpHelper=null;
+    new StartupConfiguration(replay,rr).Reload();
+    Eq("10.4.30.10",replay.Links.Single(l=>l.Id==trunk.Id).At(rr.Id).Subinterfaces!.Single(x=>x.Vlan==10).Network.DhcpHelper);
+    replay.Links.Single(l=>l.Id==trunk.Id).At(rr.Id).Subinterfaces!.Single(x=>x.Vlan==10).Network.DhcpHelper="::1";
+    try { Persistence.Decode(Persistence.Encode(replay));throw new Exception("Malformed DHCP helper reopened."); }
+    catch(InvalidDataException){}
+}
+
+static void DhcpRelayFirewall()
+{
+    var lab=new LabState();
+    var client=lab.Add(DeviceKind.Computer,0,0);var router=lab.Add(DeviceKind.Router,10,0);
+    var edge=lab.Add(DeviceKind.Firewall,20,0);var server=lab.Add(DeviceKind.Server,30,0);
+    var inside=lab.Connect(client,router);var transit=lab.Connect(router,edge);var outside=lab.Connect(edge,server);
+    inside.At(router.Id).Network=new(){IPv4="10.6.10.1",DhcpHelper="10.6.30.10"};
+    transit.At(router.Id).Network.IPv4="10.6.99.1";
+    transit.At(edge.Id).Network.IPv4="10.6.99.2";
+    outside.At(edge.Id).Network.IPv4="10.6.30.1";
+    server.Network.IPv4="10.6.30.10";server.Network.Gateway4="10.6.30.1";
+    router.Routes.Add(new("10.6.30.0/24","10.6.99.2"));
+    edge.Routes.Add(new("10.6.10.0/24","10.6.99.1"));
+    var svc=new WindowsServices(lab);
+    svc.SetScope(server,"10.6.10.100","10.6.10.120",24,"10.6.10.1","");
+    string Run()=>new LabShell(lab).Run(client,"ipconfig /renew");
+    T(Run().Contains("blocked Dhcp",StringComparison.Ordinal));
+    Eq("",client.Network.IPv4);
+    edge.Rules.Add(new("10.6.10.1/32","10.6.30.10/32",Traffic.Dhcp,true));
+    T(Run().Contains("DHCP reply failed",StringComparison.Ordinal));
+    Eq(0,server.Server.DhcpScopes.Single().Leases.Count);
+    edge.Rules.Add(new("10.6.30.10/32","10.6.10.1/32",Traffic.Dhcp,true));
+    T(Run().StartsWith("DHCP lease: 10.6.10.100",StringComparison.Ordinal));
 }

@@ -34,7 +34,7 @@ public sealed class RouterConsole
         Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show running-config | show startup-config | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | exit | end | ?",
         _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
-             "ip address <IPv4> <mask> | no ip address | shutdown | no shutdown | exit | end | ?"
+             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | shutdown | no shutdown | exit | end | ?"
     };
 
     VlanSubinterface? Subinterface(PortBinding b) =>
@@ -236,6 +236,18 @@ public sealed class RouterConsole
                     RemoveSubinterface(FindPort(child));result="Subinterface removed.";break;
                 case ["ip","address",var address,var mask] when mode==Mode.Interface:
                     Update(selected!,IPv4(address).ToString(),Prefix(mask));result="IPv4 address set.";break;
+                case ["ip","helper-address",var helper] when mode==Mode.Interface:
+                    var helperIp=IPv4(helper).ToString();
+                    if(!Addressing.ValidDhcpHelper(helperIp))throw new InvalidOperationException("Enter a unicast IPv4 DHCP server address.");
+                    Address(selected!).DhcpHelper=helperIp;
+                    lab.Log(router.Name,$"DHCP helper {helperIp} on {selected!.Alias}.");
+                    result="DHCP helper set.";break;
+                case ["no","ip","helper-address",var oldHelper] when mode==Mode.Interface:
+                    var iface=Address(selected!);
+                    if(iface.DhcpHelper!=IPv4(oldHelper).ToString())throw new InvalidOperationException("That DHCP helper is not configured on this interface.");
+                    iface.DhcpHelper=null;
+                    lab.Log(router.Name,$"Removed DHCP helper on {selected!.Alias}.");
+                    result="DHCP helper removed.";break;
                 case ["no","ip","address"] when mode==Mode.Interface:
                     Update(selected!,"");result="IPv4 address cleared.";break;
                 case ["shutdown"] when mode==Mode.Interface: Update(selected!,enabled:false);result="Interface disabled.";break;
