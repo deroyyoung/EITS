@@ -142,6 +142,8 @@ Use one cable between a router and a switch. Set the switch port to trunk and al
 
 IPv4 settings, DHCP scope editor and console accept either prefix lengths or contiguous dotted masks. `subnet 10.77.10.129/26` and `subnet 10.77.10.129 255.255.255.192` report the same network. Valid but incorrect mask choices are not auto-corrected.
 
+On a PC, `ipconfig /all` shows separate lines for the simulated adapter’s physical address, IPv4 address, subnet mask, IPv4 gateway, IPv6 address, IPv6 gateway and DNS server. Unconfigured values say `(not set)`; lease timestamps and other unmodeled Windows fields are not shown. See [Microsoft’s ipconfig reference](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig) for the real command.
+
 ### Simulated startup configuration
 In the router or switch console, enter `enable`. Use `show running-config` for current settings, `copy running-config startup-config` to record a device snapshot, and `show startup-config` to inspect it. Unsaved changes take effect immediately while you work. To discard them, enter `reload` for a warning, then `reload confirm`. This restores the device configuration and returns the console to its initial prompt, without restarting the app or any real device.
 
