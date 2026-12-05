@@ -247,6 +247,12 @@ public partial class ServerWindow : Window
         Click(StartButton);
         if(!StartMenu.IsOpen)
             throw new InvalidOperationException("Server Start did not open the launcher.");
+        StartMenu.ApplyTemplate();
+        if(StartMenu.Template.FindName("StartMenuSurface",StartMenu) is not Border surface ||
+           surface.Background is not System.Windows.Media.SolidColorBrush background ||
+           background.Color != System.Windows.Media.Color.FromRgb(0x14,0x2B,0x4C) ||
+           surface.Child is not ScrollViewer { Content: ItemsPresenter })
+            throw new InvalidOperationException("Server Start did not use the full-width dark menu surface.");
         StartManager.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         if(StartMenu.IsOpen || WorkspaceTabs.SelectedItem!=OverviewTab || WorkspaceTabs.Visibility!=Visibility.Visible)
             throw new InvalidOperationException("Start did not open the Server Manager dashboard.");
@@ -313,8 +319,8 @@ public partial class ServerWindow : Window
         services.AddUser(server,"smoke-user","Users","SimulatedOnly!");
         if(StartDirectory.Visibility!=Visibility.Visible || StartGroupPolicy.Visibility!=Visibility.Visible)
             throw new InvalidOperationException("Server Start did not expose both management tools.");
-        Verify<DirectoryWindow>(StartDirectory,w=>w.Smoke());
-        Verify<GroupPolicyWindow>(StartGroupPolicy,_=>{});
+        Verify<DirectoryWindow>(StartDirectory,w=>{MainWindow.SmokeWorkspaceContrast(w);w.Smoke();});
+        Verify<GroupPolicyWindow>(StartGroupPolicy,w=>MainWindow.SmokeWorkspaceContrast(w,"LinkOu","ClientPicker"));
         GroupPolicyWindow.RunUiSmoke();
 
         void Verify<T>(MenuItem command,Action<T> check) where T:Window
