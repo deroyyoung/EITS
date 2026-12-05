@@ -110,6 +110,7 @@
 ## Unreleased: switch workspace and CLI
 - [x] Open a switch workspace from the switch card or its inspector. Ports shows peer, link/admin status and access or trunk VLANs, and applies edits. VLANs lists access ports and trunks per VLAN.
 - [x] Lab-only switch CLI (`show interfaces status`, `show vlan brief`, `show interfaces trunk`, `show running-config`, `switchport` access/trunk VLAN edits, `shutdown`) that edits the same port settings as the cable inspector and packet simulator. It never runs host commands or does real network I/O.
+- [x] Rapid Spanning Tree (#36): root bridge election with bridge/port priorities and port costs; root, designated, alternate and disabled port roles; discarding ports enforced in simulated frame forwarding; immediate reconvergence on link, port or switch failure; `show spanning-tree` and `spanning-tree priority|cost|port-priority` in the switch CLI, saved in labs and startup-config. One common tree for all VLANs; no timers or BPDU wire format. Native Windows check of the switch workspace output is pending.
 - [x] Acceptance tests cover views, forwarding changes after access, trunk and shutdown edits, save/reopen, and rejection of malformed VLANs, ports, modes and powered-off switches. WPF startup smoke drives the Ports, CLI and VLAN tabs through the inspector launch.
 - [ ] Separate startup configuration with save and reload; MAC address table learned from simulated frames per VLAN.
 - [ ] Native Windows runtime and visual checks.

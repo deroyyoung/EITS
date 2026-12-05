@@ -3,9 +3,12 @@ using System.Text.Json.Serialization;
 
 namespace Eits.Core;
 
-public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<StaticRoute> Routes);
+public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<StaticRoute> Routes,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BridgePriority = null);
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpPriority = null);
 
 /// <summary>Lab-only device startup configuration. Copies administrative settings, not live topology or sessions.</summary>
 public sealed class StartupConfiguration(LabState lab,Device device)
@@ -27,9 +30,10 @@ public sealed class StartupConfiguration(LabState lab,Device device)
     {
         var ports=Links().Select(l=>{
             var p=l.At(device.Id);
-            return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {},CloneSubinterfaces(p.Subinterfaces));
+            return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {},CloneSubinterfaces(p.Subinterfaces),
+                Router?null:p.StpCost,Router?null:p.StpPriority);
         }).ToList();
-        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[]);
+        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority);
     }
     DeviceConfig RequireSaved()
     {
@@ -71,8 +75,10 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             change.Port.TaggedVlans=change.Tags;
             change.Port.Network=change.Net;
             change.Port.Subinterfaces=change.Subinterfaces;
+            if(!Router){change.Port.StpCost=change.Config.StpCost;change.Port.StpPriority=change.Config.StpPriority;}
         }
         if(routes is not null)device.Routes=routes;
+        else device.BridgePriority=saved.BridgePriority;
         lab.LearnedArp.ClearDevice(device.Id);
         int missing=saved.Ports.Count-changes.Length, added=links.Length-changes.Length;
         lab.Log(device.Name,$"Reloaded simulated startup-config. Restored {changes.Length} port(s); skipped {missing} removed, left {added} new unchanged.");
@@ -84,6 +90,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         var links=Links();
         var aliases=links.Select((l,i)=>(l.Id,Alias:Router?$"Gi0/{i}":$"Gi1/0/{i+1}")).ToDictionary(l=>l.Id,l=>l.Alias);
         var lines=new List<string>{$"hostname {cfg.Hostname}","!"};
+        if(cfg.BridgePriority is { } bridge){lines.Add($"spanning-tree priority {bridge}");lines.Add("!");}
         foreach(var p in cfg.Ports)
         {
             lines.Add(aliases.TryGetValue(p.LinkId,out var alias)?$"interface {alias}":$"! Removed cable {p.LinkId}");
@@ -91,6 +98,8 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             {
                 if(p.TaggedVlans.Count>0) { lines.Add(" switchport mode trunk");lines.Add($" switchport trunk allowed vlan {string.Join(",",p.TaggedVlans)}"); }
                 else { lines.Add(" switchport mode access");lines.Add($" switchport access vlan {p.AccessVlan}"); }
+                if(p.StpCost is { } cost)lines.Add($" spanning-tree cost {cost}");
+                if(p.StpPriority is { } priority)lines.Add($" spanning-tree port-priority {priority}");
             }
             AddAddress(lines,p.Network);
             lines.Add(p.Enabled?" no shutdown":" shutdown");
@@ -125,8 +134,11 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         return Eligible(kind) && !string.IsNullOrWhiteSpace(cfg.Hostname) && cfg.Hostname.Length<=64 &&
             !cfg.Hostname.Any(char.IsControl) && cfg.Ports is {Count:<=MaxPorts} && cfg.Routes is {Count:<=MaxRoutes} &&
             (kind==DeviceKind.Router || cfg.Routes.Count==0) &&
+            SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
-                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces)) &&
+                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
+                SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&
+                (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null)) &&
             cfg.Ports.Select(p=>p.LinkId).Distinct().Count()==cfg.Ports.Count &&
             cfg.Routes.All(r=>r is not null && r.Network is not null && r.NextHop is not null &&
                 IpMath.Cidr(r.Network,out var net,out _) && IpMath.Parse(r.NextHop,out var hop) && hop.AddressFamily==net.AddressFamily);

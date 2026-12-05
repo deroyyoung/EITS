@@ -66,6 +66,8 @@ public sealed class NetworkEngine(LabState lab)
     {
         var start = origin.Cable;
         if (start is null || !Active(start)) yield break;
+        // Switch ports that spanning tree holds in discarding neither accept nor send frames, in any VLAN.
+        var stp = new SpanningTree(lab);
         var seen = new HashSet<(Guid, int)>();
         var found = new HashSet<(Guid, Guid, int?)>();
         var queue = new Queue<(Guid from, Link wire, int? tag, FrameStep[] path)>();
@@ -85,6 +87,7 @@ public sealed class NetworkEngine(LabState lab)
                 }
                 continue;
             }
+            if (!stp.Forwards(next, frame.wire)) continue;
             int vlan;
             if (port.TaggedVlans.Count > 0)
             {
@@ -98,7 +101,7 @@ public sealed class NetworkEngine(LabState lab)
             }
             if (!seen.Add((next.Id, vlan))) continue;
             var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,$"{next.Name} [VLAN {vlan}]")).ToArray();
-            foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l)))
+            foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l) && stp.Forwards(next, l)))
             {
                 var outgoing = wire.At(next.Id);
                 if (outgoing.TaggedVlans.Count > 0 && outgoing.TaggedVlans.Contains(vlan))

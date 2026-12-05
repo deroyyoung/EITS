@@ -37,6 +37,9 @@ public sealed class Device
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeviceConfig? StartupConfig { get; set; }
     public List<StaticRoute> Routes { get; set; } = [];
+    /// <summary>Switch spanning-tree bridge priority; null means the default 32768.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? BridgePriority { get; set; }
     public List<FirewallRule> Rules { get; set; } = [];
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
@@ -62,6 +65,12 @@ public sealed class Port
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<VlanSubinterface>? Subinterfaces { get; set; }
     public Addressing Network { get; set; } = new();
+    /// <summary>Switch-port spanning-tree path cost; null means the 1 Gb/s default 20000.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? StpCost { get; set; }
+    /// <summary>Switch-port spanning-tree priority; null means the default 128.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? StpPriority { get; set; }
 }
 public sealed class Link
 {
