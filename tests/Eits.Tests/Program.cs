@@ -6,6 +6,7 @@ using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
+    ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
     ("Legacy DHCP scopes reopen with their original gateway settings",DhcpLegacyGateway),
     ("Editing a selected DHCP scope replaces only that scope",DhcpScopeEdits),
     ("DHCP relay obeys the forward and return firewall policies",DhcpRelayFirewall),
@@ -1623,6 +1624,31 @@ static void DhcpRelayScopes()
     replay.Links.Single(l=>l.Id==trunk.Id).At(rr.Id).Subinterfaces!.Single(x=>x.Vlan==10).Network.DhcpHelper="::1";
     try { Persistence.Decode(Persistence.Encode(replay));throw new Exception("Malformed DHCP helper reopened."); }
     catch(InvalidDataException){}
+}
+
+static void AddressPlanInventory()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.9.0.10";
+    var pc=lab.Add(DeviceKind.Computer,20,0);pc.Network.IPv4="10.9.0.110";pc.Network.Gateway4="10.9.1.1";
+    var leased=lab.Add(DeviceKind.Computer,30,0);leased.Network.IPv4="10.9.0.111";
+    var overlapping=lab.Add(DeviceKind.Computer,40,0);overlapping.Network.IPv4="10.9.0.120";overlapping.Network.Prefix4=25;
+    var ptp=lab.Add(DeviceKind.Computer,50,0);ptp.Network.IPv4="10.12.0.0";ptp.Network.Prefix4=31;
+    var host=lab.Add(DeviceKind.Computer,60,0);host.Network.IPv4="10.12.0.9";host.Network.Prefix4=32;
+    var services=new WindowsServices(lab);
+    services.AddScope(srv,"10.9.0.100","10.9.0.115",24,"10.9.0.1","");
+    srv.Server.Scope!.Leases[leased.Id]=leased.Network.IPv4;
+    var before=Persistence.Encode(lab);var revision=lab.Revision;
+    var result=AddressPlan.Build(lab);
+    var local=result.Subnets.Single(x=>x.Network=="10.9.0.0/24");
+    Eq("255.255.255.0",local.Mask);Eq("10.9.0.1–10.9.0.254",local.UsableRange);
+    T(result.Warnings.Any(w=>w.Contains("Overlapping")));
+    T(result.Warnings.Any(w=>w.Contains($" {pc.Network.IPv4} is inside ")));
+    T(!result.Warnings.Any(w=>w.Contains($" {leased.Network.IPv4} is inside ")));
+    T(result.Warnings.Any(w=>w.Contains("gateway 10.9.1.1")));
+    Eq("10.12.0.0–10.12.0.1",result.Subnets.Single(x=>x.Network=="10.12.0.0/31").UsableRange);
+    Eq("10.12.0.9",result.Subnets.Single(x=>x.Network=="10.12.0.9/32").UsableRange);
+    Eq(before,Persistence.Encode(lab));Eq(revision,lab.Revision);
 }
 
 static void DhcpLegacyGateway()
