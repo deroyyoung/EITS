@@ -117,6 +117,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         if(network.IPv6.Length>0)lines.Add($" ipv6 address {network.IPv6}/{network.Prefix6}");
         if(network.Gateway6.Length>0)lines.Add($" ipv6 gateway {network.Gateway6}");
         if(network.Dns.Length>0)lines.Add($" dns server {network.Dns}");
+        if(network.DhcpHelper is { } helper)lines.Add($" ip helper-address {helper}");
     }
     internal static bool Valid(DeviceKind kind,DeviceConfig? cfg)
     {
@@ -125,7 +126,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             !cfg.Hostname.Any(char.IsControl) && cfg.Ports is {Count:<=MaxPorts} && cfg.Routes is {Count:<=MaxRoutes} &&
             (kind==DeviceKind.Router || cfg.Routes.Count==0) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
-                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && ValidSubinterfaces(kind,p.Subinterfaces)) &&
+                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces)) &&
             cfg.Ports.Select(p=>p.LinkId).Distinct().Count()==cfg.Ports.Count &&
             cfg.Routes.All(r=>r is not null && r.Network is not null && r.NextHop is not null &&
                 IpMath.Cidr(r.Network,out var net,out _) && IpMath.Parse(r.NextHop,out var hop) && hop.AddressFamily==net.AddressFamily);
@@ -141,6 +142,6 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         return a is not null && a.Prefix4 is >=0 and <=32 && a.Prefix6 is >=0 and <=128 &&
             Optional(a.IPv4,AddressFamily.InterNetwork) && Optional(a.Gateway4,AddressFamily.InterNetwork) &&
             Optional(a.IPv6,AddressFamily.InterNetworkV6) && Optional(a.Gateway6,AddressFamily.InterNetworkV6) &&
-            a.Dns is not null && (a.Dns.Length==0||IpMath.Parse(a.Dns,out _));
+            a.Dns is not null && (a.Dns.Length==0||IpMath.Parse(a.Dns,out _)) && Addressing.ValidDhcpHelper(a.DhcpHelper);
     }
 }

@@ -16,6 +16,11 @@ public record Addressing
     public int Prefix6 { get; set; } = 64;
     public string Gateway6 { get; set; } = "";
     public string Dns { get; set; } = "";
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DhcpHelper { get; set; }
+    internal static bool ValidDhcpHelper(string? value)=>value is null ||
+        IpMath.Parse(value,out var ip) && ip.AddressFamily==AddressFamily.InterNetwork &&
+        ip.GetAddressBytes()[0] is >0 and <224 && !IPAddress.IsLoopback(ip);
     public string Ip(bool v6) => v6 ? IPv6 : IPv4;
     public int Prefix(bool v6) => v6 ? Prefix6 : Prefix4;
     public string Gateway(bool v6) => v6 ? Gateway6 : Gateway4;

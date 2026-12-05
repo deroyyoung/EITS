@@ -129,9 +129,45 @@ public partial class ServerWindow : Window
 
     static string Display(string value)=>string.IsNullOrEmpty(value)?"—":value;
     static string Address(string value,int prefix)=>string.IsNullOrEmpty(value)?"—":$"{value}/{prefix}";
+    sealed record ScopeRow(DhcpScope Scope)
+    {
+        public override string ToString()=>$"{Scope.Start} – {Scope.End}/{Scope.Prefix} · {Scope.Leases.Count} lease(s)";
+    }
+    bool refreshingScopeList;
+    void LoadScopeFields(DhcpScope? scope)
+    {
+        FirstAddress.Text=scope?.Start??"";
+        LastAddress.Text=scope?.End??"";
+        ScopePrefix.Text=(scope?.Prefix??24).ToString(CultureInfo.InvariantCulture);
+        ScopeGateway.Text=scope?.Gateway??"";
+        ScopeDns.Text=scope?.Dns??"";
+    }
+    void ScopeSelected(object sender,SelectionChangedEventArgs e)
+    {
+        if(!refreshingScopeList && ScopeList.SelectedItem is ScopeRow row)LoadScopeFields(row.Scope);
+    }
+    void NewScopeClick(object sender,RoutedEventArgs e)
+    {
+        ScopeList.SelectedIndex=-1;
+        LoadScopeFields(null);
+        FirstAddress.Focus();
+    }
+    void RefreshScopeRows(bool fields,string? preferred=null)
+    {
+        var previously=preferred??(ScopeList.SelectedItem as ScopeRow)?.Scope.Start;
+        var rows=server.Server.DhcpScopes.Select(s=>new ScopeRow(s)).ToArray();
+        refreshingScopeList=true;
+        ScopeList.ItemsSource=rows;
+        ScopeList.SelectedItem=rows.FirstOrDefault(r=>r.Scope.Start==previously)
+            ??(fields?rows.FirstOrDefault():null);
+        refreshingScopeList=false;
+        if(fields)LoadScopeFields((ScopeList.SelectedItem as ScopeRow)?.Scope);
+    }
     void Refresh(bool scopeFields=false)
     {
-        var roles=server.Server; var net=server.Network; var scope=roles.Scope;
+        var roles=server.Server; var net=server.Network; var scopes=roles.DhcpScopes.ToArray();
+        var scope=roles.Scope??scopes.FirstOrDefault();
+        int leases=scopes.Sum(s=>s.Leases.Count);
         Power.Text=$"{(server.Online?"POWERED ON":"POWERED OFF")}  •  Server 2022 administration simulation";
         Overview.Text=$"""
             IPv4   {Address(net.IPv4,net.Prefix4)}   · Gateway {Display(net.Gateway4)}
@@ -141,7 +177,7 @@ public partial class ServerWindow : Window
             Active Directory    {roles.Directory?.Name??"Not configured"}
             Group Policy        {roles.Directory?.Policies.Count??0} configured
             DNS                 {(roles.DnsEnabled?$"Configured · {roles.Records.Count} record(s)":"Not configured")}
-            DHCP                {(scope is null?"Not configured":$"Configured · {scope.Leases.Count} lease(s)")}
+            DHCP                {(scope is null?"Not configured":$"Configured · {scopes.Length} scope(s) · {leases} lease(s)")}
             File sharing        {roles.Shares.Count} share(s)
             Web                 {(roles.WebHome is null?"Not published":roles.WebHome.Title)}
             Mail                {(roles.Mail is null?"Not configured":$"{roles.Mail.Domain} · {(roles.Mail.Enabled?"Enabled":"Stopped")}")}
@@ -149,7 +185,7 @@ public partial class ServerWindow : Window
         string Role(string? status)=>status is null?"Not configured":$"{(server.Online?"Configured":"Configured · Offline")} · {status}";
         DirectoryRole.Text=Role(roles.Directory?.Name);
         DnsRole.Text=Role(roles.DnsEnabled?$"{roles.Records.Count} record(s)":null);
-        DhcpRole.Text=Role(scope is null?null:$"{scope.Leases.Count} lease(s)");
+        DhcpRole.Text=Role(scope is null?null:$"{scopes.Length} scope(s) · {leases} lease(s)");
         SharesRole.Text=Role(roles.Shares.Count>0?$"{roles.Shares.Count} share(s)":null);
         PowerMenu.Header=server.Online?"Shut _down simulated server":"_Power on simulated server";
         StartDirectory.IsEnabled=server.Online && createDirectory is not null;
@@ -160,14 +196,7 @@ public partial class ServerWindow : Window
             roles.Records.Select(r=>$"{r.Name}   →   {r.Address}"));
         DhcpStatus.Text=scope is null?"No IPv4 scope configured":
             $"Scope {scope.Start} – {scope.End}/{scope.Prefix} · {scope.Leases.Count} lease(s)";
-        if(scopeFields)
-        {
-            FirstAddress.Text=scope?.Start??"";
-            LastAddress.Text=scope?.End??"";
-            ScopePrefix.Text=(scope?.Prefix??24).ToString(CultureInfo.InvariantCulture);
-            ScopeGateway.Text=scope?.Gateway??"";
-            ScopeDns.Text=scope?.Dns??"";
-        }
+        RefreshScopeRows(scopeFields);
         RefreshFileTools();
         EnableDns.IsEnabled=server.Online&&!roles.DnsEnabled;
         AddRecord.IsEnabled=server.Online&&roles.DnsEnabled;
@@ -195,12 +224,16 @@ public partial class ServerWindow : Window
         }
         var start=FirstAddress.Text.Trim();var end=LastAddress.Text.Trim();
         var gateway=ScopeGateway.Text.Trim();var dns=ScopeDns.Text.Trim();
-        if(server.Server.Scope is { } scope &&
-           (scope.Start,scope.End,scope.Prefix,scope.Gateway,scope.Dns)==(start,end,prefix,gateway,dns))
+        var selected=(ScopeList.SelectedItem as ScopeRow)?.Scope;
+        if(selected is not null && (selected.Start,selected.End,selected.Prefix,selected.Gateway,selected.Dns)==(start,end,prefix,gateway,dns))
         {
             Feedback.Text="The scope is already configured with these settings.";return;
         }
-        Apply(()=>services.SetScope(server,start,end,prefix,gateway,dns),"IPv4 scope applied.",true);
+        Apply(()=>{
+            if(selected is null)services.AddScope(server,start,end,prefix,gateway,dns);
+            else services.EditScope(server,selected,start,end,prefix,gateway,dns);
+            RefreshScopeRows(true,start);
+        },"IPv4 scope applied.",true);
     }
 
     void CommandKey(object sender,KeyEventArgs e)
@@ -223,12 +256,12 @@ public partial class ServerWindow : Window
         var line=Command.Text.Trim();Command.Clear();
         history.Record(line);
         if(line.Length==0)return;
-        var previousScope=server.Server.Scope;
+        var previousScopes=server.Server.DhcpScopes.ToArray();
         var output=shell.Run(server,line);
         var echo=LabShell.IsSecret(line)?"[credential command hidden]":line;
         Append($"{Prompt.Text} {echo}{Environment.NewLine}{output}");
         // Updating roles should not overwrite an unrelated unsaved DHCP form.
-        Refresh(!ReferenceEquals(previousScope,server.Server.Scope));
+        Refresh(!previousScopes.SequenceEqual(server.Server.DhcpScopes));
         Command.Focus();
     }
     void Append(string text)
@@ -289,8 +322,18 @@ public partial class ServerWindow : Window
         FirstAddress.Text="10.77.30.100";LastAddress.Text="10.77.30.120";ScopePrefix.Text="24";ScopeDns.Text=server.Network.IPv4;
         Click(ApplyScope);
         if(server.Server.Scope is not {Start:"10.77.30.100",End:"10.77.30.120"} ||
-           !Overview.Text.Contains("Configured · 0 lease(s)",StringComparison.Ordinal))
+           !Overview.Text.Contains("Configured · 1 scope(s) · 0 lease(s)",StringComparison.Ordinal))
             throw new InvalidOperationException("The new DHCP scope did not appear in the overview.");
+        NewScopeClick(this,new RoutedEventArgs());
+        FirstAddress.Text="10.77.31.100";LastAddress.Text="10.77.31.120";ScopePrefix.Text="24";
+        ScopeGateway.Text="10.77.31.1";ScopeDns.Text=server.Network.IPv4;
+        Click(ApplyScope);
+        if(ScopeList.Items.Count!=2 || ScopeList.SelectedItem is not ScopeRow {Scope.Start:"10.77.31.100"})
+            throw new InvalidOperationException("The remote DHCP scope did not appear or select in the server UI.");
+        ScopeList.SelectedIndex=0;
+        if(FirstAddress.Text!="10.77.30.100")
+            throw new InvalidOperationException("Selecting the local DHCP scope did not load its edit fields.");
+
         if(!DnsRole.Text.Contains("Configured") || !DhcpRole.Text.Contains("Configured"))
             throw new InvalidOperationException("Server Manager role cards did not reflect the configured services.");
         StartEvents.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

@@ -22,6 +22,8 @@ public sealed class LabShell(LabState lab)
              group add <group>                 group member <group> <user>
              dns enable                        dns add <name> <ip>
              dhcp scope <first IPv4> <last IPv4> <prefix|mask> <gateway|-> <dns|->
+             dhcp reserve <IPv4> <client>       get-dhcpserverv4scope
+             dhcp remove <first IPv4>
              gpo link <name> <ou> <key> <value>
              share add <name>
              acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>
@@ -101,7 +103,8 @@ public sealed class LabShell(LabState lab)
                     var packet = net.Send(d,p[1],learnArp:true); lab.Log(d.Name,packet.ToString());
                     return packet + Environment.NewLine + List(packet.Trace);
                 case "ipconfig" when p.Count == 2 && Token(1)=="/renew":
-                    return $"DHCP lease: {svc.Renew(d)}";
+                    var lease=svc.AcquireLease(d);
+                    return $"DHCP lease: {lease.Address}"+(lease.Relayed?Environment.NewLine+List(lease.Trace):"");
                 case "getmac" when p.Count==1:
                     return List(net.Adapters(d).Select(i=>$"{net.AdapterName(i)}  {AdapterMac.Of(i)}"));
                 case "arp" when p.Count==2 && Token(1)=="-a":
@@ -128,6 +131,10 @@ public sealed class LabShell(LabState lab)
                 case "nslookup" or "resolve-dnsname" when p.Count==2: return List(svc.Resolve(d,p[1]).Select(r=>$"{r.Name} → {r.Address}"));
                 case "dhcp" when p.Count==7 && Token(1)=="scope" && IpMath.TryIPv4Prefix(p[4],out var prefix):
                     svc.SetScope(d,p[2],p[3],prefix,Optional(p[5]),Optional(p[6])); return "DHCP scope enabled.";
+                case "dhcp" when p.Count==3 && Token(1)=="remove":
+                    svc.RemoveScope(d,p[2]); return "DHCP scope removed.";
+                case "dhcp" when p.Count==4 && Token(1)=="reserve":
+                    svc.ReserveAddress(d,lab.Find(p[3])??throw new InvalidOperationException("Unknown lab client."),p[2]); return "DHCP reservation set.";
                 case "join" when p.Count is 2 or 3: svc.Join(d,p[1],p.Count==3?p[2]:"Computers"); return $"Joined {d.Domain}.";
                 case "add-computer" when p.Count==3 && Token(1)=="-domainname": svc.Join(d,p[2]); return $"Joined {d.Domain}.";
                 case "signin" when p.Count==3: svc.SignIn(d,p[1],p[2]); return $"Signed in as {d.SignedIn}.";
@@ -151,12 +158,12 @@ public sealed class LabShell(LabState lab)
                 case "get-gpo" when p.Count==1: return List(svc.DomainOn(d).Policies);
                 case "get-dnsserverresourcerecord" when p.Count==1: return List(d.Server.Records);
                 case "get-dhcpserverv4scope" when p.Count==1:
-                    var s = d.Server.Scope; return s is null ? "(none)" : $"{s.Start}–{s.End}/{s.Prefix}; {s.Leases.Count} lease(s)";
+                    return List(d.Server.DhcpScopes.Select(s=>$"{s.Start}–{s.End}/{s.Prefix}; {s.Leases.Count} lease(s); {s.Reservations?.Count??0} reservation(s)"));
                 case "get-smbshare" when p.Count==1:
                     return List(d.Server.Shares.Select(s=>$"{s.Name}  Share={s.ShareAcl.Count} ACE(s)  NTFS={s.NtfsAcl.Count} ACE(s)"));
                 case "get-winevent" when p.Count==1: return List(lab.Events.Where(e=>e.Source==d.Name).TakeLast(30).Reverse());
                 case "roles" when p.Count==1:
-                    return $"Domain controller: {d.Server.Directory?.Name??"(none)"} | DNS: {d.Server.DnsEnabled} | DHCP: {d.Server.Scope is not null} | Shares: {d.Server.Shares.Count} | Joined: {(d.Domain==""?"(none)":d.Domain)}";
+                    return $"Domain controller: {d.Server.Directory?.Name??"(none)"} | DNS: {d.Server.DnsEnabled} | DHCP: {d.Server.DhcpScopes.Any()} | Shares: {d.Server.Shares.Count} | Joined: {(d.Domain==""?"(none)":d.Domain)}";
                 default: return "Command or arguments not supported. Enter help for the simulated command list.";
             }
         }

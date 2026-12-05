@@ -99,8 +99,11 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="12">
             <TextBlock x:Name="DhcpStatus" FontWeight="SemiBold" TextWrapping="Wrap"/>
-            <TextBlock Text="Configure the local IPv4 scope. Changing it clears the server's lease list; renew affected clients afterward."
+            <TextBlock Text="Configure one IPv4 scope per subnet. Remote clients need a helper on the receiving router interface. Editing a scope clears only that scope’s leases."
                        TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,5,0,9"/>
+            <ListBox x:Name="ScopeList" MaxHeight="120" Margin="0,0,0,6" SelectionChanged="ScopeSelected"
+                     AutomationProperties.Name="Configured DHCP scopes"/>
+            <Button Content="New scope" Click="NewScopeClick" HorizontalAlignment="Left" Margin="0,0,0,7"/>
             <TextBlock Text="First IPv4"/>
             <TextBox x:Name="FirstAddress" AutomationProperties.Name="First DHCP IPv4" MaxLength="15" Margin="0,4,0,7"/>
             <TextBlock Text="Last IPv4"/>
