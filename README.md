@@ -114,7 +114,7 @@ Open **Branch outage** to pick up incident INC-1042. Sales cannot open the inter
 - Windows Server: domain promotion, users/groups/membership/computers/flat OUs, join and sign-in, A/AAAA DNS, IPv4 DHCP address assignment, OU-scoped policy display, and share and NTFS allow/deny checks.
 - Simulated CMD and PowerShell-style commands, event log, guided Sales, Routing, DNS/DHCP, Services, and Branch outage labs, automatic objective grading.
 
-Not a full Packet Tracer replacement, Cisco IOS implementation, or real Windows Server. No dynamic routing, STP, NAT, stateful firewall, IPv6 DHCP/SLAAC, DHCP relay, Active Directory replication/forests/nested OUs, real SMB/NTFS files, GPO enforcement or full shell. Printers are network endpoints, not driver/queue simulators. Packet traces are deterministic explanations rather than captures. Hyper-V is deferred.
+Not a full Packet Tracer replacement, Cisco IOS implementation, or real Windows Server. No dynamic routing, STP, NAT, stateful firewall, IPv6 DHCP/SLAAC, Active Directory replication/forests/nested OUs, real SMB/NTFS files, GPO enforcement or full shell. Printers are network endpoints, not driver/queue simulators. Packet traces are deterministic explanations rather than captures. Hyper-V is deferred.
 
 ## Build from source
 
@@ -176,3 +176,15 @@ Double-click a PC to sign in. Local practice accounts are `student` (standard us
 Start and the centered taskbar open **Browser**, **Terminal**, **Email**, and **File Explorer** in the simulated desktop. **Start → Control Panel** lets a local lab administrator change simulated DNS; the terminal's `dnsclient <address>` enforces the same role. No action changes your real PC. **File Explorer** shows the local simulated C: drive; select a text file to read or edit it, or use the name field to create and copy files. The **Mapped network drives** section retains the existing share/NTFS access test. Local files and folders persist with a lab save, but sign-in state does not.
 
 Terminal and File Explorer use the same simulated files. Try `cd Documents`, `mkdir Notes`, `cd Notes`, `touch welcome.txt`, `ls`, `pwd`, `cp welcome.txt copy.txt`, and `cat copy.txt`. Open the file in Explorer to add text, then return to Terminal to read it.
+
+## DHCP scopes and relay
+
+Open **Server Manager → Add roles → DHCP**. Select an existing scope to edit it or choose **New scope**. Each pool covers one IPv4 subnet, with its own gateway, DNS options and leases. Editing a scope replaces the selected scope and clears only its leases; renew the affected clients. Use the server console's `get-dhcpserverv4scope` to list scopes, `dhcp reserve <IPv4> <client>` to reserve an in-pool address for a lab device, or `dhcp remove <first IPv4>` to remove a scope.
+
+For a remote VLAN, set the gateway on the router and configure `ip helper-address <server IPv4>` under that client-facing router interface or tagged subinterface. Configure the DHCP server's return route to the client subnet (a default gateway works in a directly connected setup). The router's client-facing IPv4 address selects the scope; `ipconfig /renew` shows that relay address and the simulated result. The helper persists in lab saves and router startup config.
+
+EITS models DHCP scope selection and lease allocation using the existing routed path and firewall rules. It supports one DHCP helper per interface, reports competing offers, and does not model DHCP lease expiry/renewal timing, relay option 82, or real network traffic. See [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131.html) and [Microsoft's DHCP scope guide](https://learn.microsoft.com/windows-server/networking/technologies/dhcp/dhcp-scopes).
+
+## IPv4 Address Plan
+
+Click **Address Plan** above the topology. **Subnets** lists configured prefixes, dotted masks, usable ranges, VLAN hints, gateways, DHCP pools and adapters. **Warnings** flags overlapping definitions and pools, unusable gateways, and addresses in a pool without a matching lease. These are review hints, not reachability verdicts: intentionally isolated networks can reuse addresses. The planner reads the lab without changing it. For point-to-point /31 behavior, see [RFC 3021](https://www.rfc-editor.org/rfc/rfc3021.html).

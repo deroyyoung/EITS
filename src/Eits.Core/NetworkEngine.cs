@@ -143,6 +143,22 @@ public sealed class NetworkEngine(LabState lab)
         steps.Add(new(PacketStage.Delivered,source.Id,null,$"Reply delivered to {source.Name}."));
         return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {ResponderId=outbound.node.Id, Steps=steps.AsReadOnly()};
     }
+    // Unlike a client's initial broadcast, helper traffic is routed. The relay's
+    // client-facing IP is the modeled giaddr and the return address for the server.
+    internal (Device? Server,string Error,IReadOnlyList<string> Trace) DhcpRelay(Interface relay,IPAddress target)
+    {
+        var trace=new List<string>();
+        if(!IpMath.Parse(relay.Address.IPv4,out var giaddr) || giaddr.AddressFamily!=AddressFamily.InterNetwork)
+            return (null,"The helper interface needs an IPv4 address.",trace);
+        var (peer,error,_)=Walk(relay.Device,giaddr,target,Traffic.Dhcp,trace,[],false);
+        if(peer is null)return (null,error,trace);
+        if(peer.Kind!=DeviceKind.Server || peer.Network.IPv4!=target.ToString())
+            return (null,"Helper destination is not a simulated DHCP server.",trace);
+        trace.Add($"DHCP reply from {peer.Name} to relay {giaddr}.");
+        var (reply,replyError,_)=Walk(peer,target,giaddr,Traffic.Dhcp,trace,[],false);
+        return reply==relay.Device ? (peer,"",trace) :
+            (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
+    }
     (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp)
     {
         var current = start;

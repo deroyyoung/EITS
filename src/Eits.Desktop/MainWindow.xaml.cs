@@ -180,6 +180,11 @@ public partial class MainWindow : Window
         // Use a new document; never overwrite the current lab's saved file.
         Replace(Exercises.Create(DnsOutage.Next(lab.Exercise)),null);
     }
+    void AddressPlanClick(object sender,RoutedEventArgs e)
+    {
+        new AddressPlanWindow(AddressPlan.Build(lab)){Owner=this}.ShowDialog();
+    }
+
     void StudyDocumentationClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Documentation);
     void StudyTutorialsClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Tutorials);
     void OpenStudy(StudySection section)
@@ -686,6 +691,24 @@ public partial class MainWindow : Window
         }
         if(d.Kind is DeviceKind.Switch or DeviceKind.Router or DeviceKind.Firewall)Label(ToolsPane,"Use Configure for device settings or select an Ethernet cable to configure its ports.");
     }
+    internal static void SmokeDarkChoice(ComboBox combo)
+    {
+        combo.Measure(new Size(300,100));
+        combo.ApplyTemplate();
+        if(combo.Foreground is not SolidColorBrush label || label.Color!=((SolidColorBrush)combo.FindResource("Text")).Color ||
+           combo.Template.FindName("ChoicePopup",combo) is not Border {Background:SolidColorBrush popup} ||
+           popup.Color!=((SolidColorBrush)combo.FindResource("Raised")).Color)
+            throw new InvalidOperationException("A dropdown did not use both dark field and popup colors.");
+    }
+
+    internal static void SmokeWorkspaceContrast(Window window,params string[] comboNames)
+    {
+        if(window.Background is not SolidColorBrush background ||
+           background.Color!=((SolidColorBrush)window.FindResource("WorkspaceBlue")).Color)
+            throw new InvalidOperationException("Workspace did not use its dark blue background: "+window.Title);
+        foreach(var name in comboNames)SmokeDarkChoice((ComboBox)window.FindName(name));
+    }
+
     public void Smoke()
     {
         if(lab.Devices.Count!=3||cards.Count!=3||lines.Count!=2)throw new InvalidOperationException("Startup topology did not render.");
@@ -738,6 +761,7 @@ public partial class MainWindow : Window
         var desktop=new PcWindow(clientLab,pc);
         try
         {
+            SmokeDarkChoice((ComboBox)desktop.FindName("AccountType"));
             desktop.Smoke();
             var server=clientLab.Find("SRV01")!;
             new WebSimulation(clientLab).Configure(server,new("Lab portal","Hello from SRV01."));
@@ -772,6 +796,7 @@ public partial class MainWindow : Window
         SmokeSwitchWorkspace();
         SmokeFirewallWorkspace();
         SmokeSalesDriveLab();
+        SmokeAddressPlan();
         savedRevision=lab.Revision;
         BranchOutageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -785,7 +810,11 @@ public partial class MainWindow : Window
         var destination=authorLab.Add(DeviceKind.Server,200,0);destination.Network.IPv4="10.12.1.20";
         authorLab.Connect(source,destination);
         var author=new LabBuilderWindow(authorLab,null);
-        try{author.Smoke();}
+        try
+        {
+            SmokeWorkspaceContrast(author,"Type","Source","Target");
+            author.Smoke();
+        }
         finally{author.Close();}
         authorLab.Links.Single().Enabled=false;
         var lesson=authorLab.CustomExercise! with {Hints=["Check the link light.","Check the cable state."]};
@@ -826,6 +855,38 @@ public partial class MainWindow : Window
         finally { tickets.Close(); }
         if(ticketLab.Tickets is not {Count:2}||Persistence.Decode(Persistence.Encode(ticketLab)).Tickets is not {Count:2})
             throw new InvalidOperationException("Tickets did not save with the lab.");
+    }
+
+    void SmokeAddressPlan()
+    {
+        var revision=lab.Revision;
+        var expected=AddressPlan.Build(lab);
+        if(expected.Subnets.Count==0)
+            throw new InvalidOperationException("Address Plan smoke requires a configured IPv4 lab.");
+
+        bool inspected=false;
+        Exception? failure=null;
+        var inspect=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+            var window=OwnedWindows.OfType<AddressPlanWindow>().SingleOrDefault(w=>w.IsVisible);
+            if(window is null)return;
+            try
+            {
+                if(window.FindName("SubnetList") is not ListBox list || list.Items.Count!=expected.Subnets.Count ||
+                   list.Items[0] is not PlannedSubnet subnet || subnet.Network!=expected.Subnets[0].Network)
+                    throw new InvalidOperationException("Address Plan did not display the lab's IPv4 subnets.");
+                inspected=true;
+            }
+            catch(Exception ex){failure=ex;}
+            finally{window.Close();}
+        }));
+        AddressPlanButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!inspected)
+        {
+            inspect.Abort();
+            throw new InvalidOperationException("Address Plan did not pass its window launch smoke.",failure);
+        }
+        if(lab.Revision!=revision)
+            throw new InvalidOperationException("Opening Address Plan changed the lab.");
     }
 
     void SmokeSalesDriveLab()

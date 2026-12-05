@@ -11,6 +11,11 @@ public sealed class ServerRoles
     public bool DnsEnabled { get; set; }
     public List<DnsRecord> Records { get; set; } = [];
     public DhcpScope? Scope { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DhcpScope>? AdditionalScopes { get; set; }
+    [JsonIgnore]
+    public IEnumerable<DhcpScope> DhcpScopes =>
+        (Scope is null ? Enumerable.Empty<DhcpScope>() : new[]{Scope}).Concat(AdditionalScopes??[]);
     public List<FileShare> Shares { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public WebPage? WebHome { get; set; }
@@ -20,7 +25,7 @@ public sealed class ServerRoles
     public MailRole? Mail { get; set; }
     internal bool Valid() => Records is not null && Records.All(r => r is not null && r.Name is not null && r.Address is not null)
         && Shares is not null && Shares.All(s => s is not null && s.Name is not null && AclValid(s.ShareAcl) && AclValid(s.NtfsAcl))
-        && (Scope is null || Scope.Start is not null && Scope.End is not null && Scope.Gateway is not null && Scope.Dns is not null && Scope.Leases is not null && Scope.Leases.Values.All(v => v is not null))
+        && WindowsServices.ValidScopes(this)
         && (Directory is null || Directory.Valid()) && (WebHome is null || WebHome.Valid()) && (WebImage is null || WebHome is not null && WebImage.Valid()) && (Mail is null || Mail.Valid());
     static bool AclValid(List<Ace>? a) => a is not null && a.All(x => x is not null && x.Principal is not null);
 }
@@ -33,6 +38,8 @@ public sealed class DhcpScope
     public string Gateway { get; set; } = "";
     public string Dns { get; set; } = "";
     public Dictionary<Guid, string> Leases { get; set; } = [];
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<Guid,string>? Reservations { get; set; }
 }
 public sealed class DirectoryDomain
 {
@@ -67,9 +74,15 @@ public record FileShare(string Name)
     public List<Ace> NtfsAcl { get; init; } = [];
 }
 
-public sealed partial class WindowsServices(LabState lab)
+public sealed partial class WindowsServices
 {
-    readonly NetworkEngine net = new(lab);
+    readonly LabState lab;
+    readonly NetworkEngine net;
+    public WindowsServices(LabState lab)
+    {
+        this.lab=lab;
+        net=new(lab);
+    }
     static bool Eq(string a, string b) => a.Equals(b, StringComparison.OrdinalIgnoreCase);
     static void Need(bool ok, string reason) { if (!ok) throw new InvalidOperationException(reason); }
     static void Name(string text) => Need(text.Length is > 0 and <= 64 &&
@@ -276,44 +289,5 @@ public sealed partial class WindowsServices(LabState lab)
         bool result = Grants(sh.ShareAcl) && Grants(sh.NtfsAcl);
         if(record) lab.Log(server.Name,$"{(result ? "Allowed" : "Denied")} {access} to {share} for {client.SignedIn}.");
         return result;
-    }
-    static uint Number(string ip)
-    {
-        Need(IpMath.Parse(ip,out var address) && address.AddressFamily == AddressFamily.InterNetwork,"Expected IPv4 address.");
-        return System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(address.GetAddressBytes());
-    }
-    static string Dotted(uint ip) => $"{ip>>24}.{(ip>>16)&255}.{(ip>>8)&255}.{ip&255}";
-    public void SetScope(Device s,string start,string end,int prefix,string gateway,string dns)
-    {
-        Server(s);
-        var a = Number(start); var b = Number(end);
-        Need(prefix is >= 1 and <= 30 && a<=b && b-a < 4096,"Invalid scope: use a /1–/30 prefix and at most 4,096 addresses.");
-        var mask = uint.MaxValue << (32-prefix); var network = a & mask;
-        Need((b&mask)==network && a!=network && b!=(network|~mask), "The DHCP pool must be in one subnet and exclude network/broadcast addresses.");
-        Need((Number(s.Network.IPv4)&mask)==network,"The server must be in the DHCP subnet.");
-        if (gateway != "") Need((Number(gateway)&mask)==network,"The DHCP gateway must be in the scope subnet.");
-        if (dns != "") _ = Number(dns);
-        s.Server.Scope = new() { Start=start, End=end, Prefix=prefix, Gateway=gateway, Dns=dns };
-        lab.Log(s.Name,$"Enabled DHCP scope {start}–{end}/{prefix}.");
-    }
-    public string Renew(Device client)
-    {
-        Need(client.Kind is DeviceKind.Computer or DeviceKind.Printer or DeviceKind.Server && client.Online, "Select an online endpoint.");
-        var node = net.Interfaces(client).Single();
-        var eligible = net.Neighbors(node).Select(h=>h.Interface.Device).Where(s=>s.Kind == DeviceKind.Server && s.Server.Scope is not null).Distinct().Take(2).ToArray();
-        Need(eligible.Length == 1, eligible.Length == 0 ? "No DHCP offer on this VLAN (no relay is simulated)." : "Multiple DHCP servers on this VLAN.");
-        var srv = eligible[0]; var scope = srv.Server.Scope!;
-        var taken = net.Neighbors(node).Select(h=>h.Interface.Address.IPv4).Concat(scope.Leases.Where(x=>x.Key!=client.Id).Select(x=>x.Value)).Append(scope.Gateway).Append(scope.Dns).ToHashSet();
-        uint start = Number(scope.Start); uint end = Number(scope.End);
-        Need(start<=end && end-start<4096 && scope.Prefix is >=1 and <=30,"Invalid DHCP scope.");
-        string? free = scope.Leases.GetValueOrDefault(client.Id);
-        if (free is null || taken.Contains(free) || !IpMath.Parse(free,out var ip) || ip.AddressFamily != AddressFamily.InterNetwork || Number(free)<start || Number(free)>end)
-            free = Enumerable.Range(0,(int)(end-start)+1).Select(i=>Dotted(start+(uint)i)).FirstOrDefault(a=>!taken.Contains(a));
-        Need(free is not null,"DHCP pool exhausted.");
-        scope.Leases[client.Id] = free!;
-        client.Network.IPv4 = free!; client.Network.Prefix4 = scope.Prefix;
-        client.Network.Gateway4 = scope.Gateway; client.Network.Dns = scope.Dns;
-        lab.Log(client.Name,$"DHCP discover → offer → request → ACK: {free}/{scope.Prefix} from {srv.Name}.");
-        return free!;
     }
 }

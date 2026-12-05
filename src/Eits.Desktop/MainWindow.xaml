@@ -51,6 +51,7 @@
                 <MenuItem Header="_Tutorials" Click="StudyTutorialsClick" Foreground="#172235"/>
               </MenuItem>
             </Menu>
+            <Button DockPanel.Dock="Right" x:Name="AddressPlanButton" Content="Address Plan" Click="AddressPlanClick" ToolTip="Inspect IPv4 subnets and potential conflicts" VerticalAlignment="Center"/>
             <TextBlock x:Name="CanvasLabel" Text="TOPOLOGY" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
           </DockPanel>
         </Border>

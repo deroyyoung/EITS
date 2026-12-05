@@ -12,6 +12,110 @@
     <SolidColorBrush x:Key="Text" Color="#E6EFFA"/>
     <SolidColorBrush x:Key="Muted" Color="#A1B4CD"/>
     <SolidColorBrush x:Key="Accent" Color="#73DDCF"/>
+    <SolidColorBrush x:Key="WorkspaceBlue" Color="#111F34"/>
+    <SolidColorBrush x:Key="ControlHover" Color="#253C59"/>
+    <SolidColorBrush x:Key="ControlSelected" Color="#2D4766"/>
+    <!-- Detached popups and default selection templates must not use the light OS palette. -->
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#2D4766"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#E6EFFA"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#253C59"/>
+    <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#E6EFFA"/>
+
+    <Style TargetType="ToolTip">
+      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="MaxWidth" Value="440"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ToolTip">
+          <Border x:Name="ToolTipSurface" Padding="9,5" CornerRadius="4" BorderThickness="1"
+                  Background="{StaticResource WorkspaceBlue}" BorderBrush="{StaticResource Accent}">
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+          </Border>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
+
+    <Style x:Key="DarkChoice" TargetType="ComboBoxItem">
+      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="Padding" Value="8,5"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ComboBoxItem">
+          <Border x:Name="ChoiceRow" Padding="{TemplateBinding Padding}" Background="{StaticResource Raised}">
+            <ContentPresenter TextElement.Foreground="{TemplateBinding Foreground}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="ChoiceRow" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="ChoiceRow" Property="Background" Value="{StaticResource ControlSelected}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="ComboBoxItem" BasedOn="{StaticResource DarkChoice}"/>
+    <Style TargetType="ComboBox">
+      <Setter Property="MinHeight" Value="29"/>
+      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="MaxDropDownHeight" Value="265"/>
+      <Setter Property="ItemContainerStyle" Value="{StaticResource DarkChoice}"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ComboBox">
+          <Grid>
+            <ToggleButton Focusable="False" IsTabStop="False" ClickMode="Press" Foreground="{TemplateBinding Foreground}"
+                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                          AutomationProperties.Name="Open options">
+              <ToggleButton.Template><ControlTemplate TargetType="ToggleButton">
+                <Border x:Name="ChoiceField" Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="4">
+                  <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"
+                        Fill="{TemplateBinding Foreground}" Data="M 0 0 L 8 0 L 4 5 Z"/>
+                </Border>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ChoiceField" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                  <Trigger Property="IsChecked" Value="True"><Setter TargetName="ChoiceField" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate></ToggleButton.Template>
+            </ToggleButton>
+            <ContentPresenter IsHitTestVisible="False" VerticalAlignment="Center" Margin="8,0,24,0"
+                              Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" TextElement.Foreground="{TemplateBinding Foreground}"/>
+            <Border x:Name="ChoiceFocus" Visibility="Collapsed" IsHitTestVisible="False"
+                    CornerRadius="4" BorderBrush="{StaticResource Accent}" BorderThickness="1"/>
+            <Popup x:Name="PART_Popup" Placement="Bottom" Focusable="False" AllowsTransparency="True"
+                   IsOpen="{TemplateBinding IsDropDownOpen}">
+              <Border x:Name="ChoicePopup" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                      Background="{StaticResource Raised}" BorderBrush="{StaticResource Accent}" BorderThickness="1">
+                <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsPresenter/>
+                </ScrollViewer>
+              </Border>
+            </Popup>
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="ChoiceFocus" Property="Visibility" Value="Visible"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+      <Style.Triggers>
+        <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="ListBoxItem">
+      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="Padding" Value="4,3"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Template"><Setter.Value>
+        <ControlTemplate TargetType="ListBoxItem">
+          <Border x:Name="ListRow" Background="Transparent" Padding="{TemplateBinding Padding}" BorderThickness="1" BorderBrush="Transparent">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="ListRow" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+            <Trigger Property="IsSelected" Value="True"><Setter TargetName="ListRow" Property="Background" Value="{StaticResource ControlSelected}"/></Trigger>
+            <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="ListRow" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value></Setter>
+    </Style>
     <Style TargetType="Window">
       <Setter Property="Background" Value="{StaticResource Bg}"/>
       <Setter Property="Foreground" Value="{StaticResource Text}"/>
