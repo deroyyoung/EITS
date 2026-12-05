@@ -691,6 +691,24 @@ public partial class MainWindow : Window
         }
         if(d.Kind is DeviceKind.Switch or DeviceKind.Router or DeviceKind.Firewall)Label(ToolsPane,"Use Configure for device settings or select an Ethernet cable to configure its ports.");
     }
+    internal static void SmokeDarkChoice(ComboBox combo)
+    {
+        combo.Measure(new Size(300,100));
+        combo.ApplyTemplate();
+        if(combo.Foreground is not SolidColorBrush label || label.Color!=((SolidColorBrush)combo.FindResource("Text")).Color ||
+           combo.Template.FindName("ChoicePopup",combo) is not Border {Background:SolidColorBrush popup} ||
+           popup.Color!=((SolidColorBrush)combo.FindResource("Raised")).Color)
+            throw new InvalidOperationException("A dropdown did not use both dark field and popup colors.");
+    }
+
+    internal static void SmokeWorkspaceContrast(Window window,params string[] comboNames)
+    {
+        if(window.Background is not SolidColorBrush background ||
+           background.Color!=((SolidColorBrush)window.FindResource("WorkspaceBlue")).Color)
+            throw new InvalidOperationException("Workspace did not use its dark blue background: "+window.Title);
+        foreach(var name in comboNames)SmokeDarkChoice((ComboBox)window.FindName(name));
+    }
+
     public void Smoke()
     {
         if(lab.Devices.Count!=3||cards.Count!=3||lines.Count!=2)throw new InvalidOperationException("Startup topology did not render.");
@@ -743,6 +761,7 @@ public partial class MainWindow : Window
         var desktop=new PcWindow(clientLab,pc);
         try
         {
+            SmokeDarkChoice((ComboBox)desktop.FindName("AccountType"));
             desktop.Smoke();
             var server=clientLab.Find("SRV01")!;
             new WebSimulation(clientLab).Configure(server,new("Lab portal","Hello from SRV01."));
@@ -790,7 +809,11 @@ public partial class MainWindow : Window
         var destination=authorLab.Add(DeviceKind.Server,200,0);destination.Network.IPv4="10.12.1.20";
         authorLab.Connect(source,destination);
         var author=new LabBuilderWindow(authorLab,null);
-        try{author.Smoke();}
+        try
+        {
+            SmokeWorkspaceContrast(author,"Type","Source","Target");
+            author.Smoke();
+        }
         finally{author.Close();}
         authorLab.Links.Single().Enabled=false;
         var lesson=authorLab.CustomExercise! with {Hints=["Check the link light.","Check the cable state."]};
