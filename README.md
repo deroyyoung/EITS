@@ -30,6 +30,39 @@ show ip route
 
 In global configuration mode, use `ip route <destination> <mask> <next-hop>` and `no ip route <destination> <mask> <next-hop>`. The simulator uses a directly connected next hop. Use the main window's **Save** to keep settings; CLI mode and command history are not saved. This is a limited IPv4 simulator, not a Cisco IOS shell or a Windows command prompt.
 
+### OSPF
+
+Routers can learn routes from each other with single-area OSPFv2 for IPv4. Turn it on and choose interfaces with `network` statements, which use a wildcard mask:
+
+```text
+configure terminal
+router ospf 1
+network 10.0.0.0 0.255.255.255 area 0
+passive-interface Gi0/2
+router-id 1.1.1.1
+interface Gi0/1
+ip ospf cost 10
+end
+show ip ospf
+show ip ospf neighbor
+show ip ospf interface brief
+show ip route
+```
+
+- An interface runs OSPF when its IPv4 address matches a `network` statement: the address bits where the wildcard has 0s must match. `0.0.0.255` covers a /24. A subnet mask typed in place of a wildcard is accepted, as on IOS, with a hint. Only `area 0` is accepted. One OSPF process per router; `no router ospf <id>` removes it.
+- Two routers become **FULL** neighbors when both interfaces run OSPF, neither is passive, simulated frames reach each other in both directions, and their subnet and mask, hello interval and dead interval match and their router IDs differ. VLANs, spanning tree, port-channels and port security on the switches between them all matter. `show ip ospf interface` explains a mismatch it can see, such as different timers, masks or duplicate router IDs.
+- `passive-interface <Gi0/n[.VLAN]>` still advertises the interface's network but forms no neighbors on it, which suits a LAN. `router-id` sets the router ID; otherwise it is the highest IPv4 address on an interface that is up.
+- `ip ospf cost <1-65535>` sets the interface cost (default 1, for the 1 Gb/s ports every simulated router has). `ip ospf hello-interval` and `ip ospf dead-interval` (defaults 10 and four times the hello) must match on both ends. The `no` forms return to the defaults.
+- Each router computes shortest paths over its neighbors, adding up the cost of each outgoing interface, and installs `O` routes with administrative distance 110: `O 10.3.0.0/24 [110/2] via 10.0.13.2, Gi0/1`. A connected or static route for the same prefix wins; a longer prefix always wins. Changes take effect at once: shut a link or change a cost and the next ping follows the new path.
+
+OSPF settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before. Checks and graders read the same computed state, so they never change the lab.
+
+Simplifications:
+
+- Neighbors and routes are computed from the current lab. Hello packets, timers counting down, neighbor states other than FULL, DR/BDR election, LSA types and flooding, and `clear ip ospf process` are not simulated. A router-ID change applies immediately.
+- Single area only: no area types, summarization, virtual links, authentication, default-route origination or redistribution.
+- When two paths cost the same, one is chosen in router-ID order; equal-cost load sharing is not simulated. OSPF is IPv4 only (no OSPFv3).
+
 ## Switch workspace
 
 Double-click a switch on the canvas, or select it and choose **Open switch workspace** in the inspector. Gi1/0/1, Gi1/0/2, and so on are labels for the switch's present cable ends in lab order, so removing a cable can renumber later ports the next time the workspace opens. **Ports** shows each port's peer, link and administrative state, and its access VLAN or trunk VLANs, and edits them. **VLANs** lists each VLAN in use with its access ports and the trunks carrying it. The Ports tab, the CLI and the cable inspector all edit the same saved port settings that the packet simulator uses.

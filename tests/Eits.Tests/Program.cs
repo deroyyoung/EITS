@@ -48,6 +48,9 @@ var tests = new (string Name,Action Test)[] {
     ("port security CLI rejects trunks, port-channels and bad addresses without changing the lab",PortSecurityRejects),
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
+    ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
+    ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
+    ("OSPF CLI rejects bad input; settings save, reopen, reload from startup-config and reject bad lab files",OspfPersistence),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
@@ -2439,6 +2442,243 @@ static void CableInspectorKeepsSettings()
     var routerBefore=Persistence.Encode(lab);
     CableSettings.Apply(lab,trunk,true,Same(trunk.PortA) with {Network=new()},Same(trunk.PortB));
     T(rp.Network.DhcpHelper=="10.0.0.5"&&rp.Subinterfaces!.Single().Vlan==10);
+}
+/// <summary>
+/// R1, R2 and R3 in a triangle: R1-R2 10.0.12.0/30 and R1-R3 10.0.13.0/30 are direct cables; R2-R3 share 10.0.23.0/24 through
+/// switch SWT. PC1 sits on R1's LAN 10.1.0.0/24 and PC3 on R3's LAN 10.3.0.0/24. Router ports: R1 Gi0/0 to R2, Gi0/1 to R3,
+/// Gi0/2 LAN; R2 Gi0/0 to R1, Gi0/1 to SWT; R3 Gi0/0 to R1, Gi0/1 to SWT, Gi0/2 LAN.
+/// </summary>
+static (LabState l,Device r1,Device r2,Device r3,Device swt,Device pc1,Device pc3) OspfLab(bool ospf=true)
+{
+    var l=new LabState();
+    var r1=l.Add(DeviceKind.Router,0,0);var r2=l.Add(DeviceKind.Router,0,0);var r3=l.Add(DeviceKind.Router,0,0);
+    var swt=l.Add(DeviceKind.Switch,0,0);var sw1=l.Add(DeviceKind.Switch,0,0);var sw3=l.Add(DeviceKind.Switch,0,0);
+    var pc1=l.Add(DeviceKind.Computer,0,0);var pc3=l.Add(DeviceKind.Computer,0,0);
+    l.Connect(r1,r2);l.Connect(r1,r3);l.Connect(r1,sw1);
+    l.Connect(r2,swt);l.Connect(r3,swt);l.Connect(r3,sw3);
+    l.Connect(pc1,sw1);l.Connect(pc3,sw3);
+    pc1.Network.IPv4="10.1.0.10";pc1.Network.Gateway4="10.1.0.1";
+    pc3.Network.IPv4="10.3.0.10";pc3.Network.Gateway4="10.3.0.1";
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","ip address 10.0.12.1 255.255.255.252","interface Gi0/1","ip address 10.0.13.1 255.255.255.252","interface Gi0/2","ip address 10.1.0.1 255.255.255.0","end");
+    RCli(l,r2,"enable","configure terminal","interface Gi0/0","ip address 10.0.12.2 255.255.255.252","interface Gi0/1","ip address 10.0.23.2 255.255.255.0","end");
+    RCli(l,r3,"enable","configure terminal","interface Gi0/0","ip address 10.0.13.2 255.255.255.252","interface Gi0/1","ip address 10.0.23.3 255.255.255.0","interface Gi0/2","ip address 10.3.0.1 255.255.255.0","end");
+    if(ospf)foreach(var r in new[]{r1,r2,r3})RCli(l,r,"enable","configure terminal","router ospf 1","network 10.0.0.0 0.255.255.255 area 0","end");
+    return(l,r1,r2,r3,swt,pc1,pc3);
+}
+static string[] RCli(LabState l,Device r,params string[] lines)
+{
+    var cli=new RouterConsole(l,r);
+    return lines.Select(line=>{var reply=cli.Execute(line);if(!reply.Succeeded)throw new Exception($"{line}: {reply.Text}");return reply.Text;}).ToArray();
+}
+static string RShow(LabState l,Device r,string what)=>RCli(l,r,"enable",what)[1];
+static void OspfRoutes()
+{
+    var(plain,p1,_,_,_,ppc1,ppc3)=OspfLab(false);
+    T(!new NetworkEngine(plain).Send(ppc1,ppc3.Network.IPv4).Success,"reachable without routing");
+    var(l,r1,r2,r3,_,pc1,pc3)=OspfLab();
+    var engine=new NetworkEngine(l);
+    var before=Persistence.Encode(l);
+    // Default router IDs are each router's highest interface address.
+    T(RShow(l,r1,"show ip ospf").StartsWith("Routing Process \"ospf 1\" with ID 10.1.0.1 (highest interface address)"),RShow(l,r1,"show ip ospf"));
+    var neighbors=RShow(l,r1,"show ip ospf neighbor");
+    T(neighbors.Contains("10.0.23.2       FULL     10.0.12.2       Gi0/0")&&neighbors.Contains("10.3.0.1        FULL     10.0.13.2       Gi0/1"),neighbors);
+    // R2 and R3 are neighbors through the switch, too.
+    T(RShow(l,r2,"show ip ospf neighbor").Contains("10.3.0.1        FULL     10.0.23.3       Gi0/1"),RShow(l,r2,"show ip ospf neighbor"));
+    var routes=RShow(l,r1,"show ip route");
+    T(routes.Contains("O  10.3.0.0/24 [110/2] via 10.0.13.2, Gi0/1")&&routes.Contains("O  10.0.23.0/24 [110/2] via 10.0.12.2, Gi0/0")&&
+        routes.Contains("C  10.1.0.0/24 via Gi0/2")&&!routes.Contains("O  10.1.0.0/24"),routes);
+    var direct=engine.Send(pc1,pc3.Network.IPv4);
+    T(direct.Success,direct.Message);
+    T(!direct.Steps.Any(st=>st.DeviceId==r2.Id),"took R2 although R1-R3 is cheaper");
+    // Reading OSPF state and pinging change nothing.
+    Eq(before,Persistence.Encode(l));
+    // Raising R1's cost toward R3 moves traffic through R2.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/1","ip ospf cost 10","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.3.0.0/24 [110/3] via 10.0.12.2, Gi0/0"),RShow(l,r1,"show ip route"));
+    var around=engine.Send(pc1,pc3.Network.IPv4);
+    T(around.Success&&around.Steps.Any(st=>st.DeviceId==r2.Id),around.Message);
+    T(RShow(l,r1,"show ip ospf interface brief").Contains("Gi0/1       0     10.0.13.1/30        10    UP       1"),RShow(l,r1,"show ip ospf interface brief"));
+    // Losing R1-R2 fails over to the costly direct link.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","shutdown","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.3.0.0/24 [110/11] via 10.0.13.2, Gi0/1"),RShow(l,r1,"show ip route"));
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.23.2"));
+    T(engine.Send(pc1,pc3.Network.IPv4).Success);
+    // Losing R2-R3 on the switch side leaves R2 reachable only through R1 once R1-R2 is back.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","no shutdown","end");
+    RCli(l,r3,"enable","configure terminal","interface Gi0/1","shutdown","end");
+    T(RShow(l,r3,"show ip route").Contains("O  10.0.12.0/30 [110/2] via 10.0.13.1, Gi0/0"),RShow(l,r3,"show ip route"));
+    RCli(l,r3,"enable","configure terminal","interface Gi0/1","no shutdown","end");
+    // A static route for the same prefix wins (distance 1 beats 110) and hides the OSPF route.
+    RCli(l,r1,"enable","configure terminal","ip route 10.3.0.0 255.255.255.0 10.0.13.2","end");
+    routes=RShow(l,r1,"show ip route");
+    T(routes.Contains("S  10.3.0.0/24 via 10.0.13.2")&&!routes.Contains("O  10.3.0.0/24"),routes);
+    var stat=engine.Send(pc1,pc3.Network.IPv4);
+    T(stat.Success&&!stat.Steps.Any(st=>st.DeviceId==r2.Id),stat.Message);
+    RCli(l,r1,"enable","configure terminal","no ip route 10.3.0.0 255.255.255.0 10.0.13.2","end");
+    // A more specific OSPF route still beats a shorter static default.
+    RCli(l,r1,"enable","configure terminal","ip route 0.0.0.0 0.0.0.0 10.0.13.2","end");
+    T(engine.Send(pc1,pc3.Network.IPv4).Steps.Any(st=>st.DeviceId==r2.Id));
+    RCli(l,r1,"enable","configure terminal","no ip route 0.0.0.0 0.0.0.0 10.0.13.2","end");
+    // A passive LAN is still advertised; a passive link loses its neighbor.
+    RCli(l,r3,"enable","configure terminal","router ospf 1","passive-interface Gi0/2","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.3.0.0/24 [110/3]"));
+    T(RShow(l,r3,"show ip ospf interface brief").Contains("Gi0/2       0     10.3.0.1/24         1     PASSIVE  0"),RShow(l,r3,"show ip ospf interface brief"));
+    RCli(l,r1,"enable","configure terminal","router ospf 1","passive-interface Gi0/0","end");
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.23.2")&&!RShow(l,r2,"show ip ospf neighbor").Contains("10.1.0.1"));
+    T(RShow(l,r1,"show ip route").Contains("O  10.3.0.0/24 [110/11] via 10.0.13.2, Gi0/1"));
+    // A configured router ID replaces the highest address.
+    RCli(l,r1,"enable","configure terminal","router ospf 1","router-id 1.1.1.1","end");
+    T(RShow(l,r1,"show ip ospf").Contains("with ID 1.1.1.1 (configured)"));
+    T(RShow(l,r3,"show ip ospf neighbor").Contains("1.1.1.1"));
+    // Removing a network statement stops OSPF on those interfaces; removing the process drops every OSPF route.
+    RCli(l,r3,"enable","configure terminal","router ospf 1","no network 10.0.0.0 0.255.255.255 area 0","network 10.0.13.0 0.0.0.3 area 0","end");
+    T(!RShow(l,r1,"show ip route").Contains("10.3.0.0/24"),RShow(l,r1,"show ip route"));
+    RCli(l,r1,"enable","configure terminal","no router ospf 1","end");
+    T(!RShow(l,r1,"show ip route").Contains("O  ")&&RShow(l,r1,"show ip ospf")=="OSPF is not configured. Use router ospf <process-id> in global configuration.");
+    T(l.Links.All(k=>k.At(r1.Id).Ospf?.Passive is null),"passive-interface outlived the process");
+    T(l.Links.Any(k=>k.Has(r1.Id)&&k.At(r1.Id).Ospf?.Cost==10),"interface cost was not kept");
+    // Router-on-a-stick subinterfaces run OSPF too.
+    var lab=new LabState();
+    var a=lab.Add(DeviceKind.Router,0,0);var b=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    lab.Connect(a,sw);lab.Connect(b,sw);
+    new SwitchConsole(lab,sw).ConfigurePort("Gi1/0/1",true,1,[30]);new SwitchConsole(lab,sw).ConfigurePort("Gi1/0/2",true,1,[30]);
+    RCli(lab,a,"enable","configure terminal","interface Gi0/0.30","encapsulation dot1q 30","ip address 10.30.0.1 255.255.255.0","ip ospf hello-interval 5","router ospf 7","network 10.30.0.0 0.0.0.255 area 0.0.0.0","end");
+    RCli(lab,b,"enable","configure terminal","interface Gi0/0.30","encapsulation dot1q 30","ip address 10.30.0.2 255.255.255.0","ip ospf hello-interval 5","router ospf 9","network 10.30.0.2 0.0.0.0 area 0","end");
+    T(RShow(lab,a,"show ip ospf neighbor").Contains("10.30.0.2       FULL     10.30.0.2       Gi0/0.30"),RShow(lab,a,"show ip ospf neighbor"));
+}
+static void OspfAdjacencyProblems()
+{
+    var(l,r1,r2,r3,swt,pc1,pc3)=OspfLab();
+    // Hello and dead intervals must match; the interface view explains why.
+    RCli(l,r2,"enable","configure terminal","interface Gi0/0","ip ospf hello-interval 5","end");
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.23.2       FULL     10.0.12.2"));
+    var detail=RShow(l,r1,"show ip ospf interface");
+    T(detail.Contains("No adjacency: RTR02 (10.0.12.2) uses hello 5, dead 20; this interface uses hello 10, dead 40. They must match."),detail);
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","ip ospf hello-interval 5","end");
+    T(RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    // Matching hello but different dead still fails; the default dead interval is four hellos.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","ip ospf dead-interval 40","end");
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","no ip ospf dead-interval","end");
+    RCli(l,r2,"enable","configure terminal","interface Gi0/0","no ip ospf hello-interval","end");
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","no ip ospf hello-interval","end");
+    T(RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    T(l.Links.All(k=>k.PortA.Ospf is null&&k.PortB.Ospf is null),"defaults left empty OSPF settings");
+    // A mask mismatch on the shared switch segment stops R2-R3.
+    RCli(l,r3,"enable","configure terminal","interface Gi0/1","ip address 10.0.23.3 255.255.255.128","end");
+    T(!RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    T(RShow(l,r2,"show ip ospf interface").Contains("No adjacency: RTR03 (10.0.23.3/25) is on a different subnet or mask than 10.0.23.2/24."),RShow(l,r2,"show ip ospf interface"));
+    RCli(l,r3,"enable","configure terminal","interface Gi0/1","ip address 10.0.23.3 255.255.255.0","end");
+    // Duplicate router IDs prevent the adjacency.
+    RCli(l,r1,"enable","configure terminal","router ospf 1","router-id 9.9.9.9","end");
+    RCli(l,r2,"enable","configure terminal","router ospf 1","router-id 9.9.9.9","end");
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    T(RShow(l,r1,"show ip ospf interface").Contains("has the same router ID, 9.9.9.9"));
+    RCli(l,r2,"enable","configure terminal","router ospf 1","no router-id","end");
+    T(RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    // Neighbors need working layer 2: a VLAN mismatch on the switch splits R2 from R3 with no OSPF-level reason.
+    new SwitchConsole(l,swt).ConfigurePort("Gi1/0/2",true,20,[]);
+    T(!RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    T(!RShow(l,r2,"show ip ospf interface").Contains("No adjacency"));
+    new SwitchConsole(l,swt).ConfigurePort("Gi1/0/2",true,1,[]);
+    T(RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    // A port-security violation that err-disables R3's switch port takes the adjacency down too.
+    Cli(l,swt,"enable","configure terminal","interface Gi1/0/2","switchport port-security","switchport port-security mac-address 0201.0000.0001","end");
+    T(!new NetworkEngine(l).Send(r3,"10.0.23.2",learnArp:true).Success);
+    T(!RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    Cli(l,swt,"enable","configure terminal","interface Gi1/0/2","no switchport port-security","shutdown","no shutdown","end");
+    T(RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    // A router that is off, or whose network statement misses the interface, has no neighbor.
+    r2.Online=false;
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    r2.Online=true;
+    // A subnet mask typed as a wildcard is accepted, with a hint.
+    var hint=RCli(l,r1,"enable","configure terminal","router ospf 1","network 10.1.0.0 255.255.255.0 area 0")[3];
+    T(hint.Contains("For a /24 subnet, the wildcard is 0.0.0.255."),hint);
+    // A router with OSPF but no addresses has no router ID.
+    var lab=new LabState();var lone=lab.Add(DeviceKind.Router,0,0);
+    RCli(lab,lone,"enable","configure terminal","router ospf 1","end");
+    T(RShow(lab,lone,"show ip ospf").Contains("has no router ID"));
+    T(RShow(lab,lone,"show ip ospf neighbor")=="No OSPF neighbors.");
+    T(RShow(lab,lone,"show ip ospf interface").StartsWith("No interfaces run OSPF"));
+}
+static void OspfPersistence()
+{
+    // Labs without OSPF keep exactly their old file shape.
+    var(plain,_,_,_,_,_,_)=OspfLab(false);
+    T(!Persistence.Encode(plain).Contains("Ospf",StringComparison.Ordinal));
+    var(l,r1,r2,r3,_,pc1,pc3)=OspfLab();
+    // Invalid input is rejected without changing the lab.
+    var before=Persistence.Encode(l);
+    var cli=new RouterConsole(l,r1);
+    foreach(var line in new[]{"enable","configure terminal"})T(cli.Execute(line).Succeeded);
+    void No(string line,string text){var r=cli.Execute(line);T(!r.Succeeded&&r.Text.Contains(text),$"{line}: {r.Text}");}
+    No("router ospf 0","from 1 to 65535");No("router ospf 65536","from 1 to 65535");No("router ospf x","from 1 to 65535");
+    No("router ospf 2","already runs OSPF process 1");No("no router ospf 2","not configured");
+    No("network 10.0.0.0 0.0.0.255 area 0","Unsupported command");No("router-id 1.1.1.1","Unsupported command");
+    T(cli.Execute("router ospf 1").Succeeded);
+    No("network 10.0.0.0 0.0.0.255 area 1","use area 0");No("network 10.0.0 0.0.0.255 area 0","wildcard-mask");No("network 2001:db8:: 0.0.0.255 area 0","wildcard-mask");
+    No("no network 10.9.0.0 0.0.0.255 area 0","No matching network");
+    No("router-id 0.0.0.0","other than 0.0.0.0");No("router-id 1.1.1","dotted IPv4");
+    No("passive-interface Gi0/9","Interface not found");
+    T(cli.Execute("interface Gi0/0").Succeeded);
+    No("ip ospf cost 0","from 1 to 65535");No("ip ospf cost 65536","from 1 to 65535");No("ip ospf hello-interval -1","from 1 to 65535");
+    No("ip ospf dead-interval x","from 1 to 65535");No("no ip ospf priority","Use ip ospf cost");
+    T(cli.Execute("interface Gi0/0.40").Succeeded);No("ip ospf cost 5","encapsulation dot1q");
+    Eq(before,Persistence.Encode(l));
+    // A network statement is stored masked by its wildcard and only once.
+    RCli(l,r1,"enable","configure terminal","router ospf 1","network 10.1.0.77 0.0.0.255 area 0","network 10.1.0.0 0.0.0.255 area 0","end");
+    T(r1.Ospf!.Networks.Count(n=>n.Address=="10.1.0.0")==1);
+    RCli(l,r1,"enable","configure terminal","router ospf 1","no network 10.1.0.5 0.0.0.255 area 0","end");
+    // Running-config shows the interface and process settings in IOS order.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/1","ip ospf cost 10","ip ospf hello-interval 5","ip ospf dead-interval 15",
+        "router ospf 1","router-id 1.1.1.1","passive-interface Gi0/2","end");
+    var running=RShow(l,r1,"show running-config");
+    T(running.Contains("interface Gi0/1\n ip address 10.0.13.1/30\n ip ospf cost 10\n ip ospf hello-interval 5\n ip ospf dead-interval 15\n no shutdown")&&
+        running.Contains("router ospf 1\n router-id 1.1.1.1\n passive-interface Gi0/2\n network 10.0.0.0 0.255.255.255 area 0\n!"),running);
+    // Settings survive save and reopen and still route.
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    Eq(RShow(l,r1,"show ip route"),RShow(copy,copy.Get(r1.Id),"show ip route"));
+    T(new NetworkEngine(copy).Send(copy.Get(pc1.Id),pc3.Network.IPv4).Success);
+    // Startup-config captures them; reload restores them.
+    var saved=RCli(l,r1,"enable","copy running-config startup-config","show startup-config")[2];
+    T(saved.Contains("router ospf 1")&&saved.Contains(" ip ospf cost 10")&&saved.Contains(" passive-interface Gi0/2"),saved);
+    RCli(l,r1,"enable","configure terminal","no router ospf 1","interface Gi0/1","no ip ospf cost","no ip ospf hello-interval","no ip ospf dead-interval","end");
+    T(r1.Ospf is null&&l.Links.All(k=>k.At(r1.Id).Ospf is null||!k.Has(r1.Id)));
+    T(RCli(l,r1,"enable","reload confirm")[1].Contains("Restored"));
+    Eq(running,RShow(l,r1,"show running-config"));
+    // A startup-config saved before OSPF clears it on reload, as it would on a real router.
+    var(old,o1,_,_,_,_,_)=OspfLab(false);
+    RCli(old,o1,"enable","copy running-config startup-config","configure terminal","router ospf 1","network 10.0.0.0 0.255.255.255 area 0","end");
+    RCli(old,o1,"enable","reload confirm");T(o1.Ospf is null);
+    // Bad lab files are rejected when opened.
+    void Bad(Action<LabState> edit)
+    {
+        var(lab,_,_,_,_,_,_)=OspfLab();
+        Persistence.Decode(Persistence.Encode(lab));
+        edit(lab);
+        Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    }
+    Device R(LabState lab,int n)=>lab.Devices.Where(d=>d.Kind==DeviceKind.Router).ElementAt(n);
+    Port P(LabState lab)=>lab.Links[0].At(R(lab,0).Id);
+    Bad(lab=>R(lab,0).Ospf!.ProcessId=0);Bad(lab=>R(lab,0).Ospf!.ProcessId=65536);
+    Bad(lab=>R(lab,0).Ospf!.RouterId="0.0.0.0");Bad(lab=>R(lab,0).Ospf!.RouterId="1.1.1");Bad(lab=>R(lab,0).Ospf!.RouterId="2001:db8::1");
+    Bad(lab=>R(lab,0).Ospf!.Networks=null!);Bad(lab=>R(lab,0).Ospf!.Networks.Add(null!));
+    Bad(lab=>R(lab,0).Ospf!.Networks[0]=new("10.1.2.3","0.255.255.255"));
+    Bad(lab=>R(lab,0).Ospf!.Networks.Add(new("10.0.0.0","0.255.255.255")));
+    Bad(lab=>R(lab,0).Ospf!.Networks[0]=new("10.0.0.0","bad"));
+    Bad(lab=>R(lab,0).Ospf!.Networks.AddRange(Enumerable.Range(1,OspfProcess.MaxNetworks).Select(i=>new OspfNetwork($"172.16.{i}.0","0.0.0.255"))));
+    Bad(lab=>lab.Devices.First(d=>d.Kind==DeviceKind.Switch).Ospf=new());
+    Bad(lab=>lab.Links.First(k=>lab.Get(k.A).Kind==DeviceKind.Switch||lab.Get(k.B).Kind==DeviceKind.Switch).PortB.Ospf=new(){Cost=5});
+    Bad(lab=>P(lab).Ospf=new());Bad(lab=>P(lab).Ospf=new(){Cost=0});Bad(lab=>P(lab).Ospf=new(){Hello=65536});
+    Bad(lab=>P(lab).Ospf=new(){Dead=-1});Bad(lab=>P(lab).Ospf=new(){Passive=false});
+    Bad(lab=>P(lab).Subinterfaces=[new(){Vlan=10,Ospf=new(){Cost=0}}]);
+    Bad(lab=>R(lab,0).StartupConfig=new(R(lab,0).Name,[],[],null,new(){ProcessId=0}));
+    Bad(lab=>{var sw=lab.Devices.First(d=>d.Kind==DeviceKind.Switch);sw.StartupConfig=new(sw.Name,[],[],null,new());});
+    Bad(lab=>R(lab,0).StartupConfig=new(R(lab,0).Name,[new(lab.Links[0].Id,true,1,[],new()){Ospf=new()}],[]));
+    // Numeric or misspelled JSON values are rejected by the strict reader.
+    var text=Persistence.Encode(l);
+    Reject(()=>Persistence.Decode(text.Replace("\"ProcessId\": 1","\"ProcessId\": \"1\"")));
 }
 static void LacpPersistence()
 {

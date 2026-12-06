@@ -5,7 +5,7 @@ namespace Eits.Core;
 
 public sealed class RouterConsole
 {
-    enum Mode { User, Privileged, Configuration, Interface }
+    enum Mode { User, Privileged, Configuration, Interface, Router }
     sealed record PortBinding(string Alias, Link Cable, int? Vlan = null);
     public sealed record InterfaceInfo(string Alias,string Peer,string IPv4,int Prefix,bool Enabled,bool LinkUp);
     public sealed record Reply(bool Succeeded,string Text);
@@ -26,15 +26,16 @@ public sealed class RouterConsole
     }
 
     public string Prompt=>router.Name+(mode switch {
-        Mode.User=>">",Mode.Privileged=>"#",Mode.Configuration=>"(config)#",_=>"(config-if)#"
+        Mode.User=>">",Mode.Privileged=>"#",Mode.Configuration=>"(config)#",Mode.Router=>"(config-router)#",_=>"(config-if)#"
     });
     public string Help=>mode switch
     {
-        Mode.User => "enable | show ip interface brief | show ip route | ?",
-        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | exit | end | ?",
+        Mode.User => "enable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | ?",
+        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | exit | end | ?",
+        Mode.Router => "network <address> <wildcard> area 0 | no network <address> <wildcard> area 0 | router-id <A.B.C.D> | no router-id | passive-interface <Gi0/n[.VLAN]> | no passive-interface <Gi0/n[.VLAN]> | interface <Gi0/n[.VLAN]> | exit | end | ?",
         _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
-             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | shutdown | no shutdown | exit | end | ?"
+             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | ip ospf cost <1-65535> | ip ospf hello-interval <1-65535> | ip ospf dead-interval <1-65535> | no ip ospf cost|hello-interval|dead-interval | shutdown | no shutdown | exit | end | ?"
     };
 
     VlanSubinterface? Subinterface(PortBinding b) =>
@@ -142,7 +143,11 @@ public sealed class RouterConsole
             $"{"Interface",-12}{"IPv4 address",-23}{"Status",-24}Peer\n"+string.Join("\n",rows.Select(i=>
                 $"{i.Alias,-12}{(i.IPv4.Length==0?"unassigned":$"{i.IPv4}/{i.Prefix}"),-23}{(i.LinkUp?"up/up":i.Enabled?"down/down":"administratively down"),-24}{i.Peer}"));
     }
-    public sealed record RouteInfo(string Family,string Kind,string Destination,string NextHop,string Interface,string Status);
+    public sealed record RouteInfo(string Family,string Kind,string Destination,string NextHop,string Interface,string Status)
+    {
+        /// <summary>OSPF path cost; null for other routes.</summary>
+        public int? Metric { get; init; }
+    }
     public IReadOnlyList<RouteInfo> Routes()
     {
         var active=CurrentPorts().Where(p=>Describe(p).LinkUp).ToArray();
@@ -171,15 +176,23 @@ public sealed class RouterConsole
                     matching is null?"Inactive: no on-link next hop":"Eligible"));
             }
         }
+        // OSPF routes appear only where no connected or eligible static route covers the same prefix (distance 110 loses).
+        var taken=rows.Where(r=>r.Family=="IPv4"&&r.Status=="Eligible").Select(r=>r.Destination).ToHashSet();
+        if(router.Online&&lab.Devices.Contains(router))
+            foreach(var route in new Ospf(lab).For(router).Routes.Where(r=>!taken.Contains(r.Network)))
+                rows.Add(new("IPv4","OSPF",route.Network,route.NextHop.ToString(),route.Alias,"Eligible"){Metric=route.Metric});
         return rows;
     }
     string ShowRoutes()
     {
-        var rows=Routes().Where(r=>r.Family=="IPv4").Select(r=>r.Kind=="Connected"
-            ? $"C  {r.Destination} via {r.Interface}"
-            : $"{(r.Kind=="Gateway"?"G":"S")}  {r.Destination} via {r.NextHop}"+
-              (r.Status=="Eligible"?"":" (inactive: no on-link next hop)")).ToArray();
-        return rows.Length==0?"No IPv4 routes.":"IPv4 routes (C = connected, S = static, G = gateway)\n"+string.Join("\n",rows);
+        var rows=Routes().Where(r=>r.Family=="IPv4").Select(r=>r.Kind switch
+        {
+            "Connected"=>$"C  {r.Destination} via {r.Interface}",
+            "OSPF"=>$"O  {r.Destination} [{Ospf.Distance}/{r.Metric}] via {r.NextHop}, {r.Interface}",
+            _=>$"{(r.Kind=="Gateway"?"G":"S")}  {r.Destination} via {r.NextHop}"+
+              (r.Status=="Eligible"?"":" (inactive: no on-link next hop)")
+        }).ToArray();
+        return rows.Length==0?"No IPv4 routes.":"IPv4 routes (C = connected, S = static, G = gateway, O = OSPF)\n"+string.Join("\n",rows);
     }
     string Route(string destination,string mask,string next,bool remove)
     {
@@ -202,6 +215,155 @@ public sealed class RouterConsole
         return "Static route set.";
     }
 
+    OspfProcess Process => router.Ospf ?? throw new InvalidOperationException("OSPF is not configured. Use router ospf <process-id> first.");
+    static int Number(string text,string what,int max=65535) =>
+        int.TryParse(text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var value) && value>=1 && value<=max ? value :
+        throw new InvalidOperationException($"{what} must be a whole number from 1 to {max}.");
+    string StartOspf(string text)
+    {
+        var id=Number(text,"The OSPF process ID");
+        if(router.Ospf is { } existing)
+        {
+            if(existing.ProcessId!=id)throw new InvalidOperationException($"This router already runs OSPF process {existing.ProcessId}. The simulator supports one process; use no router ospf {existing.ProcessId} first.");
+            return "";
+        }
+        router.Ospf=new(){ProcessId=id};
+        lab.Log(router.Name,$"Started OSPF process {id}.");
+        return $"OSPF process {id} started. Add network statements to choose its interfaces.";
+    }
+    string StopOspf(string text)
+    {
+        var id=Number(text,"The OSPF process ID");
+        if(router.Ospf?.ProcessId!=id)throw new InvalidOperationException($"OSPF process {id} is not configured.");
+        router.Ospf=null;
+        // Interface OSPF settings are kept, as on IOS; passive-interface belongs to the process and goes with it.
+        foreach(var binding in CurrentPorts())
+            if(Settings(binding,false) is { } settings){settings.Passive=null;Tidy(binding);}
+        lab.Log(router.Name,$"Removed OSPF process {id}.");
+        return "OSPF removed.";
+    }
+    string RouterId(string? text)
+    {
+        var process=Process;
+        if(text is null)
+        {
+            process.RouterId=null;
+            lab.Log(router.Name,"OSPF router ID returns to the highest interface address.");
+            return "Router ID cleared; the highest interface address is used.";
+        }
+        if(!Ospf.ValidRouterId(text))throw new InvalidOperationException("Enter a router ID in dotted IPv4 form, other than 0.0.0.0, such as 1.1.1.1.");
+        process.RouterId=IPAddress.Parse(text).ToString();
+        lab.Log(router.Name,$"OSPF router ID {process.RouterId}.");
+        return $"Router ID {process.RouterId} set.";
+    }
+    string Network(string address,string wildcard,string area,bool remove)
+    {
+        var process=Process;
+        if(area is not ("0" or "0.0.0.0"))throw new InvalidOperationException("The simulator runs single-area OSPF: use area 0.");
+        if(!Ospf.TryNetwork(address,wildcard,out var network))
+            throw new InvalidOperationException("Use network <address> <wildcard-mask> area 0, such as network 10.1.1.0 0.0.0.255 area 0.");
+        if(remove)
+        {
+            if(!process.Networks.Remove(network))throw new InvalidOperationException("No matching network statement.");
+            lab.Log(router.Name,$"Removed OSPF network {network.Address} {network.Wildcard} area 0.");
+            return "Network statement removed.";
+        }
+        if(process.Networks.Contains(network))return "Network statement set.";
+        if(process.Networks.Count>=OspfProcess.MaxNetworks)throw new InvalidOperationException($"OSPF supports up to {OspfProcess.MaxNetworks} network statements.");
+        process.Networks.Add(network);
+        lab.Log(router.Name,$"OSPF network {network.Address} {network.Wildcard} area 0.");
+        // A subnet mask typed where a wildcard belongs is accepted, as on IOS, but rarely what was meant.
+        IpMath.TryIPv4Prefix(network.Wildcard,out var prefix);
+        bool looksLikeMask=prefix is >0 and <32 && network.Wildcard.StartsWith("255.",StringComparison.Ordinal);
+        return looksLikeMask
+            ? $"Network statement set. Note: {network.Wildcard} is read as a wildcard mask: only the bits where it has 0s must match. For a /{prefix} subnet, the wildcard is {Inverse(IpMath.IPv4Mask(prefix))}."
+            : "Network statement set.";
+    }
+    static string Inverse(string mask)=>new IPAddress(IPAddress.Parse(mask).GetAddressBytes().Select(x=>(byte)~x).ToArray()).ToString();
+    OspfInterface? Settings(PortBinding b,bool create)
+    {
+        if(b.Vlan is null)
+        {
+            var port=b.Cable.At(router.Id);
+            return create ? port.Ospf??=new() : port.Ospf;
+        }
+        var sub=Subinterface(b) ?? (create ? throw new InvalidOperationException("Configure encapsulation dot1q before setting OSPF on the subinterface.") : null);
+        return sub is null ? null : create ? sub.Ospf??=new() : sub.Ospf;
+    }
+    void Tidy(PortBinding b)
+    {
+        if(b.Vlan is null){var port=b.Cable.At(router.Id);if(port.Ospf?.Empty==true)port.Ospf=null;}
+        else if(Subinterface(b) is { } sub && sub.Ospf?.Empty==true)sub.Ospf=null;
+    }
+    string Passive(PortBinding b,bool passive)
+    {
+        _=Process;
+        if(!lab.Links.Contains(b.Cable))throw new InvalidOperationException("This interface is no longer connected.");
+        var settings=Settings(b,passive);
+        if(settings is not null)settings.Passive=passive?true:null;
+        Tidy(b);
+        lab.Log(router.Name,$"{b.Alias}: OSPF {(passive?"passive":"not passive")}.");
+        return passive?$"{b.Alias} is passive: its network is advertised, but no neighbors form on it.":$"{b.Alias} is no longer passive.";
+    }
+    string OspfSetting(PortBinding b,string setting,string? value)
+    {
+        RequireOnline();
+        if(!lab.Links.Contains(b.Cable))throw new InvalidOperationException("This interface is no longer connected.");
+        if(setting is not ("cost" or "hello-interval" or "dead-interval"))
+            throw new InvalidOperationException("Use ip ospf cost, ip ospf hello-interval or ip ospf dead-interval.");
+        int? number=value is null?null:Number(value,setting switch {"cost"=>"OSPF cost","hello-interval"=>"The hello interval",_=>"The dead interval"});
+        var settings=Settings(b,number is not null);
+        if(settings is not null)
+            switch(setting)
+            {
+                case "cost": settings.Cost=number;break;
+                case "hello-interval": settings.Hello=number;break;
+                default: settings.Dead=number;break;
+            }
+        Tidy(b);
+        lab.Log(router.Name,$"{b.Alias}: ip ospf {setting} {(number?.ToString(System.Globalization.CultureInfo.InvariantCulture)??"default")}.");
+        return number is null?$"OSPF {setting} returns to the default.":$"OSPF {setting} {number} set.";
+    }
+    string ShowOspf()
+    {
+        var s=new Ospf(lab).For(router);
+        if(!s.Configured)return "OSPF is not configured. Use router ospf <process-id> in global configuration.";
+        if(s.RouterId is null)return $"OSPF process {s.ProcessId} has no router ID. Configure router-id, or give an interface that is up an IPv4 address.";
+        var running=s.Interfaces.Count(i=>i.Up);
+        return $"Routing Process \"ospf {s.ProcessId}\" with ID {s.RouterId} ({(s.RouterIdConfigured?"configured":"highest interface address")})\n"+
+            $" Area BACKBONE(0): {running} interface(s) up, {s.Interfaces.Count(i=>i.Up&&i.Passive)} passive; {s.Neighbors.Count} FULL neighbor(s)\n"+
+            $" Networks: {(router.Ospf!.Networks.Count==0?"none (add a network statement)":string.Join(", ",router.Ospf.Networks.Select(n=>$"{n.Address} {n.Wildcard}")))}\n"+
+            " Single area, point-to-point style adjacencies; no DR/BDR election, timers or LSA flooding are simulated.";
+    }
+    string ShowOspfNeighbors()
+    {
+        var s=new Ospf(lab).For(router);
+        if(!s.Configured)return "OSPF is not configured.";
+        if(s.Neighbors.Count==0)return "No OSPF neighbors."+(s.Problems.Count>0?" Use show ip ospf interface to see why.":"");
+        return $"{"Neighbor ID",-16}{"State",-9}{"Address",-16}Interface\n"+string.Join("\n",s.Neighbors.OrderBy(n=>n.Local.Alias,StringComparer.Ordinal).ThenBy(n=>n.Remote.Address.ToString(),StringComparer.Ordinal)
+            .Select(n=>$"{n.RouterId,-16}{"FULL",-9}{n.Remote.Address,-16}{n.Local.Alias}"));
+    }
+    string ShowOspfInterfaces(bool brief)
+    {
+        var s=new Ospf(lab).For(router);
+        if(!s.Configured)return "OSPF is not configured.";
+        if(s.Interfaces.Count==0)return "No interfaces run OSPF. Add a network statement that matches an interface address.";
+        string State(Ospf.InterfaceState i)=>!i.Up?"DOWN":i.Passive?"PASSIVE":"UP";
+        int Count(Ospf.InterfaceState i)=>s.Neighbors.Count(n=>n.Local==i);
+        if(brief)
+            return $"{"Interface",-12}{"Area",-6}{"IP Address/Mask",-20}{"Cost",-6}{"State",-9}Nbrs\n"+string.Join("\n",s.Interfaces.Select(i=>
+                $"{i.Alias,-12}{"0",-6}{$"{i.Address}/{i.Prefix}",-20}{i.Cost,-6}{State(i),-9}{Count(i)}"));
+        return string.Join("\n\n",s.Interfaces.Select(i=>
+        {
+            var lines=new List<string>{$"{i.Alias} is {(i.Up?"up":"down")}, OSPF state {State(i)}",
+                $"  Internet address {i.Address}/{i.Prefix}, area 0, cost {i.Cost}",
+                $"  Hello {i.Hello}, dead {i.Dead}{(i.Passive?"; passive: no hellos sent":"")}",
+                $"  Neighbors: {(Count(i)==0?"none":string.Join(", ",s.Neighbors.Where(n=>n.Local==i).Select(n=>$"{n.RouterId} ({n.Remote.Router.Name})")))}"};
+            if(s.Problems.TryGetValue(i,out var problems))lines.AddRange(problems.Select(p=>"  No adjacency: "+p));
+            return string.Join("\n",lines);
+        }));
+    }
+
     public Reply Execute(string line)
     {
         try
@@ -217,9 +379,9 @@ public sealed class RouterConsole
                 case ["enable"] when mode==Mode.User: mode=Mode.Privileged;result="";break;
                 case ["disable"] when mode==Mode.Privileged: mode=Mode.User;result="";break;
                 case ["configure", "terminal"] when mode==Mode.Privileged: mode=Mode.Configuration;result="";break;
-                case ["end"] when mode is Mode.Interface or Mode.Configuration: mode=Mode.Privileged;selected=null;result="";break;
+                case ["end"] when mode is Mode.Interface or Mode.Configuration or Mode.Router: mode=Mode.Privileged;selected=null;result="";break;
                 case ["exit"] when mode!=Mode.User:
-                    mode=mode switch {Mode.Interface=>Mode.Configuration,Mode.Configuration=>Mode.Privileged,_=>Mode.User};selected=null;result="";break;
+                    mode=mode switch {Mode.Interface or Mode.Router=>Mode.Configuration,Mode.Configuration=>Mode.Privileged,_=>Mode.User};selected=null;result="";break;
                 case ["show","ip","interface","brief"] when mode is Mode.User or Mode.Privileged: result=ShowInterfaces();break;
                 case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
                 case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
@@ -229,7 +391,7 @@ public sealed class RouterConsole
                     result=startup.Reload();mode=Mode.User;selected=null;break;
                 case ["show","running-config"] when mode==Mode.Privileged: result=startup.Show(false);break;
                 case ["show","ip","route"] when mode is Mode.User or Mode.Privileged: result=ShowRoutes();break;
-                case ["interface",var alias] when mode is Mode.Configuration or Mode.Interface:
+                case ["interface",var alias] when mode is Mode.Configuration or Mode.Interface or Mode.Router:
                     selected=FindPort(alias);mode=Mode.Interface;result="";break;
                 case ["encapsulation","dot1q",var vlan] when mode==Mode.Interface:
                     Encapsulate(selected!,vlan);result="802.1Q VLAN configured.";break;
@@ -253,6 +415,22 @@ public sealed class RouterConsole
                     Update(selected!,"");result="IPv4 address cleared.";break;
                 case ["shutdown"] when mode==Mode.Interface: Update(selected!,enabled:false);result="Interface disabled.";break;
                 case ["no","shutdown"] when mode==Mode.Interface: Update(selected!,enabled:true);result="Interface enabled.";break;
+                case ["show","ip","ospf"] when mode is Mode.User or Mode.Privileged: result=ShowOspf();break;
+                case ["show","ip","ospf","neighbor"] when mode is Mode.User or Mode.Privileged: result=ShowOspfNeighbors();break;
+                case ["show","ip","ospf","interface"] when mode is Mode.User or Mode.Privileged: result=ShowOspfInterfaces(false);break;
+                case ["show","ip","ospf","interface","brief"] when mode is Mode.User or Mode.Privileged: result=ShowOspfInterfaces(true);break;
+                case ["router","ospf",var process] when mode is Mode.Configuration or Mode.Router or Mode.Interface: result=StartOspf(process);mode=Mode.Router;selected=null;break;
+                case ["no","router","ospf",var process] when mode is Mode.Configuration or Mode.Router or Mode.Interface: result=StopOspf(process);mode=Mode.Configuration;selected=null;break;
+                case ["router-id",var id] when mode==Mode.Router: result=RouterId(id);break;
+                case ["no","router-id"] when mode==Mode.Router: result=RouterId(null);break;
+                case ["network",var address,var wildcard,"area",var area] when mode==Mode.Router: result=Network(address,wildcard,area,false);break;
+                case ["no","network",var address,var wildcard,"area",var area] when mode==Mode.Router: result=Network(address,wildcard,area,true);break;
+                case ["passive-interface",var alias] when mode==Mode.Router: result=Passive(FindPort(alias),true);break;
+                case ["no","passive-interface",var alias] when mode==Mode.Router: result=Passive(FindPort(alias),false);break;
+                case ["ip","ospf","cost",var value] when mode==Mode.Interface: result=OspfSetting(selected!,"cost",value);break;
+                case ["ip","ospf","hello-interval",var value] when mode==Mode.Interface: result=OspfSetting(selected!,"hello-interval",value);break;
+                case ["ip","ospf","dead-interval",var value] when mode==Mode.Interface: result=OspfSetting(selected!,"dead-interval",value);break;
+                case ["no","ip","ospf",var setting] when mode==Mode.Interface: result=OspfSetting(selected!,setting,null);break;
                 case ["ip","route",var dest,var netmask,var next] when mode==Mode.Configuration: result=Route(dest,netmask,next,false);break;
                 case ["no","ip","route",var dest,var netmask,var next] when mode==Mode.Configuration: result=Route(dest,netmask,next,true);break;
                 default: throw new InvalidOperationException("Unsupported command in this mode. Type ? for help.");
