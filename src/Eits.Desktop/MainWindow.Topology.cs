@@ -240,6 +240,23 @@ public partial class MainWindow
             Fail("Grade result is not centered.");
         if(GradeResultCard.Parent!=RootGrid||Grid.GetRowSpan(GradeResultCard)!=RootGrid.RowDefinitions.Count||!double.IsNaN(GradeResultCard.Width)||GradeResultCard.MaxWidth>420)
             Fail("Grade result is not centered in the main window or cannot shrink to fit.");
+        var previousWidth=Width;var previousHeight=Height;
+        try
+        {
+            Width=MinWidth;Height=MinHeight;SetRail(true);OpenAddressPlan();
+            GradeClick(this,new RoutedEventArgs());
+            UpdateLayout();
+            var window=new Rect(0,0,RootGrid.ActualWidth,RootGrid.ActualHeight);
+            var card=GradeResultCard.TransformToAncestor(RootGrid).TransformBounds(new Rect(0,0,GradeResultCard.ActualWidth,GradeResultCard.ActualHeight));
+            if(GradeResultCard.Visibility!=Visibility.Visible||card.IsEmpty||card.Left<-0.5||card.Top<-0.5||card.Right>window.Right+0.5||card.Bottom>window.Bottom+0.5)
+                Fail($"Grade card is clipped with the Address Plan drawer open at minimum size: {card} in {window}.");
+        }
+        finally
+        {
+            Width=previousWidth;Height=previousHeight;
+            CloseAddressPlan();
+            UpdateLayout();
+        }
         Replace(lab,path);
         if(GradeResultCard.Visibility==Visibility.Visible)Fail("Grade result stayed visible after the lab was replaced.");
         GradeMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));

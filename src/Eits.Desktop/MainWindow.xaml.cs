@@ -50,9 +50,15 @@ public partial class MainWindow : Window
     static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix or mask","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
     static readonly string[] Addresses = ["","24","","","64","",""];
 
-    public MainWindow()
+    public MainWindow(bool isolatedSettings=false)
     {
         InitializeComponent();
+        if(isolatedSettings)
+        {
+            settingsPath=AppSettings.IsolatedSmokePath();
+            isolatedSettingsFolder=System.IO.Path.GetDirectoryName(settingsPath);
+            Closed+=(_,_)=>CleanupIsolatedSettings();
+        }
         foreach (var kind in Enum.GetValues<DeviceKind>())
         {
             string label = kind==DeviceKind.Server?"Windows Server":kind.ToString();
@@ -207,6 +213,15 @@ public partial class MainWindow : Window
     TourOverlay? tour;
     StudyWindow? besideStudy;
     string settingsPath=AppSettings.DefaultPath();
+    string? isolatedSettingsFolder;
+
+    void CleanupIsolatedSettings()
+    {
+        if(isolatedSettingsFolder is null)return;
+        try { if(Directory.Exists(isolatedSettingsFolder))Directory.Delete(isolatedSettingsFolder,true); }
+        catch(Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) {}
+        isolatedSettingsFolder=null;
+    }
 
     /// <summary>Called once after the window renders. Never runs for --smoke (App.xaml.cs).</summary>
     public void ShowTourIfFirstRun()
@@ -263,7 +278,7 @@ public partial class MainWindow : Window
     {
         savedRevision=lab.Revision;
         var original=settingsPath;
-        settingsPath=System.IO.Path.Combine(System.IO.Path.GetTempPath(),$"eits-smoke-{Guid.NewGuid():N}","settings.json");
+        settingsPath=AppSettings.IsolatedSmokePath();
         try
         {
             StartTour();
