@@ -68,6 +68,10 @@ public sealed class NetworkEngine(LabState lab)
         if (start is null || !Active(start)) yield break;
         // Switch ports that spanning tree holds in discarding neither accept nor send frames, in any VLAN.
         var stp = new SpanningTree(lab);
+        // A port-channel is one logical link: suspended members carry nothing, and each sender's frames
+        // leave a switch on just one bundled member, picked from the sender's MAC.
+        var channels = new EtherChannel(lab);
+        var sourceMac = AdapterMac.Of(origin);
         var seen = new HashSet<(Guid, int)>();
         var found = new HashSet<(Guid, Guid, int?)>();
         var queue = new Queue<(Guid from, Link wire, int? tag, FrameStep[] path)>();
@@ -87,7 +91,7 @@ public sealed class NetworkEngine(LabState lab)
                 }
                 continue;
             }
-            if (!stp.Forwards(next, frame.wire)) continue;
+            if (!stp.Forwards(next, frame.wire) || !channels.Forwards(next, frame.wire)) continue;
             int vlan;
             if (port.TaggedVlans.Count > 0)
             {
@@ -100,9 +104,12 @@ public sealed class NetworkEngine(LabState lab)
                 vlan = port.AccessVlan;
             }
             if (!seen.Add((next.Id, vlan))) continue;
-            var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,$"{next.Name} [VLAN {vlan}]")).ToArray();
+            var label = port.ChannelGroup is int group ? $"{next.Name} [VLAN {vlan}, Po{group}]" : $"{next.Name} [VLAN {vlan}]";
+            var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,label)).ToArray();
             foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l) && stp.Forwards(next, l)))
             {
+                var bundle = wire.At(next.Id).ChannelGroup;
+                if (bundle is not null && (bundle == port.ChannelGroup || channels.Egress(next, wire, sourceMac) != wire)) continue;
                 var outgoing = wire.At(next.Id);
                 if (outgoing.TaggedVlans.Count > 0 && outgoing.TaggedVlans.Contains(vlan))
                     queue.Enqueue((next.Id, wire, vlan, path));

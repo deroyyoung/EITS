@@ -62,6 +62,12 @@ public sealed class Port
     public bool Enabled { get; set; } = true;
     public int AccessVlan { get; set; } = 1;
     public List<int> TaggedVlans { get; set; } = [];
+    /// <summary>Switch-port EtherChannel group (1-64); null when the port is not in a port-channel.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? ChannelGroup { get; set; }
+    /// <summary>How the port joins <see cref="ChannelGroup"/>; set exactly when the group is.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ChannelMode? ChannelMode { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<VlanSubinterface>? Subinterfaces { get; set; }
     public Addressing Network { get; set; } = new();
@@ -118,8 +124,13 @@ public sealed class LabState
     }
     public Link Connect(Device a, Device b)
     {
-        if (a.Id == b.Id || !Devices.Contains(a) || !Devices.Contains(b) || Links.Any(l => l.Has(a.Id) && l.Has(b.Id)))
+        // Two switches may share up to EtherChannel.MaxMembers parallel cables so they can be bundled; any other pair gets one cable.
+        var existing = Links.Count(l => l.Has(a.Id) && l.Has(b.Id));
+        bool bridges = a.Kind == DeviceKind.Switch && b.Kind == DeviceKind.Switch;
+        if (a.Id == b.Id || !Devices.Contains(a) || !Devices.Contains(b) || existing > 0 && !bridges)
             throw new InvalidOperationException("Choose two different devices without an existing cable.");
+        if (existing >= EtherChannel.MaxMembers)
+            throw new InvalidOperationException($"Two switches can share at most {EtherChannel.MaxMembers} cables.");
         if (new[] { a, b }.Any(d => !d.IsGateway && d.Kind != DeviceKind.Switch && Links.Any(l => l.Has(d.Id))))
             throw new InvalidOperationException("Endpoints in this release have one network interface. Use a switch.");
         var link = new Link { A = a.Id, B = b.Id };

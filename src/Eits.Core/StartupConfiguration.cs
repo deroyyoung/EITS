@@ -8,7 +8,9 @@ public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpPriority = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpPriority = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ChannelGroup = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChannelMode? ChannelMode = null);
 
 /// <summary>Lab-only device startup configuration. Copies administrative settings, not live topology or sessions.</summary>
 public sealed class StartupConfiguration(LabState lab,Device device)
@@ -31,7 +33,8 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         var ports=Links().Select(l=>{
             var p=l.At(device.Id);
             return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {},CloneSubinterfaces(p.Subinterfaces),
-                Router?null:p.StpCost,Router?null:p.StpPriority);
+                Router?null:p.StpCost,Router?null:p.StpPriority)
+                {ChannelGroup=Router?null:p.ChannelGroup,ChannelMode=Router?null:p.ChannelMode};
         }).ToList();
         return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority);
     }
@@ -67,6 +70,10 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             return (Port:l.At(device.Id), Config:s, Tags:s.TaggedVlans.ToList(), Net:s.Network with {}, Subinterfaces:CloneSubinterfaces(s.Subinterfaces));
         }).ToArray();
         var routes=Router?saved.Routes.ToList():null;
+        // Restored groups must still fit beside new cables configured since saving: one mode per group, at most 8 members.
+        var restored=changes.ToDictionary(c=>c.Port,c=>(c.Config.ChannelGroup,c.Config.ChannelMode));
+        if(!Router && !EtherChannel.ValidPorts(links.Select(l=>restored.TryGetValue(l.At(device.Id),out var r)?r:(l.At(device.Id).ChannelGroup,l.At(device.Id).ChannelMode)),true))
+            throw new InvalidOperationException("Startup-config channel groups conflict with ports added since it was saved. Running config was not changed.");
         device.Name=saved.Hostname;
         foreach(var change in changes)
         {
@@ -75,7 +82,8 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             change.Port.TaggedVlans=change.Tags;
             change.Port.Network=change.Net;
             change.Port.Subinterfaces=change.Subinterfaces;
-            if(!Router){change.Port.StpCost=change.Config.StpCost;change.Port.StpPriority=change.Config.StpPriority;}
+            if(!Router){change.Port.StpCost=change.Config.StpCost;change.Port.StpPriority=change.Config.StpPriority;
+                change.Port.ChannelGroup=change.Config.ChannelGroup;change.Port.ChannelMode=change.Config.ChannelMode;}
         }
         if(routes is not null)device.Routes=routes;
         else device.BridgePriority=saved.BridgePriority;
@@ -100,6 +108,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 else { lines.Add(" switchport mode access");lines.Add($" switchport access vlan {p.AccessVlan}"); }
                 if(p.StpCost is { } cost)lines.Add($" spanning-tree cost {cost}");
                 if(p.StpPriority is { } priority)lines.Add($" spanning-tree port-priority {priority}");
+                if(p.ChannelGroup is { } group)lines.Add($" channel-group {group} mode {p.ChannelMode.ToString()!.ToLowerInvariant()}");
             }
             AddAddress(lines,p.Network);
             lines.Add(p.Enabled?" no shutdown":" shutdown");
@@ -140,6 +149,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&
                 (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null)) &&
             cfg.Ports.Select(p=>p.LinkId).Distinct().Count()==cfg.Ports.Count &&
+            EtherChannel.ValidPorts(cfg.Ports.Select(p=>(p.ChannelGroup,p.ChannelMode)),kind==DeviceKind.Switch) &&
             cfg.Routes.All(r=>r is not null && r.Network is not null && r.NextHop is not null &&
                 IpMath.Cidr(r.Network,out var net,out _) && IpMath.Parse(r.NextHop,out var hop) && hop.AddressFamily==net.AddressFamily);
     }
