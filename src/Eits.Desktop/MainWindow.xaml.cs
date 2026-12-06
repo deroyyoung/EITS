@@ -83,8 +83,11 @@ public partial class MainWindow : Window
             chip.Click += (_,_)=> { if (!dragging) AddDevice(kind, VisiblePosition()); dragging=false; };
             Palette.Children.Add(chip);
         }
-        Replace(Exercises.Create(Exercises.StartupLab),null);
-        Status.Text=$"Start with the {lab.Name} brief, or open a blank lab with New.";
+        var firstRun=AppSettings.Load(settingsPath).ShouldShowTour;
+        Replace(Exercises.OpenAtLaunch(firstRun),null);
+        Status.Text=firstRun
+            ?$"Start with the {lab.Name} brief, or open a blank lab from File → New lab."
+            :"Open a practice lab from Labs, or start a blank lab from File → New lab.";
         Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
         RegisterShortcuts();
         UpdateToolState();
@@ -199,6 +202,110 @@ public partial class MainWindow : Window
         window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,area.Width-28));
         window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,area.Height-28));
         window.ShowDialog();
+    }
+    // ---- First-run guided tour (UNTESTED ON WINDOWS) ----
+    TourOverlay? tour;
+    StudyWindow? besideStudy;
+    string settingsPath=AppSettings.DefaultPath();
+
+    /// <summary>Called once after the window renders. Never runs for --smoke (App.xaml.cs).</summary>
+    public void ShowTourIfFirstRun()
+    {
+        if(AppSettings.Load(settingsPath).ShouldShowTour)StartTour();
+    }
+    void ShowTourClick(object sender,RoutedEventArgs e)=>StartTour();
+    public void StartTour(bool persist=true)
+    {
+        EnsureTourTargetsVisible();
+        tour?.End(TourEnd.Closed);
+        var overlay=new TourOverlay(this,name=>FindName(name) as FrameworkElement,FirstRunTour.Steps);
+        Grid.SetRowSpan(overlay,RootGrid.RowDefinitions.Count);
+        overlay.Ended+=how=>{
+            tour=null;
+            if(persist)RememberTourDone();
+            if(how==TourEnd.LaunchLab)StartBeginnerLab();
+            else Say("Tour closed. Replay it any time from Help → Show tour again.");
+        };
+        tour=overlay;
+        RootGrid.Children.Add(overlay);
+        overlay.Focus();
+    }
+    /// <summary>Expand the Devices rail and close the Address Plan drawer so tour targets stay visible.</summary>
+    void EnsureTourTargetsVisible()
+    {
+        if(!railExpanded)SetRail(true);
+        if(AddressPlanOpen)CloseAddressPlan();
+    }
+    void RememberTourDone()=>Guard(()=>new AppSettings{TourVersionCompleted=FirstRunTour.Version}.Save(settingsPath),showDialog:false);
+    void StartBeginnerLab()
+    {
+        if(!CanReplace())return;
+        Replace(Exercises.Create(FirstRunTour.LaunchLabId),null);
+        besideStudy?.Close();
+        // Modeless so the learner can follow the steps while using the lab.
+        var study=new StudyWindow(StudySection.Tutorials){Owner=this,WindowStartupLocation=WindowStartupLocation.Manual};
+        var area=SystemParameters.WorkArea;
+        study.Width=Math.Max(study.MinWidth,Math.Min(study.Width,area.Width/3));
+        study.Height=Math.Max(study.MinHeight,Math.Min(study.Height,area.Height-28));
+        study.Left=area.Right-study.Width-14; study.Top=area.Top+14;
+        study.Closed+=(_,_)=>{if(besideStudy==study)besideStudy=null;};
+        besideStudy=study;
+        study.Show();
+        Say($"{lab.Name} lab opened. Follow \"{FirstRunTour.LaunchLabTitle}\" in the Tutorials window.");
+    }
+    void TourPreviewKeyDown(object sender,KeyEventArgs e)
+    {
+        // Keep shortcuts such as Ctrl+S or access keys from reaching the lab while the tour is up.
+        if(tour is null||e.Handled)return;
+        if(!tour.IsKeyboardFocusWithin){tour.Focus();e.Handled=true;}
+    }
+    void SmokeTour()
+    {
+        savedRevision=lab.Revision;
+        var original=settingsPath;
+        settingsPath=System.IO.Path.Combine(System.IO.Path.GetTempPath(),$"eits-smoke-{Guid.NewGuid():N}","settings.json");
+        try
+        {
+            StartTour();
+            if(tour is not { } t||!RootGrid.Children.Contains(t))throw new InvalidOperationException("Tour overlay did not open.");
+            t.UpdateLayout();
+            for(int i=0;i<t.Count;i++)
+            {
+                if(t.Index!=i)throw new InvalidOperationException($"Tour is on step {t.Index}, expected {i}.");
+                var step=FirstRunTour.Steps[i];
+                if(step.Target is not null&&(t.CurrentTarget is null||t.Spotlight.IsEmpty))
+                    throw new InvalidOperationException($"Tour target {step.Target} (or a menu stand-in) was not found or not visible.");
+                // The card must be fully inside the window, never overlap its spotlight, and keep Next on screen.
+                var window=new Rect(0,0,t.ActualWidth,t.ActualHeight);
+                var card=t.CardBounds;
+                if(card.IsEmpty||card.Left<-0.5||card.Top<-0.5||card.Right>window.Right+0.5||card.Bottom>window.Bottom+0.5)
+                    throw new InvalidOperationException($"Tour card for step {i} is outside the window: {card} in {window}.");
+                var buttonBounds=t.NextButtonBounds;
+                if(!t.NextVisibleInCard||buttonBounds.Right>card.Right+0.5||buttonBounds.Bottom>card.Bottom+0.5||buttonBounds.Left<card.Left-0.5||buttonBounds.Top<card.Top-0.5)
+                    throw new InvalidOperationException($"Tour Next button for step {i} is clipped: {buttonBounds} in card {card}.");
+                if(!t.Spotlight.IsEmpty&&card.IntersectsWith(t.Spotlight)&&t.Spotlight.Width*t.Spotlight.Height<window.Width*window.Height/3)
+                    throw new InvalidOperationException($"Tour card for step {i} covers its own target.");
+                if(i<t.Count-1){t.Next();t.UpdateLayout();}
+            }
+            t.Back();
+            if(t.Index!=t.Count-2)throw new InvalidOperationException("Tour Back did not return one step.");
+            t.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(t),0,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent});
+            if(tour is not null||RootGrid.Children.Contains(t))throw new InvalidOperationException("Escape did not close the tour.");
+            if(AppSettings.Load(settingsPath).ShouldShowTour)throw new InvalidOperationException("Skipping the tour did not remember it.");
+            StartTour();
+            while(tour!.Index<tour.Count-1)tour.Next();
+            tour.Next();
+            if(lab.Exercise!=FirstRunTour.LaunchLabId||besideStudy is null||!besideStudy.IsVisible)
+                throw new InvalidOperationException("Finishing the tour did not open the First Steps lab and its tutorial.");
+        }
+        finally
+        {
+            besideStudy?.Close();
+            tour?.End(TourEnd.Closed);
+            var folder=System.IO.Path.GetDirectoryName(settingsPath)!;
+            if(Directory.Exists(folder))Directory.Delete(folder,true);
+            settingsPath=original;
+        }
     }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
@@ -870,7 +977,7 @@ public partial class MainWindow : Window
         try { tickets.Smoke(); }
         finally { tickets.Close(); }
         if(ticketLab.Tickets is not {Count:2}||Persistence.Decode(Persistence.Encode(ticketLab)).Tickets is not {Count:2})
-            throw new InvalidOperationException("Tickets did not save with the lab.");
+            throw new InvalidOperationException("Tickets did not save with the lab.");        SmokeTour();
     }
 
     void SmokeAddressPlan()

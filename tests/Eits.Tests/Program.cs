@@ -8,6 +8,7 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps lab starts unsolved, grades each objective and reaches 4/4 when solved",FirstSteps),
     ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
+    ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
     ("canvas shortcuts fire only with canvas focus and no modifier",CanvasShortcutGating),
@@ -1490,6 +1491,47 @@ static void DnsOutageVariants()
     blocked.Find("PC01")!.Network.Dns=DnsOutage.PortalIp;
     Eq(2,Exercises.Grade(blocked).Count(x=>x.Pass));
 }
+static void FirstRunTourSettings()
+{
+    var steps=FirstRunTour.Steps;
+    T(steps.Count>=8 && steps[0].Target is null && steps[^1].Target is null);
+    T(steps.Select(x=>x.Id).Distinct().Count()==steps.Count);
+    T(steps.All(x=>x.Title.Length is >0 and <=40 && x.Body.Length is >0 and <=200));
+    T(steps.All(x=>x.Body.Count(c=>c=='.'||c=='?'||c=='!')<=2),"Coach marks are at most two sentences.");
+    // Steps whose control may move into a menu or collapsed panel carry a stand-in target and its own wording.
+    var movable=steps.Where(x=>x.MenuTargets is not null).ToArray();
+    // Labs and Grade stay visible (menu bar and top-right Grade). Palette, cable and Inspector can hide (collapsed rail or Address Plan drawer).
+    T(movable.Select(x=>x.Id).Intersect(["palette","cable","inspector"]).Count()==3);
+    T(!steps.First(x=>x.Id=="labs").Target!.Equals("LabToolbar") && steps.First(x=>x.Id=="labs").Target=="LabsMenu");
+    T(steps.First(x=>x.Id=="grade").Target=="GradeButton");
+    T(movable.All(x=>x.Target is not null&&x.MenuTargets!.Length>0&&x.MenuTargets.All(n=>n.Length>0&&n!=x.Target)));
+    T(movable.All(x=>x.MenuBody is {Length:>0 and <=200} m&&m!=x.Body&&m.Count(c=>c=='.'||c=='?'||c=='!')<=2));
+    T(steps.Where(x=>x.MenuTargets is null).All(x=>x.MenuBody is null));
+    // The last step opens First Steps; that lab and its tutorial must exist and Routing stays next.
+    Eq(FirstStepsLab.Id,FirstRunTour.LaunchLabId);
+    Eq(FirstRunTour.LaunchLabName,Exercises.Create(FirstRunTour.LaunchLabId).Name);
+    T(steps[^1].Body.Contains(FirstRunTour.LaunchLabName,StringComparison.Ordinal));
+    Eq(FirstRunTour.LaunchLabTitle,StudyCatalog.Search(StudySection.Tutorials,"beginner").Single().Title);
+    Eq(Exercises.Routing,Exercises.NextAfterFirstSteps);
+    var folder=Path.Combine(Path.GetTempPath(),"eits-settings-"+Guid.NewGuid().ToString("N"));
+    try
+    {
+        var file=Path.Combine(folder,"settings.json");
+        T(AppSettings.Load(file).ShouldShowTour);
+        new AppSettings{TourVersionCompleted=FirstRunTour.Version}.Save(file);
+        T(!AppSettings.Load(file).ShouldShowTour);
+        T(Directory.GetFiles(folder).Length==1);
+        File.WriteAllText(file,"{ not json");
+        T(AppSettings.Load(file).ShouldShowTour);
+        File.WriteAllText(file,"{\"TourVersionCompleted\":-5}");
+        T(AppSettings.Load(file).ShouldShowTour);
+        File.WriteAllText(file,new string(' ',20000)+"{}");
+        T(AppSettings.Load(file).ShouldShowTour);
+        new AppSettings{TourVersionCompleted=FirstRunTour.Version-1}.Save(file);
+        T(AppSettings.Load(file).ShouldShowTour);
+    }
+    finally { if(Directory.Exists(folder)) Directory.Delete(folder,true); }
+}
 static void StudyHelp()
 {
     var docs=StudyCatalog.Search(StudySection.Documentation,"");
@@ -1497,6 +1539,7 @@ static void StudyHelp()
     T(docs.Count>=10 && tutorials.Count==15);
     Eq("First steps: add a PC and ping it",tutorials[0].Title);
     Eq("Routing lab: repair the branch link",tutorials[1].Title);
+    Eq(FirstRunTour.LaunchLabTitle,tutorials[0].Title);
     T(tutorials.All(x=>!x.Body.Contains("docs/",StringComparison.OrdinalIgnoreCase)),"In-app tutorials must not point at repo-only documentation paths.");
     T(docs.All(x=>x.Reference is {} r && StudyCatalog.IsBundledReference(r.Address)));
     T(tutorials.All(x=>x.Reference is null && x.Body.Contains("Expected:",StringComparison.Ordinal)));
