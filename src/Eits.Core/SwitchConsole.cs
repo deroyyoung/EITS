@@ -88,7 +88,9 @@ public sealed class SwitchConsole
     static int? ChannelAlias(string alias) =>
         alias.StartsWith("port-channel", StringComparison.OrdinalIgnoreCase) ? Group(alias["port-channel".Length..]) :
         alias.StartsWith("po", StringComparison.OrdinalIgnoreCase) ? Group(alias[2..]) : null;
-    PortBinding[] Members(int group) => ports.Where(p => Connected(p) && p.Cable.At(device.Id).ChannelGroup == group).ToArray();
+    /// <summary>Members come from the live lab, not this console's port list, so a port another console added to the group is included.</summary>
+    PortBinding[] Members(int group) => lab.Links.Where(l => l.Has(device.Id) && l.At(device.Id).ChannelGroup == group)
+        .Select(l => ports.FirstOrDefault(p => p.Cable == l) ?? new PortBinding(new EtherChannel(lab).Alias(device, l), l)).ToArray();
     int SelectChannel(int group)
     {
         if (Members(group).Length == 0)

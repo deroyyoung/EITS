@@ -45,10 +45,14 @@ public sealed class EtherChannel(LabState lab)
     /// <summary>The CLI alias of a switch port, matching <see cref="SwitchConsole"/>.</summary>
     public string Alias(Device sw, Link cable) => $"Gi1/0/{Array.IndexOf(Ports(sw), cable) + 1}";
 
-    /// <summary>The far switch and group this group pairs with, judged by its first live member that faces a channel-group port on a switch.</summary>
+    /// <summary>
+    /// The far switch and group this group pairs with, judged by its first member in port order that faces a channel-group
+    /// port on a switch. Link state is ignored on purpose: a failed member lowers capacity or takes the bundle down, but never
+    /// changes which switch the bundle pairs with or whose VLAN settings the other members must match.
+    /// </summary>
     (Device Peer, int Group, Link Reference)? Partner(Device sw, int group)
     {
-        foreach (var l in Ports(sw).Where(l => l.At(sw.Id).ChannelGroup == group && Up(l)))
+        foreach (var l in Ports(sw).Where(l => l.At(sw.Id).ChannelGroup == group))
         {
             var peer = lab.Get(l.Other(sw.Id));
             if (peer.Kind == DeviceKind.Switch && l.At(peer.Id).ChannelGroup is int far) return (peer, far, l);

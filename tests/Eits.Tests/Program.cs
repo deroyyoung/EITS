@@ -2106,6 +2106,12 @@ static void LacpMismatch()
     T(Detail(l,s2).Contains($"suspended: {s1.Name}'s VLAN settings differ from its other members"),Detail(l,s2));
     T(Summary(l,s1).Contains("1 Gb/s"));
     foreach(var pc in pcs){var r=engine.Send(pc,srv.Network.IPv4);T(r.Success,r.Message);Eq<Guid?>(m1.Id,Arrival(r,s2));}
+    // Losing the reference member must not promote the misconfigured one: Gi1/0/2 stays suspended and Po1 goes down.
+    m1.Enabled=false;
+    T(Detail(l,s1).Contains("Gi1/0/2  suspended: VLAN settings differ from Gi1/0/1"),Detail(l,s1));
+    T(Summary(l,s1).Contains("Po1(SD)")&&Summary(l,s1).Contains("Gi1/0/1(D) Gi1/0/2(s)"),Summary(l,s1));
+    T(!Ping());
+    m1.Enabled=true;T(Ping());
     // Configuring the port-channel interface changes every member at once, so the bundle is consistent again.
     Cli(l,s1,"enable","configure terminal","interface port-channel 1","switchport access vlan 1","switchport trunk allowed vlan 1,10","end");
     Cli(l,s2,"enable","configure terminal","interface Po1","switchport trunk allowed vlan 1,10","end");
@@ -2128,6 +2134,12 @@ static void LacpMismatch()
     T(Detail(l,s1).Contains($"Gi1/0/7  suspended: connects to {s3.Name}, but Po1 pairs with {s2.Name}"),Detail(l,s1));
     T(Detail(l,s3).Contains($"pairs with another switch"),Detail(l,s3));
     T(Ping());
+    // Losing every link to SW02 takes Po1 down; it must not re-pair with SW03 through the stray member.
+    m1.Enabled=false;m2.Enabled=false;
+    T(Detail(l,s1).Contains($"Gi1/0/7  suspended: connects to {s3.Name}, but Po1 pairs with {s2.Name}"),Detail(l,s1));
+    T(Summary(l,s1).Contains("Po1(SD)"),Summary(l,s1));
+    T(Detail(l,s3).Contains($"pairs with another switch"),Detail(l,s3));
+    m1.Enabled=true;m2.Enabled=true;T(Ping());
     // A channel group facing a PC suspends, cutting that PC off.
     Cli(l,s1,"enable","configure terminal","interface Gi1/0/3","channel-group 2 mode on","end");
     T(Detail(l,s1).Contains($"suspended: {pcs[0].Name} is not a switch"));
@@ -2161,6 +2173,11 @@ static void LacpRejects()
     l.Connect(s1,s2);Cli(l,s1,"enable","configure terminal","interface Gi1/0/7","channel-group 9 mode on","end");
     var mixed=stale.Execute("channel-group 9 mode active");T(!mixed.Succeeded&&mixed.Text.Contains("uses static on"),mixed.Text);
     T(stale.Execute("end").Succeeded);T(stale.Execute("show etherchannel detail").Text.Contains("Gi1/0/7"));
+    // A port-channel command from that older console also reaches the member another console added.
+    T(stale.Execute("configure terminal").Succeeded);T(stale.Execute("interface port-channel 9").Succeeded);
+    T(stale.Execute("shutdown").Succeeded);
+    T(!l.Links.Last().At(s1.Id).Enabled,"Po9 shutdown skipped the member added after the console opened");
+    T(stale.Execute("no shutdown").Succeeded);T(l.Links.Last().At(s1.Id).Enabled);T(stale.Execute("end").Succeeded);
     Persistence.Decode(Persistence.Encode(l));
     // Nine ports may not share a group: the ninth is refused.
     var hub=l.Add(DeviceKind.Switch,0,0);

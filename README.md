@@ -98,9 +98,11 @@ show etherchannel detail
 
 A member port is **bundled** (`P`) only when:
 - its cable and both ends are up,
-- it reaches the same switch and group as the group's first live member,
+- it reaches the same switch and group as the group's first member that faces a channel group on a switch (its reference member, chosen in port order whether or not its link is up),
 - the two ends' modes are compatible,
-- and its access or trunk VLAN settings match that first member on both switches.
+- and its access or trunk VLAN settings match the reference member on both switches.
+
+A failed link lowers capacity or takes the port-channel down. It never changes which switch the group pairs with or which VLAN settings the other members must match.
 
 Otherwise it is **suspended** (`s`) and carries no frames in any VLAN. A member whose link is down shows `D`. `show etherchannel detail` gives the reason for each suspended port. `interface port-channel <n>` (or `interface Po<n>`) applies `switchport` and `shutdown` commands to every member at once, so the VLAN settings stay consistent. The port-channel is up (`SU`) while at least one member is bundled. Its capacity is 1 Gb/s per bundled member.
 
