@@ -10,6 +10,9 @@ jobs:
   windows-smoke:
     runs-on: [self-hosted, Windows, X64, eits-vm-smoke]
     timeout-minutes: 35
+    defaults:
+      run:
+        shell: powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -Command ". '{0}'"
     steps:
       - name: Check out EITS
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -35,18 +38,29 @@ jobs:
           $manifest = Join-Path $dest 'uninstall.nsh'
           dotnet publish src/Eits.Desktop -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/make-uninstall-manifest.py $publish $manifest
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          if (-not (Test-Path $nsis)) {
-            choco install nsis --version=3.11 --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tools = Join-Path $env:RUNNER_TEMP 'eits-packaging'
+          New-Item -ItemType Directory -Path $tools -Force | Out-Null
+          function Expand-VerifiedZip($uri, $sha256, $name) {
+            $zip = Join-Path $tools "$name.zip"
+            $dir = Join-Path $tools $name
+            Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $zip
+            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
+              throw "Checksum mismatch for $name"
+            }
+            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
           }
-          if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found.' }
+          Expand-VerifiedZip 'https://www.python.org/ftp/python/3.14.6/python-3.14.6-embed-amd64.zip' 'df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c' 'python'
+          Expand-VerifiedZip 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip' 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1' 'nsis'
+          & (Join-Path $tools 'python\python.exe') scripts/make-uninstall-manifest.py $publish $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nsis = Join-Path $tools 'nsis\nsis-3.11\makensis.exe'
+          if (-not (Test-Path -LiteralPath $nsis)) { throw 'NSIS compiler not found.' }
           & $nsis /V3 "/DPUBLISH_DIR=$publish" "/DSETUP_EXE=$setup" "/DUNINSTALL_FILES=$manifest" installer/EITS.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify install, app launch, and uninstall
         run: |
+          if (-not [Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) { throw 'Smoke requires a signed-in desktop session.' }
+          if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\EITS')) { throw 'Existing EITS install found; use a clean disposable VM.' }
           $setup = Get-Item -LiteralPath './artifacts/EITS-Setup-0.1.0-x64.exe' -ErrorAction Stop
           $before = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
           ./scripts/Verify-Windows.ps1 -SetupPath $setup.FullName
