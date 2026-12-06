@@ -77,6 +77,18 @@ public sealed class Port
     /// <summary>Switch-port spanning-tree priority; null means the default 128.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? StpPriority { get; set; }
+    /// <summary>Switch-port security: true when enabled; null when off. Needs an access port outside any port-channel.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SecurePort { get; set; }
+    /// <summary>Most secure MAC addresses the port accepts (1-64); null means 1.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? SecureMaximum { get; set; }
+    /// <summary>What a port-security violation does; null means shutdown.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SecurityViolation? SecureViolation { get; set; }
+    /// <summary>Statically configured secure MACs, in the dashed upper-case form ipconfig shows; null when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? SecureMacs { get; set; }
 }
 public sealed class Link
 {
@@ -109,6 +121,8 @@ public sealed class LabState
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<LabTicket>? Tickets { get; set; }
     [JsonIgnore] internal ArpCache LearnedArp { get; } = new();
+    /// <summary>Port-security runtime state (learned MACs, violation counts, err-disabled ports); never saved.</summary>
+    [JsonIgnore] internal Dictionary<(Guid Switch, Guid Cable), PortSecurity.State> SecureStates { get; } = [];
     [JsonIgnore] public int Revision { get; private set; }
     public Device? Find(string name) => Devices.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Device Get(Guid id) => Devices.First(d => d.Id == id);

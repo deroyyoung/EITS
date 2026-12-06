@@ -62,7 +62,7 @@ public static class Persistence
         return lab;
     }
     static bool ValidPort(Port? p,bool router,bool bridge) => p is not null && p.AccessVlan is >= 1 and <= 4094 &&
-        SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) && (bridge || p.StpCost is null && p.StpPriority is null) && p.TaggedVlans is not null && p.TaggedVlans.All(v => v is >= 1 and <= 4094) && p.Network is not null && ValidAddress(p.Network) && (router || p.Network.DhcpHelper is null) &&
+        SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) && (bridge || p.StpCost is null && p.StpPriority is null) && p.TaggedVlans is not null && p.TaggedVlans.All(v => v is >= 1 and <= 4094) && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,bridge) && p.Network is not null && ValidAddress(p.Network) && (router || p.Network.DhcpHelper is null) &&
         (p.Subinterfaces is null || router && p.Subinterfaces.Count<=VlanSubinterface.MaxPerPort &&
          p.Subinterfaces.All(s=>s is not null && s.Vlan is >=1 and <=4094 && s.Network is not null && ValidTaggedAddress(s.Network)) &&
          p.Subinterfaces.Select(s=>s.Vlan).Distinct().Count()==p.Subinterfaces.Count);
