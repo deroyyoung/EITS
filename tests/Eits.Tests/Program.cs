@@ -47,6 +47,7 @@ var tests = new (string Name,Action Test)[] {
     ("port security restrict, protect, static addresses and maximum behave like IOS",PortSecurityModes),
     ("port security CLI rejects trunks, port-channels and bad addresses without changing the lab",PortSecurityRejects),
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
+    ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
@@ -2236,6 +2237,20 @@ static void PortSecurityShutdown()
     var blocked=engine.Send(pc1,srv.Network.IPv4);
     T(!blocked.Success&&blocked.Message.Contains("is err-disabled by port security"),blocked.Message);
     T(Secure(l,s1).Contains("Shutdown (err-disabled)"));
+    // The far switch sees the link down: notconnect, not connected and not err-disabled.
+    var s2=l.Devices.Single(d=>d.Kind==DeviceKind.Switch&&d!=s1);
+    var farEnd=new SwitchConsole(l,s2).Ports().Single(p=>p.Peer==s1.Name);
+    T(!farEnd.LinkUp&&!farEnd.ErrDisabled&&farEnd.Status=="Not connected",farEnd.Status);
+    T(Cli(l,s2,"show interfaces status")[0].Contains("Gi1/0/1   notconnect"),Cli(l,s2,"show interfaces status")[0]);
+    // A router on the far end also sees its interface down.
+    var r=l.Add(DeviceKind.Router,0,0);var toRouter=l.Connect(s1,r);
+    toRouter.At(r.Id).Network.IPv4="10.54.0.1";toRouter.At(r.Id).Network.Prefix4=24;
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/3","switchport port-security",$"switchport port-security mac-address {PortSecurity.Dotted(Mac(pc1))}","end");
+    T(new RouterConsole(l,r).Interfaces()[0].LinkUp);
+    T(!engine.Send(r,srv.Network.IPv4,learnArp:true).Success);
+    T(new PortSecurity(l).ErrDisabled(s1,toRouter));
+    T(!new RouterConsole(l,r).Interfaces()[0].LinkUp);
+    l.Links.Remove(toRouter);
     // Traffic toward a host behind the err-disabled port is dropped too, with the same explanation.
     var inbound=engine.Send(srv,pc1.Network.IPv4);
     T(!inbound.Success&&inbound.Message.Contains("is err-disabled by port security"),inbound.Message);
@@ -2374,6 +2389,56 @@ static void PortSecurityPersistence()
     // Enum values must be one declared name, not a number.
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"1\"")));
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"Restrict, Shutdown\"")));
+}
+static void CableInspectorKeepsSettings()
+{
+    var(l,s1,pc1,pc2,srv)=SecureLab();
+    var engine=new NetworkEngine(l);
+    var uplink=l.Links[0];
+    var s2=l.Get(uplink.Other(s1.Id));
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","switchport port-security","spanning-tree cost 7","spanning-tree port-priority 64",
+        $"switchport port-security mac-address {PortSecurity.Dotted(Mac(pc1))}","end");
+    // Err-disable the port, then apply the inspector unchanged: every setting and the err-disabled state survive.
+    T(!engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);
+    T(new PortSecurity(l).ErrDisabled(s1,uplink));
+    PortEdit Same(Port p)=>new(p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {});
+    var before=Persistence.Encode(l);
+    CableSettings.Apply(l,uplink,uplink.Enabled,Same(uplink.PortA),Same(uplink.PortB));
+    Eq(before,Persistence.Encode(l));
+    T(new PortSecurity(l).ErrDisabled(s1,uplink),"no-op apply cleared err-disable");
+    // A trunk on the secured end is refused, and neither end changes.
+    var a=uplink.At(s1.Id);var b=uplink.At(s2.Id);
+    void Refuse(PortEdit forS1,PortEdit forS2,string text)
+    {
+        var (ea,eb)=uplink.A==s1.Id?(forS1,forS2):(forS2,forS1);
+        try{CableSettings.Apply(l,uplink,false,ea,eb);T(false,"accepted");}catch(InvalidOperationException e){T(e.Message.Contains(text),e.Message);}
+        Eq(before,Persistence.Encode(l));
+    }
+    Refuse(Same(a) with {TaggedVlans=[1,10]},Same(b) with {AccessVlan=20},"port security, which needs an access port");
+    Refuse(Same(a),Same(b) with {AccessVlan=4095},"1 to 4094");
+    Refuse(Same(a),Same(b) with {TaggedVlans=[0]},"1 to 4094");
+    // Disabling the port in the inspector is a shutdown: it recovers the err-disabled port and keeps the settings.
+    var (da,db)=uplink.A==s1.Id?(Same(a) with {Enabled=false},Same(b)):(Same(b),Same(a) with {Enabled=false});
+    CableSettings.Apply(l,uplink,true,da,db);
+    T(!new PortSecurity(l).ErrDisabled(s1,uplink)&&a.SecurePort==true&&a.StpCost==7&&a.StpPriority==64&&a.SecureMacs!.Count==1);
+    (da,db)=uplink.A==s1.Id?(Same(a) with {Enabled=true},Same(b)):(Same(b),Same(a) with {Enabled=true});
+    CableSettings.Apply(l,uplink,true,da,db);
+    T(engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);
+    // EtherChannel members and router subinterfaces and DHCP relay are kept too.
+    var lacp=LacpLab();
+    Bundle(lacp.l,lacp.s1,"active","Gi1/0/1","Gi1/0/2");Bundle(lacp.l,lacp.s2,"active","Gi1/0/1","Gi1/0/2");
+    var member=lacp.m1;
+    T(member.PortA.ChannelGroup is not null);
+    var lacpBefore=Persistence.Encode(lacp.l);
+    CableSettings.Apply(lacp.l,member,member.Enabled,Same(member.PortA),Same(member.PortB));
+    Eq(lacpBefore,Persistence.Encode(lacp.l));
+    var lab=new LabState();var router=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);var trunk=lab.Connect(router,sw);
+    var rp=trunk.At(router.Id);
+    rp.Network.DhcpHelper="10.0.0.5";
+    rp.Subinterfaces=[new(){Vlan=10,Network=new(){IPv4="10.10.0.1",Prefix4=24}}];
+    var routerBefore=Persistence.Encode(lab);
+    CableSettings.Apply(lab,trunk,true,Same(trunk.PortA) with {Network=new()},Same(trunk.PortB));
+    T(rp.Network.DhcpHelper=="10.0.0.5"&&rp.Subinterfaces!.Single().Vlan==10);
 }
 static void LacpPersistence()
 {

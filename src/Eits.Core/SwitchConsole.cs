@@ -64,9 +64,11 @@ public sealed class SwitchConsole
     {
         var local = port.Cable.At(device.Id);
         var peer = lab.Get(port.Cable.Other(device.Id));
-        var errDisabled = new PortSecurity(lab).ErrDisabled(device, port.Cable);
+        var security = new PortSecurity(lab);
+        var errDisabled = security.ErrDisabled(device, port.Cable);
+        // An err-disabled far end takes the link down, so this end shows notconnect.
         return new(port.Alias, peer.Name, local.TaggedVlans.Count > 0, local.AccessVlan, local.TaggedVlans.Order().ToArray(), local.Enabled,
-            !errDisabled && device.Online && peer.Online && port.Cable.Enabled && local.Enabled && port.Cable.At(peer.Id).Enabled, errDisabled);
+            !errDisabled && !security.ErrDisabled(peer, port.Cable) && device.Online && peer.Online && port.Cable.Enabled && local.Enabled && port.Cable.At(peer.Id).Enabled, errDisabled);
     }
     public IReadOnlyList<PortInfo> Ports() => ports.Where(Connected).Select(Describe).ToArray();
 
