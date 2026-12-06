@@ -17,7 +17,8 @@ public sealed class NetworkEngine(LabState lab)
     public record FrameStep(Guid DeviceId, Guid CableId, string Label);
     public record L2Hop(Interface Interface, IReadOnlyList<FrameStep> Path);
     public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
-        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).SelectMany(l => PortInterfaces(d,l))
+        // A gateway's interface on a cable that port security has err-disabled is down: no connected route or OSPF use.
+        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l) && !new PortSecurity(lab).CableDown(l)).SelectMany(l => PortInterfaces(d,l))
         : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
     static IEnumerable<Interface> PortInterfaces(Device d, Link wire, bool includeDown=false)
     {

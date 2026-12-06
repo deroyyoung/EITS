@@ -57,6 +57,13 @@ show ip route
 
 OSPF settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before. Checks and graders read the same computed state, so they never change the lab.
 
+Modeled on [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328):
+
+- Neighbor checks follow §10.5, Receiving Hello Packets: the network mask, HelloInterval and RouterDeadInterval must match. A duplicate router ID, which §10.5 does not check, is also refused here, because it breaks the link-state database.
+- Each router advertises a stub link for every OSPF interface that is up, as in a router-LSA (§12.4.1.1). A passive interface still advertises its stub link but sends no hellos. An interface whose cable or far switch port is down, including err-disabled, advertises nothing (§9.3, interface state Down).
+- Routes come from the shortest-path tree (§16.1), with link costs taken from the outgoing interfaces (§12.4.1). Stub networks are then added (§16.1, second stage). Changes are recalculated at once, which matches the eventual result of §13's flooding and §16's recalculation.
+- Administrative distance 110, the `O` code and the CLI syntax follow Cisco IOS, not the RFC.
+
 Simplifications:
 
 - Neighbors and routes are computed from the current lab. Hello packets, timers counting down, neighbor states other than FULL, DR/BDR election, LSA types and flooding, and `clear ip ospf process` are not simulated. A router-ID change applies immediately.

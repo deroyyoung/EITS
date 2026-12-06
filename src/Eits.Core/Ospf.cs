@@ -89,9 +89,8 @@ public sealed class Ospf(LabState lab)
         var result = ((IPAddress?)null, new List<InterfaceState>());
         if (r.Kind == DeviceKind.Router && r.Online && r.Ospf is { } process && lab.Devices.Contains(r))
         {
-            // Up means what the router workspace shows: an err-disabled switch port at the far end takes the cable down.
-            var security = new PortSecurity(lab);
-            var up = engine.Interfaces(r).Where(i => i.Cable is null || !security.CableDown(i.Cable)).ToHashSet();
+            // Up matches the router workspace: Interfaces leaves out a cable whose switch port is err-disabled.
+            var up = engine.Interfaces(r).ToHashSet();
             IPAddress? highest = null;
             foreach (var iface in engine.Adapters(r))
             {

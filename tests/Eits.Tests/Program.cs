@@ -2601,6 +2601,23 @@ static void OspfAdjacencyProblems()
     T(RShow(l,r2,"show ip interface brief").Contains("Gi0/2       10.2.0.1/24            down/down"),RShow(l,r2,"show ip interface brief"));
     Cli(l,sw2,"enable","configure terminal","interface Gi1/0/1","shutdown","no shutdown","end");
     T(RShow(l,r1,"show ip route").Contains("O  10.2.0.0/24 [110/2] via 10.0.12.2, Gi0/0"),RShow(l,r1,"show ip route"));
+    // R1 and R2 share a LAN behind SWL. When only R1's access port is err-disabled, R1 drops its connected route and
+    // reaches the LAN through R2 over the transit link (RFC 2328 16.1: a down interface contributes no stub link).
+    var swl=l.Add(DeviceKind.Switch,0,0);var host=l.Add(DeviceKind.Computer,0,0);
+    var r1Lan=l.Connect(r1,swl);l.Connect(r2,swl);l.Connect(host,swl);
+    host.Network.IPv4="10.9.0.50";host.Network.Gateway4="10.9.0.2";
+    RCli(l,r1,"enable","configure terminal","interface Gi0/3","ip address 10.9.0.1 255.255.255.0","end");
+    RCli(l,r2,"enable","configure terminal","interface Gi0/3","ip address 10.9.0.2 255.255.255.0","end");
+    T(RShow(l,r1,"show ip route").Contains("C  10.9.0.0/24 via Gi0/3"));
+    Cli(l,swl,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security mac-address 0201.0000.0001","end");
+    T(!new NetworkEngine(l).Send(r1,"10.9.0.50",learnArp:true).Success);
+    T(new PortSecurity(l).ErrDisabled(swl,r1Lan));
+    var shared=RShow(l,r1,"show ip route");
+    T(!shared.Contains("C  10.9.0.0/24")&&shared.Contains("O  10.9.0.0/24 [110/2] via 10.0.12.2, Gi0/0"),shared);
+    var viaR2=new NetworkEngine(l).Send(r1,"10.9.0.50");
+    T(viaR2.Success&&viaR2.Steps.Any(st=>st.DeviceId==r2.Id),viaR2.Message);
+    Cli(l,swl,"enable","configure terminal","interface Gi1/0/1","no switchport port-security","shutdown","no shutdown","end");
+    T(RShow(l,r1,"show ip route").Contains("C  10.9.0.0/24 via Gi0/3"));
     // A router that is off, or whose network statement misses the interface, has no neighbor.
     r2.Online=false;
     T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
