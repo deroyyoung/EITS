@@ -430,10 +430,65 @@ public partial class MainWindow : Window
         var workArea=SystemParameters.WorkArea;
         window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,workArea.Width-28));
         window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,workArea.Height-28));
+        // Workspaces are modal. A minimized modal window keeps this window disabled until it is closed, so minimizing
+        // puts the workspace away instead: the PC session below is kept, and double-clicking the device reopens it.
+        bool minimized=false;
+        window.StateChanged+=(_,_)=>
+        {
+            if(window.WindowState!=WindowState.Minimized||minimized)return;
+            minimized=true;
+            window.Dispatcher.BeginInvoke(new Action(window.Close));
+        };
         window.ShowDialog();
         if(target.Online && window is PcWindow desktop)pcSessions[target.Id]=desktop.CaptureSession();
         Draw();
+        if(minimized)
+        {
+            if(WindowState==WindowState.Minimized)WindowState=WindowState.Normal;
+            Activate();
+            Say(WorkspaceMinimize.Status(target));
+        }
         if(cards.TryGetValue(target.Id,out var card))card.Focus();
+    }
+    void SmokeWorkspaceMinimize()
+    {
+        var project=Exercises.Create(FirstStepsLab.Id);
+        var pc=project.Find("PC01")!;
+        Replace(project,null);
+        string? transcript=null;
+        Exception? failure=null;
+        void Minimize()
+        {
+            var workspace=OwnedWindows.OfType<PcWindow>().SingleOrDefault();
+            if(workspace is null){failure=new InvalidOperationException("The PC workspace did not open.");return;}
+            try
+            {
+                if(IsEnabled)throw new InvalidOperationException("The PC workspace did not open modally.");
+                workspace.SmokeRunCommand("hostname");
+                transcript=workspace.SmokeTranscript();
+                workspace.WindowState=WindowState.Minimized;
+            }
+            catch(Exception ex){failure=ex;workspace.Close();}
+        }
+        var minimize=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(Minimize));
+        OpenWorkspace(pc);
+        if(failure is not null)throw new InvalidOperationException("Minimize smoke failed.",failure);
+        if(OwnedWindows.OfType<PcWindow>().Any())throw new InvalidOperationException("Minimizing PC01 left its workspace open.");
+        if(!IsEnabled)throw new InvalidOperationException("Minimizing PC01 left the topology disabled.");
+        if(!Status.Text.Contains("PC01 minimized",StringComparison.Ordinal))throw new InvalidOperationException("Minimizing PC01 did not say how to bring it back.");
+        if(!pcSessions.ContainsKey(pc.Id))throw new InvalidOperationException("Minimizing PC01 dropped its desktop session.");
+        // Topology clicks work again: selecting a device updates the Inspector.
+        device=project.Find("SW01");Draw();
+        bool restored=false;
+        var reopen=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+            var workspace=OwnedWindows.OfType<PcWindow>().SingleOrDefault();
+            if(workspace is null)return;
+            try{restored=workspace.SmokeTranscript()==transcript;}
+            finally{workspace.Close();}
+        }));
+        OpenWorkspace(pc);
+        if(!restored){reopen.Abort();throw new InvalidOperationException("Reopening PC01 after minimize did not restore its desktop session.");}
+        if(minimize.Status!=System.Windows.Threading.DispatcherOperationStatus.Completed)throw new InvalidOperationException("Minimize smoke did not run.");
     }
     void FinishDrag(Border card)
     {
@@ -931,6 +986,7 @@ public partial class MainWindow : Window
         SmokeServiceDeskLab();
         SmokeServerWorkspace();
         SmokeSwitchWorkspace();
+        SmokeWorkspaceMinimize();
         SmokeFirewallWorkspace();
         SmokeSalesDriveLab();
         SmokeAddressPlan();
