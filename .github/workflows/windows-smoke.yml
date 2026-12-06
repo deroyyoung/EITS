@@ -3,7 +3,7 @@ name: Windows installer smoke
 on:
   workflow_dispatch:
   push:
-    branches: [qa/windows-pr-71-2eead4b]
+    branches: [qa/windows-pr-72-3ed9d1b]
     paths: ['.github/workflows/windows-smoke.yml']
 
 concurrency:
@@ -25,12 +25,12 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          ref: 2eead4bc2196c67662ae9e1ad593582a22dc7f15
+          ref: 3ed9d1bc0912834feea126688e6cf5b9f3c9c51b
       - name: Verify exact PR source
         run: |
           $actual = git rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $actual -ne '2eead4bc2196c67662ae9e1ad593582a22dc7f15') { throw 'PR source mismatch' }
-          Write-Host "Verified PR #71 source: $actual"
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '3ed9d1bc0912834feea126688e6cf5b9f3c9c51b') { throw 'PR source mismatch' }
+          Write-Host "Verified PR #72 source: $actual"
       - name: Set up .NET 8
         uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
         env:
@@ -115,7 +115,7 @@ jobs:
       - name: Upload verified installer and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: EITS-pr71-windows-x64-2eead4bc2196c67662ae9e1ad593582a22dc7f15-${{ github.run_attempt }}
+          name: EITS-pr72-windows-x64-3ed9d1bc0912834feea126688e6cf5b9f3c9c51b-${{ github.run_attempt }}
           path: |
             artifacts/EITS-Setup-0.1.0-x64.exe
             artifacts/SHA256SUMS.txt
