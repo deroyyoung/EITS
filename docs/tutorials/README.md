@@ -1,9 +1,10 @@
 # Tutorials
 
-Each tutorial is a numbered walkthrough with the expected result after every step. Start with Tutorial 00 if you have never used EITS.
+Each tutorial is a numbered walkthrough with the expected result after every step. Start with Tutorial 11 (five minutes) if you have never used EITS, then Tutorial 00 for a tour of the whole screen.
 
 | # | Tutorial | Lab button | You practise | Grade |
 | --- | --- | --- | --- | --- |
+| 11 | [First Steps: add a PC and ping it](11-first-steps-lab.md) | **Labs → First Steps** (first run only) | Add, cable, configure, ping, Grade. **Start here (5 minutes).** | 4 objectives |
 | 00 | [Getting started](00-getting-started.md) | **Routing lab** | The whole screen, cables, gateways, Console, PC/router/server windows | 3 objectives |
 | 01 | [Routing lab: repair the branch link](01-routing-lab.md) | **Routing lab** | Cables, IPv4/IPv6 gateways, router CLI | 3 |
 | 02 | [DNS/DHCP lab: restore addressing and DNS](02-dns-dhcp-lab.md) | **DNS/DHCP lab** | DHCP scopes and leases, DNS lookups | 3 |
@@ -18,4 +19,4 @@ Each tutorial is a numbered walkthrough with the expected result after every ste
 
 Every tutorial ends with **How this works on real Windows**, which lists the real Windows Server 2022 or Windows 11 steps that the simulated step stands for. EITS simplifies these; the real steps are there so the practice transfers.
 
-The same walkthroughs — every required step and the expected result — are also in the installed app under **Help → Tutorials**, so you do not need this repository to follow them. This folder adds layout notes, a glossary and the mapping to real Windows. When a lab or step changes, update the matching **Help → Tutorials** topic in `src/Eits.Core/StudyCatalog.cs` in the same change.
+The same walkthroughs — every required step and the expected result — are also in the installed app under **Help → Tutorials**, so you do not need this repository to follow them. In the app, **First steps: add a PC and ping it** is first; the Routing walkthrough is titled **Routing lab: repair the branch link** (this folder's Tutorial 00 is the longer version of that). This folder adds layout notes, a glossary and the mapping to real Windows. When a lab or step changes, update the matching **Help → Tutorials** topic in `src/Eits.Core/StudyCatalog.cs` in the same change.

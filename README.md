@@ -9,7 +9,8 @@ Everything is simulated. EITS does not run real Cisco or Windows software, does 
 | If you want to... | Read |
 | --- | --- |
 | Install EITS and open it for the first time | [docs/install.md](docs/install.md) |
-| Learn the screen and finish your first lab, step by step (no experience needed) | [docs/tutorials/00-getting-started.md](docs/tutorials/00-getting-started.md) |
+| Finish the five-minute First Steps lab (no experience needed) | [docs/tutorials/11-first-steps-lab.md](docs/tutorials/11-first-steps-lab.md) |
+| Learn the rest of the screen and the Routing lab, step by step | [docs/tutorials/00-getting-started.md](docs/tutorials/00-getting-started.md) |
 | Look up what a button, window or command does | [docs/user-guide/](docs/user-guide/README.md) |
 | Work through every practice lab | [docs/tutorials/](docs/tutorials/README.md) |
 | Build, test or package EITS from source | [docs/developer/building.md](docs/developer/building.md) |

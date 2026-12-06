@@ -4,7 +4,8 @@ Start at the top and work down. Each page says what it covers in its first lines
 
 ## 1. Get going
 - [Install, first launch and uninstall](install.md)
-- [Tutorial 00: Getting started (beginner, no experience needed)](tutorials/00-getting-started.md)
+- [Tutorial 11: First Steps (5 minutes, no experience needed)](tutorials/11-first-steps-lab.md)
+- [Tutorial 00: Getting started (the whole screen, no experience needed)](tutorials/00-getting-started.md)
 
 ## 2. User guide (reference)
 - [The main window](user-guide/main-window.md): every area of the screen and what it is for

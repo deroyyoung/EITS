@@ -27,7 +27,7 @@ Download both files from **that same run**. Do not use an installer from one run
 > **Screenshot placeholder (to be captured after the UI redesign):** Start menu entry for Enterprise IT Simulator.
 
 ## First launch
-EITS opens with the **Sales onboarding** lab already loaded. Its instructions are in the **Practice lab** tab at the bottom of the window. This lab needs Active Directory knowledge, so if you are new, open **Help → Tutorials → Getting started: your first lab** in the app (or the copy in [Tutorial 00: Getting started](tutorials/00-getting-started.md) if you have this repository). It uses the simpler **Routing lab**.
+The first time you run EITS, it opens the **First Steps** lab and offers a short guided tour. Later launches open a blank lab; reopen First Steps from **Labs → First Steps**. The brief is in the **Practice lab** tab. First Steps takes about five minutes and needs no experience: open **Help → Tutorials → First steps: add a PC and ping it** in the app (or [Tutorial 11: First Steps](tutorials/11-first-steps-lab.md) if you have this repository). Then try **Labs → Routing** with **Help → Tutorials → Routing lab: repair the branch link** (or [Tutorial 00: Getting started](tutorials/00-getting-started.md)). **Grade** stays at the top right.
 
 There is no account to create and nothing to sign in to. Nothing is sent over the internet.
 

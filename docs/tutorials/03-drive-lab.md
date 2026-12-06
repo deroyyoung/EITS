@@ -1,6 +1,6 @@
 # Tutorial 03: Drive lab — give a Sales employee their S: drive
 
-**Open it:** click **Drive lab**. The lab is called *Sales mapped drive*.
+**Open it:** choose **Labs → Mapped drive (Sales)**. The lab is called *Sales mapped drive*.
 **Objectives graded:** 5. **Time:** 15 minutes.
 
 ## Starting point
