@@ -1,6 +1,6 @@
 # Tutorial 05: Services lab — bring a help desk online
 
-**Open it:** click **Services lab**. The lab is called *Help desk services*.
+**Open it:** choose **Labs → Services**. The lab is called *Help desk services*.
 **Objectives graded:** 6. **Time:** 20–30 minutes.
 
 ## The network

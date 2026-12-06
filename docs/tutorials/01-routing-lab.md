@@ -1,7 +1,7 @@
 # Tutorial 01: Routing lab — repair the branch link
 
-**Open it:** click **Routing lab**. The lab is called *Branch routing*.
-**Objectives graded:** 3. **Time:** 10 minutes. New to EITS? Do [Tutorial 00](00-getting-started.md) first; it walks through this lab in more detail.
+**Open it:** choose **Labs → Routing**. The lab is called *Branch routing*.
+**Objectives graded:** 3. **Time:** 10 minutes. New to EITS? Do [Tutorial 11](11-first-steps-lab.md) first, then [Tutorial 00](00-getting-started.md); Tutorial 00 walks through this lab in more detail.
 
 ## The network
 

@@ -1,6 +1,6 @@
 # Tutorial 07: Branch outage — incident INC-1042
 
-**Open it:** click **Branch outage**. The lab is called *Branch outage after switch cutover*.
+**Open it:** choose **Labs → Branch outage**. The lab is called *Branch outage after switch cutover*.
 **Objectives graded:** 6. **Time:** 30–45 minutes. This is the most realistic lab: there are two separate root causes.
 
 ## The story

@@ -1,6 +1,6 @@
 # Tutorial 04: Sales onboarding — build a small Windows domain
 
-**Open it:** click **Sales lab**. This is the lab EITS opens on first launch; it is called *Sales onboarding*.
+**Open it:** choose **Labs → Sales onboarding**. The lab is called *Sales onboarding*.
 **Objectives graded:** 6. **Time:** 25–35 minutes. Do [Tutorial 02](02-dns-dhcp-lab.md) and [Tutorial 03](03-drive-lab.md) first if Active Directory is new to you.
 
 ## Starting point

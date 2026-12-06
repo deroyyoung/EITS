@@ -1,14 +1,15 @@
 # Labs, grading, tickets and Lab Builder
 
 ## Practice labs
-| Toolbar button | Lab name | Exercise id | Objectives | Tutorial |
+| Menu command | Lab name | Exercise id | Objectives | Tutorial |
 | --- | --- | --- | --- | --- |
-| **Sales lab** (opens on start-up) | Sales onboarding | `office-01` | 6 | [04](../tutorials/04-sales-onboarding-lab.md) |
-| **Routing lab** | Branch routing | `routing-01` | 3 | [00](../tutorials/00-getting-started.md), [01](../tutorials/01-routing-lab.md) |
-| **DNS/DHCP lab** | DNS and DHCP troubleshooting | `connectivity-01` | 3 | [02](../tutorials/02-dns-dhcp-lab.md) |
-| **Services lab** | Help desk services | `services-01` | 6 | [05](../tutorials/05-services-lab.md) |
-| **Drive lab** | Sales mapped drive | `sales-drive-01` | 5 | [03](../tutorials/03-drive-lab.md) |
-| **Branch outage** | Branch outage after switch cutover | `branch-outage-01` | 6 | [07](../tutorials/07-branch-outage-lab.md) |
+| **Labs → First Steps** (first run only) | First Steps | `first-steps-01` | 4 | [11](../tutorials/11-first-steps-lab.md) |
+| **Labs → Sales onboarding** | Sales onboarding | `office-01` | 6 | [04](../tutorials/04-sales-onboarding-lab.md) |
+| **Labs → Routing** | Branch routing | `routing-01` | 3 | [00](../tutorials/00-getting-started.md), [01](../tutorials/01-routing-lab.md) |
+| **Labs → DNS/DHCP** | DNS and DHCP troubleshooting | `connectivity-01` | 3 | [02](../tutorials/02-dns-dhcp-lab.md) |
+| **Labs → Services** | Help desk services | `services-01` | 6 | [05](../tutorials/05-services-lab.md) |
+| **Labs → Mapped drive (Sales)** | Sales mapped drive | `sales-drive-01` | 5 | [03](../tutorials/03-drive-lab.md) |
+| **Labs → Branch outage** | Branch outage after switch cutover | `branch-outage-01` | 6 | [07](../tutorials/07-branch-outage-lab.md) |
 | **Practice lab → Start / replay DNS variant** | Portal DNS outage | `dns-outage-01a` / `-01b` | 4 | [06](../tutorials/06-dns-outage-lab.md) |
 
 Each button loads a fresh, unsolved copy with no file name. The brief appears in **Practice lab**; you can select and copy it.

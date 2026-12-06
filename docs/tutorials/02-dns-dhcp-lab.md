@@ -1,6 +1,6 @@
 # Tutorial 02: DNS/DHCP lab — restore IP addressing and DNS
 
-**Open it:** click **DNS/DHCP lab**. The lab is called *DNS and DHCP troubleshooting*.
+**Open it:** choose **Labs → DNS/DHCP**. The lab is called *DNS and DHCP troubleshooting*.
 **Objectives graded:** 3 (lease, IP reachability, DNS). **Time:** 15 minutes.
 
 ## The network

@@ -4,7 +4,7 @@
 **Time:** about 30–40 minutes.
 **What you will do:** learn every part of the screen, open a practice lab, read its objectives, find the problems, fix them, look inside a simulated PC, router and server, and get a full grade.
 
-The required steps and expected results are also in the installed app under **Help → Tutorials → Getting started: your first lab**. Use that window if you do not have this repository. This page adds a glossary, layout notes and a mapping to real Windows.
+The required steps and expected results are also in the installed app under **Help → Tutorials → Routing lab: repair the branch link**. Use that window if you do not have this repository. This page adds a glossary, layout notes and a mapping to real Windows. If you have not done First Steps yet, start with **Help → Tutorials → First steps: add a PC and ping it** or [Tutorial 11](11-first-steps-lab.md).
 
 > **About the redesign.** The EITS interface is being redesigned. This tutorial names every control by its label (for example **Grade** or **Connect cable**). If a control has moved in your version, look for the same label. Notes marked *Layout 0.1.0* describe where things sit in the current release.
 
@@ -20,13 +20,13 @@ The required steps and expected results are also in the installed app under **He
 
 ## Part 2: Find your way around the screen
 
-Open EITS from **Start → Enterprise IT Simulator**. The window opens with a lab called **Sales onboarding** already loaded. You will switch to a simpler lab in Part 3; first, learn the areas.
+Open EITS from **Start → Enterprise IT Simulator**. The first time you run EITS, a small lab called **First Steps** is already loaded (see [Tutorial 11](11-first-steps-lab.md) if you want a five-minute warm-up first). Later launches open a blank lab; use **Labs → First Steps** to reopen it. You will switch to the Routing lab in Part 3; first, learn the areas.
 
 > **Screenshot placeholder (to be captured after the UI redesign):** whole main window with areas A–G labelled.
 
 | Area | What it is | Layout 0.1.0 position |
 | --- | --- | --- |
-| **A. Toolbar** | **New**, **Open**, **Save**; one button per practice lab (**Sales lab**, **Routing lab**, **DNS/DHCP lab**, **Services lab**, **Drive lab**, **Branch outage**); **Tickets**; and the highlighted **Grade** button. | Across the top |
+| **A. Menu bar** | **File**, **Edit**, **Labs**, **View** and **Help**. Practice labs, including **First Steps** (listed first) and **Sales onboarding**, are under **Labs**. **Tickets** and **Grade** stay at the top right. | Across the top |
 | **B. Device palette and topology tools** | One button per device type (Router, Switch, Firewall, Windows Server, Computer, Printer). **Connect cable** and **Delete selected**. | Left column |
 | **C. Canvas (topology)** | The network drawing. Each card is a device; each line is a cable. Above it: the **Help** menu, **Address Plan**, and zoom (− / +). The caption shows how many devices and cables the lab has. | Centre |
 | **D. Workbench tabs** | **Practice lab** (the lab instructions and grade results), **Console** (type commands on the selected device), **Packet trace** (send a test ping and replay its path), **Event log** (everything that happened). | Bottom |
@@ -45,9 +45,9 @@ Open EITS from **Start → Enterprise IT Simulator**. The window opens with a la
 
 ## Part 3: Open the Routing lab
 
-The Routing lab is the best first lab: it is small, and it teaches cables, IP gateways and testing.
+The Routing lab is the next lab after First Steps: it is small, and it teaches cables, IP gateways and testing.
 
-1. Click **Routing lab** in the toolbar.
+1. Choose **Labs → Routing**.
    - If EITS asks about unsaved changes, save your work first, or choose **No** to stay in your lab.
    - **Expected:** the canvas shows five devices: **PC01**, **SW01**, **RTR01**, **SW02** and **SRV01**. The status bar says `Opened Branch routing.` The cable between **RTR01** and **SW02** is dashed red.
 
@@ -255,14 +255,15 @@ Work down this list.
 6. **Test step by step.** Ping the nearest thing first (the gateway), then further away. Read the `FAIL` message: it names the device where the packet stopped.
 7. **Check both directions.** Replies need a route back. Firewall rules in EITS are stateless, so both directions need a rule.
 8. **Open the Event log tab** to see every change and test, newest first.
-9. **Use Help.** The same Getting started steps are in **Help → Tutorials** in the installed app (you do not need this repository). **Help → Documentation** explains concepts like subnets, DNS and DHCP. Typing `help` in any console lists its commands; `?` works in router and switch CLIs.
-10. **Start again.** If you want a fresh copy of the lab, save your work first, or choose **No** to stay in your lab, then click the lab's toolbar button.
+9. **Use Help.** The same Routing lab steps are in **Help → Tutorials → Routing lab: repair the branch link** in the installed app (you do not need this repository). First Steps has its own topic, **First steps: add a PC and ping it**. **Help → Documentation** explains concepts like subnets, DNS and DHCP. Typing `help` in any console lists its commands; `?` works in router and switch CLIs.
+10. **Start again.** If you want a fresh copy of the lab, save your work first, or choose **No** to stay in your lab, then choose the lab again from the **Labs** menu.
 
 ---
 
 ## What to do next
 
 Suggested order:
+0. [Tutorial 11: First Steps](11-first-steps-lab.md) — if you skipped it, it takes five minutes.
 1. [Tutorial 01: Routing lab](01-routing-lab.md) — you just did it; read the "real Windows" notes.
 2. [Tutorial 02: DNS/DHCP lab](02-dns-dhcp-lab.md) — addresses from DHCP and names from DNS.
 3. [Tutorial 03: Drive lab](03-drive-lab.md) — file shares, permissions and a mapped drive.
