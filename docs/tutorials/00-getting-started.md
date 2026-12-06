@@ -4,6 +4,8 @@
 **Time:** about 30–40 minutes.
 **What you will do:** learn every part of the screen, open a practice lab, read its objectives, find the problems, fix them, look inside a simulated PC, router and server, and get a full grade.
 
+The required steps and expected results are also in the installed app under **Help → Tutorials → Getting started: your first lab**. Use that window if you do not have this repository. This page adds a glossary, layout notes and a mapping to real Windows.
+
 > **About the redesign.** The EITS interface is being redesigned. This tutorial names every control by its label (for example **Grade** or **Connect cable**). If a control has moved in your version, look for the same label. Notes marked *Layout 0.1.0* describe where things sit in the current release.
 
 ---
@@ -20,7 +22,7 @@
 
 Open EITS from **Start → Enterprise IT Simulator**. The window opens with a lab called **Sales onboarding** already loaded. You will switch to a simpler lab in Part 3; first, learn the areas.
 
-![TODO screenshot: whole main window with areas A–G labelled](../images/gs-main-window-labelled.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** whole main window with areas A–G labelled.
 
 | Area | What it is | Layout 0.1.0 position |
 | --- | --- | --- |
@@ -46,10 +48,10 @@ Open EITS from **Start → Enterprise IT Simulator**. The window opens with a la
 The Routing lab is the best first lab: it is small, and it teaches cables, IP gateways and testing.
 
 1. Click **Routing lab** in the toolbar.
-   - If EITS asks *Discard your unsaved changes?*, click **Yes**. (You have not done anything worth keeping yet.)
+   - If EITS asks about unsaved changes, save your work first, or choose **No** to stay in your lab.
    - **Expected:** the canvas shows five devices: **PC01**, **SW01**, **RTR01**, **SW02** and **SRV01**. The status bar says `Opened Branch routing.` The cable between **RTR01** and **SW02** is dashed red.
 
-![TODO screenshot: Routing lab just opened, dashed red cable visible](../images/gs-routing-opened.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** Routing lab just opened, dashed red cable visible.
 
 2. Click the **Practice lab** tab (it is selected automatically when a lab opens).
    - **Expected:** you see the instructions, starting with `ROUTING 01  //  Repair the branch link`.
@@ -110,7 +112,7 @@ Real IT work starts with evidence. Collect some now.
    - **Expected:** `FAIL  PC01 has no usable IPv4 address or route.` The PC does not know where to send traffic for another subnet.
 8. Type `help` and press **Enter** to see every command the Console understands. Commands run on whichever device is selected; if nothing is selected you get `Select a topology device.`
 
-![TODO screenshot: Console tab with ipconfig /all and failed ping](../images/gs-console-before.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** Console tab with ipconfig /all and failed ping.
 
 ---
 
@@ -168,7 +170,7 @@ A *default gateway* is the router a device sends traffic to when the destination
 21. Click **Next ›** repeatedly. Each step highlights the device and cable involved on the canvas. Click **‹ Prev** to go back.
     - If you change the lab, the replay says `Lab changed. Send a new ping to replay its current path.` Send a new ping.
 
-![TODO screenshot: Packet trace with a highlighted step on the canvas](../images/gs-packet-replay.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** Packet trace with a highlighted step on the canvas.
 
 ---
 
@@ -187,7 +189,7 @@ Most devices have their own window. Double-click a device card to open it (or se
 27. Type `cls` to clear the screen. Use **↑** and **↓** to recall earlier commands.
 28. Close the PC window. If you reopen PC01 while this lab is still loaded, your terminal history is still there.
 
-![TODO screenshot: simulated PC desktop with Terminal open](../images/gs-pc-terminal.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** simulated PC desktop with Terminal open.
 
 > **Real Windows:** the same commands exist on a real Windows 10/11 PC. Open **Start**, type `cmd` or `Terminal`, and run `ipconfig /all`, `ping`, `tracert` and `arp -a`. Real output has more fields (lease times, adapter descriptions) that EITS does not simulate.
 
@@ -215,7 +217,7 @@ Most devices have their own window. Double-click a device card to open it (or se
     - **Expected:** a **Server desktop** window. **Start → Server Manager** (or the Server Manager button on the taskbar) opens the dashboard with **Active Directory**, **DNS Server**, **DHCP Server** and **File and Storage Services** tiles.
 34. Look around **Dashboard**, **DNS**, **DHCP**, **File Shares** and **Events**. In this lab SRV01 has no roles yet; later labs use them. Close the window without changing anything.
 
-![TODO screenshot: simulated Server Manager dashboard](../images/gs-server-manager.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** simulated Server Manager dashboard.
 
 ---
 
@@ -253,8 +255,8 @@ Work down this list.
 6. **Test step by step.** Ping the nearest thing first (the gateway), then further away. Read the `FAIL` message: it names the device where the packet stopped.
 7. **Check both directions.** Replies need a route back. Firewall rules in EITS are stateless, so both directions need a rule.
 8. **Open the Event log tab** to see every change and test, newest first.
-9. **Use Help.** **Help → Tutorials** has short walkthroughs; **Help → Documentation** explains concepts like subnets, DNS and DHCP. Typing `help` in any console lists its commands; `?` works in router and switch CLIs.
-10. **Start again.** Click the lab's toolbar button to reload a fresh copy (choose **Yes** to discard changes). Save first if you want to keep your attempt.
+9. **Use Help.** The same Getting started steps are in **Help → Tutorials** in the installed app (you do not need this repository). **Help → Documentation** explains concepts like subnets, DNS and DHCP. Typing `help` in any console lists its commands; `?` works in router and switch CLIs.
+10. **Start again.** If you want a fresh copy of the lab, save your work first, or choose **No** to stay in your lab, then click the lab's toolbar button.
 
 ---
 

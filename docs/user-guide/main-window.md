@@ -2,7 +2,7 @@
 
 The main window has seven areas. Controls are listed by label; *Layout 0.1.0* gives the current position, which the redesign may change.
 
-![TODO screenshot: main window, areas labelled](../images/ug-main-window.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** main window, areas labelled.
 
 ## Toolbar (Layout 0.1.0: top)
 | Control | What it does |
@@ -13,7 +13,7 @@ The main window has seven areas. Controls are listed by label; *Layout 0.1.0* gi
 | **Tickets** | This lab's offline ticket queue. |
 | **Grade** | Check the current lab's objectives. Results appear in **Practice lab**. |
 
-If the current lab has unsaved changes, any button that replaces it asks *Discard your unsaved changes?* first. Closing the window asks the same.
+If the current lab has unsaved changes, any button that replaces it asks first. Save your work first, or choose **No** to stay in your lab. Closing the window asks the same.
 
 ## Title line (Layout 0.1.0: top left)
 Lab name, `v0.1.0` and `Unsaved` when there are unsaved changes.

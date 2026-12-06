@@ -29,7 +29,7 @@ You can do most steps in three places: the **server desktop** (closest to real W
 10. **Test from the PC.** Select **PC01**, run `net use \\SRV01\Sales`. **Expected:** `Access granted.`
 11. Click **Grade**. **Expected:** `6 / 6 objectives met`.
 
-![TODO screenshot: simulated Active Directory window with Sales OU and sales1](../images/t04-active-directory.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** simulated Active Directory window with Sales OU and sales1.
 
 ## How this works on real Windows Server 2022
 - **Promote a DC:** **Server Manager → Manage → Add Roles and Features → Active Directory Domain Services**, then the notification flag → **Promote this server to a domain controller → Add a new forest** → root domain `corp.test`, DSRM password, reboot. PowerShell: `Install-WindowsFeature AD-Domain-Services -IncludeManagementTools`; `Install-ADDSForest -DomainName corp.test`.

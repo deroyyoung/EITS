@@ -21,7 +21,7 @@
 8. Close the PC window and click **Grade** in the main window. **Expected:** `5 / 5 objectives met`.
 9. Optional check of policy scope: sign out (**Start → Sign out / Switch user**), sign in as `accounting1`. S: does not appear, because the policy is linked to the *Sales* OU only. Sign back in as `sales1` before grading again.
 
-![TODO screenshot: PC File Explorer showing S: with Read access granted](../images/t03-mapped-drive.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** PC File Explorer showing S: with Read access granted.
 
 ## How this works on real Windows
 - **Create the share (Windows Server 2022):** **Server Manager → File and Storage Services → Shares → Tasks → New Share… → SMB Share – Quick**, or right-click a folder → **Properties → Sharing → Advanced Sharing**. Set **Permissions** (share) and the **Security** tab (NTFS). PowerShell: `New-SmbShare -Name Sales -Path D:\Shares\Sales -ReadAccess 'CORP\SalesStaff'` and `icacls D:\Shares\Sales /grant 'CORP\SalesStaff:(OI)(CI)RX'`.

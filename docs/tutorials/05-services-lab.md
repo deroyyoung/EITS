@@ -29,7 +29,7 @@ Addresses, gateways, DNS settings and both mailboxes (alice → PC01, bob → PC
 10. On PC01 Terminal, `ping 10.77.42.10`. **Expected:** `FAIL  FW01 blocked Icmp (default deny).` That is correct.
 11. Click **Grade**. **Expected:** `6 / 6 objectives met`. FW01 now has eight rules (four protocols × two directions).
 
-![TODO screenshot: firewall workspace Rules tab with the eight rules](../images/t05-firewall-rules.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** firewall workspace Rules tab with the eight rules.
 
 ## How this works on real Windows and firewalls
 - Real enterprise firewalls are usually **stateful**: one rule for the request automatically allows the reply. EITS is stateless to make you think about both directions.

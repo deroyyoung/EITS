@@ -1,6 +1,6 @@
 # Tutorial 08: Free-build tutorials
 
-Free build means an empty lab with no objectives. Click **New** to start one (EITS asks before discarding unsaved changes). **Grade** says `Free build has no grade. Open a practice lab.`
+Free build means an empty lab with no objectives. Click **New** to start one. If EITS asks about unsaved changes, save your work first, or choose **No** to stay in your lab. **Grade** says `Free build has no grade. Open a practice lab.`
 
 Adding devices: click a palette button to drop the device into the visible part of the canvas, or drag it onto the canvas. Devices are named automatically: `PC01`, `PC02`, `SW01`, `RTR01`, `FW01`, `SRV01`, `PRN01` and so on. A lab can hold up to 128 devices and 512 cables. PCs, servers and printers have **one** network port each, so connect several of them through a switch.
 

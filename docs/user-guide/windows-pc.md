@@ -12,7 +12,7 @@ The window opens at **Sign in to this PC**.
 ## Desktop
 Start menu and taskbar: **Browser**, **Terminal**, **Email**, **File Explorer**; Start also has **Control Panel** and **Sign out / Switch user**. Each app has its own minimise and close buttons.
 
-![TODO screenshot: PC desktop with Start menu](../images/ug-pc-start.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** PC desktop with Start menu.
 
 ## Terminal
 A command prompt for this PC. The prompt shows the current folder, starting at `C:\>`; the simulated drive starts with `C:\Desktop` and `C:\Documents` (real Windows keeps these under `C:\Users\<name>`). Commands:

@@ -14,4 +14,4 @@ Lab Builder turns a topology into a practice lab with a ticket, automatic gradin
 9. Open **Lab Builder** again and choose **Export with hints** or **Export without hints**. Export writes a separate learner file and does not change your current lab. The learner file contains the current (broken) topology but not your event history or ticket queue. **Export without hints** leaves the hint text out of the file entirely.
 10. Test it: **Open** the exported file, read the ticket in **Practice lab**, fix it, and **Grade**. If the file has hints, choose **Guided** in the hint selector and click **Reveal next hint**. **No Hints** and **Guided** grade the same way.
 
-![TODO screenshot: Lab Builder window with two goals](../images/t09-lab-builder.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** Lab Builder window with two goals.

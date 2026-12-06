@@ -10,5 +10,5 @@
   ```
   If you cannot run on Windows, say so in the PR.
 - Use only invented credentials in code, tests and lab files.
-- Update the matching page in `docs/` in the same change (user guide, tutorial and, if a lab changes, its expected outputs). Mark anything not verified on Windows.
+- Update the matching page in `docs/` in the same change (user guide, tutorial and, if a lab changes, its expected outputs), and keep the matching **Help → Tutorials** topic in `src/Eits.Core/StudyCatalog.cs` in sync so the installed app still has every required step. Mark anything not verified on Windows.
 - Track status in [docs/PROGRESS.md](../PROGRESS.md).

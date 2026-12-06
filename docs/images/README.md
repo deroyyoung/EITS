@@ -1,6 +1,6 @@
 # Screenshots to capture
 
-The docs reference these images. They do not exist yet: capture them **after the UI redesign lands**, on Windows at 100% scale, 1600 × 1000 window, PNG. Crop to the relevant area and add numbered callouts where a page refers to areas A–G.
+These screenshots do not exist yet, and the docs do **not** embed them (broken image links were removed). Each page uses a text placeholder instead. After the UI redesign lands, capture them on Windows at 100% scale, 1600 × 1000 window, PNG, then replace the placeholders with real image embeds. Crop to the relevant area and add numbered callouts where a page refers to areas A–G.
 
 | File | Page | Shows |
 | --- | --- | --- |

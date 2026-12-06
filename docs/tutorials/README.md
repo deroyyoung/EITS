@@ -18,4 +18,4 @@ Each tutorial is a numbered walkthrough with the expected result after every ste
 
 Every tutorial ends with **How this works on real Windows**, which lists the real Windows Server 2022 or Windows 11 steps that the simulated step stands for. EITS simplifies these; the real steps are there so the practice transfers.
 
-The in-app **Help → Tutorials** window has shorter versions of some of these. They are bundled in `src/Eits.Core/StudyCatalog.cs`.
+The same walkthroughs — every required step and the expected result — are also in the installed app under **Help → Tutorials**, so you do not need this repository to follow them. This folder adds layout notes, a glossary and the mapping to real Windows. When a lab or step changes, update the matching **Help → Tutorials** topic in `src/Eits.Core/StudyCatalog.cs` in the same change.

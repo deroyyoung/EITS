@@ -39,7 +39,7 @@ The installer is per-user (`RequestExecutionLevel user`), installs to `%LOCALAPP
 - `scripts/Verify-WindowsUpgrade.ps1` — upgrade check between two pre-supplied installers with independently known SHA-256 digests, a sample lab and the `-DisposableWindowsProfile` switch. See [update-verification.md](update-verification.md). Not run by CI.
 
 ## Continuous integration
-`.github/workflows/windows-smoke.yml` (**Windows installer smoke**) runs only on manual dispatch on `windows-2025`: tests, Release build, publish, NSIS packaging (installs NSIS 3.11 with Chocolatey if missing), `Verify-Windows.ps1`, an installer hash check before/after verification, and uploads the installer with `SHA256SUMS.txt` for 3 days.
+`.github/workflows/windows-smoke.yml` (**Windows installer smoke**) runs only on manual dispatch on `windows-2025`: tests, Release build, publish, NSIS packaging (installs NSIS 3.11 with Chocolatey if missing), `Verify-Windows.ps1`, an installer hash check before/after verification, and uploads one artifact that contains both the installer and `SHA256SUMS.txt` for 3 days. Anyone installing from CI should take both files from that same run.
 
 ## Local Windows smoke script (proposed, not on main)
 A standalone script that mirrors the CI job locally, `scripts/Run-WindowsSmoke.ps1` with `scripts/WINDOWS-SMOKE.md`, is under review on branch `tofu/windows-smoke-script` (patch `0001-Add-standalone-Windows-smoke-test-script-and-doc.patch`). It is not merged and has not yet been run on Windows. Review feedback requested a fresh output folder per run, an end-of-run source check, and disposable-VM-only instructions. Document it here once it lands.
