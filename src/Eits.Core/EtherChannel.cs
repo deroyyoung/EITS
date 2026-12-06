@@ -39,6 +39,9 @@ public sealed class EtherChannel(LabState lab)
     static bool SameVlans(Port a, Port b) =>
         a.TaggedVlans.Count > 0 ? b.TaggedVlans.Count > 0 && a.TaggedVlans.Order().SequenceEqual(b.TaggedVlans.Order()) : b.TaggedVlans.Count == 0 && a.AccessVlan == b.AccessVlan;
 
+    /// <summary>Spanning tree sees a bundle as one port, so every member needs the same explicit cost and port-priority.</summary>
+    static bool SameStp(Port a, Port b) => a.StpCost == b.StpCost && a.StpPriority == b.StpPriority;
+
     readonly Dictionary<(Guid, int), Bundle> cache = [];
     bool Up(Link l) => l.Enabled && l.PortA.Enabled && l.PortB.Enabled && lab.Get(l.A).Online && lab.Get(l.B).Online;
     Link[] Ports(Device sw) => lab.Links.Where(l => l.Has(sw.Id)).ToArray();
@@ -89,7 +92,9 @@ public sealed class EtherChannel(LabState lab)
                     ? "both ends are LACP passive, so neither starts negotiation"
                     : $"mode mismatch: {Name(mode)} here, {Name(farMode)} on {peer.Name}") :
                 !SameVlans(l.At(sw.Id), pair.Reference.At(sw.Id)) ? $"VLAN settings differ from {Alias(sw, pair.Reference)}" :
-                !SameVlans(far, pair.Reference.At(peer.Id)) ? $"{peer.Name}'s VLAN settings differ from its other members" : null;
+                !SameVlans(far, pair.Reference.At(peer.Id)) ? $"{peer.Name}'s VLAN settings differ from its other members" :
+                !SameStp(l.At(sw.Id), pair.Reference.At(sw.Id)) ? $"spanning-tree settings differ from {Alias(sw, pair.Reference)}" :
+                !SameStp(far, pair.Reference.At(peer.Id)) ? $"{peer.Name}'s spanning-tree settings differ from its other members" : null;
             return problem is null ? new Member(l, MemberState.Bundled, "bundled") : new Member(l, MemberState.Suspended, problem);
         }).ToArray();
         var bundle = new Bundle(sw, group, mode, paired ? partner!.Value.Peer : null, paired ? partner!.Value.Group : null, rows);

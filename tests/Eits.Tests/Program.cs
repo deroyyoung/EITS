@@ -2285,6 +2285,23 @@ static void LacpSpanningTree()
     T(!stp.Forwards(s2,m1)&&!stp.Forwards(s2,m2));
     r=engine.Send(pc,srv.Network.IPv4);T(r.Success,r.Message);T(r.Steps.Any(x=>x.DeviceId==s3.Id));
     Cli(l,s2,"enable","configure terminal","interface Po1","no spanning-tree cost","end");
+    // Po1 keeps a stable spanning-tree identity: its port ID comes from its first member even while that member is down.
+    Eq(new SpanningTree.PortId(128,1),new SpanningTree(l).Bridge(s2)!.Ports.Single(p=>p.Alias=="Po1").Id);
+    m1.Enabled=false;Eq(new SpanningTree.PortId(128,1),new SpanningTree(l).Bridge(s2)!.Ports.Single(p=>p.Alias=="Po1").Id);m1.Enabled=true;
+    // A member whose spanning-tree cost or port-priority differs from the first member's suspends, so a member failure
+    // cannot swap in different settings: with Gi1/0/1 down, Po1 is down rather than coming back at Gi1/0/2's cost.
+    Cli(l,s2,"enable","configure terminal","interface Gi1/0/1","spanning-tree cost 50000","end");
+    T(Detail(l,s2).Contains("Gi1/0/2  suspended: spanning-tree settings differ from Gi1/0/1"),Detail(l,s2));
+    T(Detail(l,s1).Contains($"suspended: {s2.Name}'s spanning-tree settings differ from its other members"),Detail(l,s1));
+    stp=new SpanningTree(l);b2=stp.Bridge(s2)!;
+    Eq(l23,b2.RootPort!.Cable);Eq(50000,b2.Ports.Single(p=>p.Alias=="Po1").Cost);Eq(StpRole.Alternate,b2.Ports.Single(p=>p.Alias=="Po1").Role);
+    m1.Enabled=false;stp=new SpanningTree(l);b2=stp.Bridge(s2)!;
+    Eq(l23,b2.RootPort!.Cable);Eq(40000L,b2.RootCost);T(!b2.Ports.Any(p=>p.Alias=="Po1"&&p.Role!=StpRole.Disabled));
+    m1.Enabled=true;
+    Cli(l,s2,"enable","configure terminal","interface Gi1/0/1","no spanning-tree cost","interface Gi1/0/2","spanning-tree port-priority 64","end");
+    T(Detail(l,s2).Contains("Gi1/0/2  suspended: spanning-tree settings differ from Gi1/0/1"),Detail(l,s2));
+    Cli(l,s2,"enable","configure terminal","interface Gi1/0/2","no spanning-tree port-priority","end");
+    Eq("Po1",new SpanningTree(l).Bridge(s2)!.RootPort!.Alias);
     // A member that cannot bundle is disabled for spanning tree rather than counted as a loop.
     Cli(l,s1,"enable","configure terminal","interface Gi1/0/2","switchport access vlan 30","end");
     stp=new SpanningTree(l);b2=stp.Bridge(s2)!;

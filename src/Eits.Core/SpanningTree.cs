@@ -68,7 +68,10 @@ public sealed class SpanningTree
         EtherChannel.Bundle? Bundle(Guid sw, Link l) => l.At(sw).ChannelGroup is int g ? channels.Get(byId[sw], g) : null;
         Link Representative(Guid sw, Link l) => Bundle(sw, l) is { } b && b.Active.Contains(l) ? b.Active[0] : l;
         int PortCost(Guid sw, Link l) => Bundle(sw, l) is { } b && b.Active.Contains(l) ? Cost(l.At(sw), b.Active.Count) : Cost(l.At(sw));
-        PortId Pid(Guid sw, Link l) => new(l.At(sw).StpPriority ?? DefaultPortPriority, Array.IndexOf(numbered[sw], l) + 1);
+        // A bundle's port number is its first member's in port order, bundled or not, so a member failure never changes it.
+        // Bundled members always share cost and priority (EtherChannel suspends any that differ), so those are stable too.
+        PortId Pid(Guid sw, Link l) => new(l.At(sw).StpPriority ?? DefaultPortPriority,
+            Array.IndexOf(numbered[sw], Bundle(sw, l) is { } b && b.Active.Contains(l) ? b.Members[0].Cable : l) + 1);
         // A channel-group member that cannot bundle carries nothing, so spanning tree treats it as down.
         bool Up(Link l) => l.Enabled && l.PortA.Enabled && l.PortB.Enabled && lab.Get(l.A).Online && lab.Get(l.B).Online &&
             channels.Forwards(lab.Get(l.A), l) && channels.Forwards(lab.Get(l.B), l);
