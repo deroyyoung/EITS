@@ -31,6 +31,11 @@ var tests = new (string Name,Action Test)[] {
     ("switch CLI modes, port status, VLAN and trunk views read the shared lab",SwitchConsoleViews),
     ("switch CLI access VLAN, trunk and shutdown change simulated forwarding and persist",SwitchConsoleForwarding),
     ("switch CLI rejects malformed VLANs, ports and modes without changing the lab",SwitchConsoleRejects),
+    ("RSTP elects a root, blocks one redundant link and reconverges after failure",RstpTriangle),
+    ("RSTP bridge priority and port cost change the root and forwarding path",RstpPriorityAndCost),
+    ("RSTP full mesh forwards on a loop-free tree in every custom topology",RstpMesh),
+    ("RSTP settings save, reopen, reload from startup-config and reject bad values",RstpPersistence),
+    ("RSTP root path cost past the 32-bit signed range still prefers the cheaper route",RstpLongPathCost),
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -1749,4 +1754,255 @@ static void DhcpRelayFirewall()
     Eq(0,server.Server.DhcpScopes.Single().Leases.Count);
     edge.Rules.Add(new("10.6.30.10/32","10.6.10.1/32",Traffic.Dhcp,true));
     T(Run().StartsWith("DHCP lease: 10.6.10.100",StringComparison.Ordinal));
+}
+
+// --- Rapid Spanning Tree (#36) ---
+static (LabState l,Device pc,Device srv,Device s1,Device s2,Device s3,Link l12,Link l13,Link l23) RstpTriangleLab()
+{
+    // SW01 -- SW02 -- SW03 -- SW01 triangle; PC01 on SW02, SRV01 on SW03, all in VLAN 1.
+    var l=new LabState();
+    var pc=l.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.36.0.10";
+    var srv=l.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.36.0.20";
+    var s1=l.Add(DeviceKind.Switch,0,0);var s2=l.Add(DeviceKind.Switch,0,0);var s3=l.Add(DeviceKind.Switch,0,0);
+    var l12=l.Connect(s1,s2);var l13=l.Connect(s1,s3);var l23=l.Connect(s2,s3);
+    l.Connect(s2,pc);l.Connect(s3,srv);
+    return(l,pc,srv,s1,s2,s3,l12,l13,l23);
+}
+static SpanningTree.PortStatus StpPort(LabState l,Device sw,Link cable)=>
+    new SpanningTree(l).Bridge(sw)!.Ports.Single(p=>p.Cable==cable);
+static string PingPath(LabState l,Device from,Device to)
+{
+    var ping=new NetworkEngine(l).Send(from,to.Network.IPv4);
+    T(ping.Success,ping.Message);
+    return string.Join(" | ",ping.Trace);
+}
+static void RstpTriangle()
+{
+    var(l,pc,srv,s1,s2,s3,l12,l13,l23)=RstpTriangleLab();
+    s1.BridgePriority=4096;
+    var tree=new SpanningTree(l);
+    var root=tree.Bridge(s1)!;T(root.IsRoot);Eq(0,root.RootCost);T(root.Ports.All(p=>p.Role==StpRole.Designated&&p.Forwarding));
+    Eq(StpRole.Root,StpPort(l,s2,l12).Role);Eq(StpRole.Root,StpPort(l,s3,l13).Role);
+    Eq(20000,tree.Bridge(s2)!.RootCost);Eq(20000,tree.Bridge(s3)!.RootCost);
+    // Equal cost on SW02-SW03: the lower bridge ID keeps the designated port, the other end blocks as alternate.
+    var(low,high)=SpanningTree.Identity(s2).CompareTo(SpanningTree.Identity(s3))<0?(s2,s3):(s3,s2);
+    Eq(StpRole.Designated,StpPort(l,low,l23).Role);
+    var blocked=StpPort(l,high,l23);Eq(StpRole.Alternate,blocked.Role);Eq(StpState.Discarding,blocked.State);
+    // Endpoint ports are edge designated ports and forward.
+    T(tree.Bridge(s2)!.Ports.Single(p=>p.Edge).Forwarding);
+    // Frames follow the tree through the root, not the blocked direct link.
+    T(PingPath(l,pc,srv).Contains("SW02 [VLAN 1] → SW01 [VLAN 1] → SW03 [VLAN 1] → SRV01"),PingPath(l,pc,srv));
+    // Link failure: SW03 loses its root port and the alternate path takes over immediately.
+    l13.Enabled=false;
+    Eq(StpRole.Root,StpPort(l,s3,l23).Role);Eq(StpRole.Designated,StpPort(l,s2,l23).Role);Eq(StpRole.Disabled,StpPort(l,s3,l13).Role);
+    Eq(40000,new SpanningTree(l).Bridge(s3)!.RootCost);
+    T(PingPath(l,pc,srv).Contains("SW02 [VLAN 1] → SW03 [VLAN 1] → SRV01"));
+    // Recovery restores the original tree; a powered-off root hands the role to the next-best bridge.
+    l13.Enabled=true;Eq(StpRole.Alternate,StpPort(l,high,l23).Role);
+    s1.Online=false;
+    var next=new SpanningTree(l);T(next.Bridge(low)!.IsRoot);Eq(StpRole.Root,StpPort(l,high,l23).Role);
+    T(next.Bridge(s1) is null);
+    T(PingPath(l,pc,srv).Contains("SW02 [VLAN 1] → SW03 [VLAN 1]"));
+    s1.Online=true;
+    // The CLI view reads the same tree.
+    var cli=new SwitchConsole(l,high);var shown=cli.Execute("show spanning-tree");T(shown.Succeeded,shown.Text);
+    T(shown.Text.StartsWith("Spanning tree enabled protocol rstp"),shown.Text);
+    T(shown.Text.Contains("Root ID    Priority    4096"),shown.Text);
+    T(shown.Text.Contains("(SW01 is root)"),shown.Text);
+    var alias=StpPort(l,high,l23).Alias;
+    T(shown.Text.Contains($"{alias,-12}Altn BLK 20000     128.{StpPort(l,high,l23).Id.Number}"),shown.Text);
+    T(shown.Text.Contains("P2p Edge"),shown.Text);
+    var rootView=new SwitchConsole(l,s1).Execute("show spanning-tree").Text;
+    T(rootView.Contains("This bridge is the root"),rootView);T(!rootView.Contains("BLK"),rootView);
+    // An administratively down port is disabled, not blocking.
+    l12.At(s1.Id).Enabled=false;
+    T(new SwitchConsole(l,s1).Execute("show spanning-tree").Text.Contains("Disb DIS"));
+    l12.At(s1.Id).Enabled=true;
+}
+static void RstpPriorityAndCost()
+{
+    var(l,pc,srv,s1,s2,s3,l12,l13,l23)=RstpTriangleLab();
+    s1.BridgePriority=4096;
+    var cli=new SwitchConsole(l,s3);
+    void Run(SwitchConsole c,string command){var r=c.Execute(command);T(r.Succeeded,$"{command}: {r.Text}");}
+    Run(cli,"enable");Run(cli,"configure terminal");
+    var revision=l.Revision;
+    Run(cli,"spanning-tree priority 0");T(l.Revision>revision);Eq(0,s3.BridgePriority);
+    T(new SpanningTree(l).Bridge(s3)!.IsRoot);
+    Eq(StpRole.Root,StpPort(l,s1,l13).Role);Eq(StpRole.Root,StpPort(l,s2,l23).Role);
+    // SW01 (4096) beats SW02 (32768) on their shared link, so SW02's end blocks.
+    Eq(StpRole.Designated,StpPort(l,s1,l12).Role);Eq(StpRole.Alternate,StpPort(l,s2,l12).Role);
+    T(PingPath(l,pc,srv).Contains("SW02 [VLAN 1] → SW03 [VLAN 1] → SRV01"));
+    Run(cli,"no spanning-tree priority");T(s3.BridgePriority is null);T(new SpanningTree(l).Bridge(s1)!.IsRoot);
+    // Port cost: make SW02's direct uplink to the root expensive; it now reaches SW01 through SW03.
+    var c2=new SwitchConsole(l,s2);Run(c2,"enable");Run(c2,"configure terminal");
+    var uplink=StpPort(l,s2,l12).Alias;
+    Run(c2,$"interface {uplink}");Run(c2,"spanning-tree cost 100000");Eq(100000,l12.At(s2.Id).StpCost);
+    Eq(StpRole.Root,StpPort(l,s2,l23).Role);Eq(40000,new SpanningTree(l).Bridge(s2)!.RootCost);
+    Eq(StpRole.Alternate,StpPort(l,s2,l12).Role);
+    T(PingPath(l,pc,srv).Contains("SW02 [VLAN 1] → SW03 [VLAN 1] → SRV01"));
+    Run(c2,"spanning-tree port-priority 64");Eq(64,l12.At(s2.Id).StpPriority);
+    var shown=new SwitchConsole(l,s2).Execute("show spanning-tree").Text;
+    T(shown.Contains($"{uplink,-12}Altn BLK 100000    64."),shown);
+    Run(c2,"no spanning-tree cost");Run(c2,"no spanning-tree port-priority");
+    T(l12.At(s2.Id).StpCost is null&&l12.At(s2.Id).StpPriority is null);
+    Eq(StpRole.Root,StpPort(l,s2,l12).Role);
+    // Repeating the current value does not log a change.
+    revision=l.Revision;Run(c2,"no spanning-tree cost");Eq(revision,l.Revision);
+    // Common spanning tree: a blocked trunk blocks every VLAN, so a VLAN missing from the forwarding trunks is cut off.
+    foreach(var link in new[]{l12,l13,l23}){link.PortA.TaggedVlans=[10];link.PortB.TaggedVlans=[10];}
+    l23.PortA.TaggedVlans=[10,20];l23.PortB.TaggedVlans=[10,20];
+    pc.Network.IPv4="10.36.20.10";srv.Network.IPv4="10.36.20.20";
+    l.Links.Single(x=>x.Has(pc.Id)).At(s2.Id).AccessVlan=20;l.Links.Single(x=>x.Has(srv.Id)).At(s3.Id).AccessVlan=20;
+    T(!new NetworkEngine(l).Send(pc,srv.Network.IPv4).Success,"VLAN 20 rides only the blocked SW02-SW03 trunk");
+    l13.Enabled=false;
+    T(new NetworkEngine(l).Send(pc,srv.Network.IPv4).Success,"failover unblocks the only trunk that carries VLAN 20");
+}
+static void RstpMesh()
+{
+    // A fresh 5-switch full mesh: 10 inter-switch links, so exactly 10-(5-1)=6 must block, and the forwarding
+    // links must still connect every switch. Endpoints on opposite corners stay reachable as links fail.
+    var l=new LabState();
+    var sw=Enumerable.Range(0,5).Select(_=>l.Add(DeviceKind.Switch,0,0)).ToArray();
+    for(var i=0;i<sw.Length;i++)for(var j=i+1;j<sw.Length;j++)l.Connect(sw[i],sw[j]);
+    var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.36.1.10";l.Connect(sw[0],a);
+    var b=l.Add(DeviceKind.Server,0,0);b.Network.IPv4="10.36.1.20";l.Connect(sw[4],b);
+    void CheckTree()
+    {
+        var tree=new SpanningTree(l);
+        var up=l.Links.Where(x=>sw.Any(s=>s.Id==x.A)&&sw.Any(s=>s.Id==x.B)&&x.Enabled).ToArray();
+        var forwarding=up.Where(x=>tree.Forwards(l.Get(x.A),x)&&tree.Forwards(l.Get(x.B),x)).ToArray();
+        Eq(sw.Length-1,forwarding.Length);
+        // Every link has at most one discarding end, and every non-root switch has exactly one root port.
+        T(up.All(x=>tree.Forwards(l.Get(x.A),x)||tree.Forwards(l.Get(x.B),x)));
+        Eq(1,sw.Count(s=>tree.Bridge(s)!.IsRoot));
+        T(sw.Where(s=>!tree.Bridge(s)!.IsRoot).All(s=>tree.Bridge(s)!.Ports.Count(p=>p.Role==StpRole.Root)==1));
+        var reached=new HashSet<Guid>{sw[0].Id};
+        for(var grew=true;grew;)
+        {
+            grew=false;
+            foreach(var x in forwarding)
+                if(reached.Contains(x.A)^reached.Contains(x.B)){reached.Add(x.A);reached.Add(x.B);grew=true;}
+        }
+        Eq(sw.Length,reached.Count);
+        T(new NetworkEngine(l).Send(a,b.Network.IPv4).Success);
+        // Determinism: recomputing gives the same roles.
+        var again=new SpanningTree(l);
+        T(sw.All(s=>tree.Bridge(s)!.Ports.Select(p=>p.Role).SequenceEqual(again.Bridge(s)!.Ports.Select(p=>p.Role))));
+    }
+    CheckTree();
+    // Fail a forwarding inter-switch link three times; each time a blocked link must take over.
+    for(var round=0;round<3;round++)
+    {
+        var tree=new SpanningTree(l);
+        var victim=l.Links.First(x=>x.Enabled&&sw.Any(s=>s.Id==x.A)&&sw.Any(s=>s.Id==x.B)&&tree.Forwards(l.Get(x.A),x)&&tree.Forwards(l.Get(x.B),x));
+        victim.Enabled=false;
+        var remaining=l.Links.Count(x=>x.Enabled&&sw.Any(s=>s.Id==x.A)&&sw.Any(s=>s.Id==x.B));
+        var stillUp=new SpanningTree(l);
+        var fwd=l.Links.Count(x=>x.Enabled&&sw.Any(s=>s.Id==x.A)&&sw.Any(s=>s.Id==x.B)&&stillUp.Forwards(l.Get(x.A),x)&&stillUp.Forwards(l.Get(x.B),x));
+        Eq(sw.Length-1,fwd);T(remaining>=sw.Length-1);
+        T(new NetworkEngine(l).Send(a,b.Network.IPv4).Success,$"round {round}");
+    }
+}
+static void RstpLongPathCost()
+{
+    // Eleven maximum-cost hops add up to 2.2 billion, past int.MaxValue. A wrapped (negative) total would make the
+    // long route look cheapest, so the root path cost must stay exact.
+    const int max=SpanningTree.MaxPortCost;
+    var l=new LabState();
+    var sw=Enumerable.Range(0,12).Select(_=>l.Add(DeviceKind.Switch,0,0)).ToArray();
+    sw[0].BridgePriority=0;
+    void MaxCost(Link link){link.PortA.StpCost=max;link.PortB.StpCost=max;}
+    var chain=Enumerable.Range(1,11).Select(i=>l.Connect(sw[i-1],sw[i])).ToArray();
+    foreach(var link in chain)MaxCost(link);
+    Eq(11L*max,new SpanningTree(l).Bridge(sw[11])!.RootCost);
+    Eq(10L*max,new SpanningTree(l).Bridge(sw[10])!.RootCost);
+    // A direct maximum-cost cable to the root is one hop and must win over the 11-hop chain.
+    var direct=l.Connect(sw[0],sw[11]);MaxCost(direct);
+    var tree=new SpanningTree(l);
+    Eq(StpRole.Root,StpPort(l,sw[11],direct).Role);Eq((long)max,tree.Bridge(sw[11])!.RootCost);
+    Eq(StpRole.Designated,StpPort(l,sw[11],chain[10]).Role);
+    // The 12-switch ring now splits evenly: the far switch is 6 hops away either way, and exactly one ring link blocks.
+    Eq(5L*max,tree.Bridge(sw[5])!.RootCost);Eq(5L*max,tree.Bridge(sw[7])!.RootCost);Eq(6L*max,tree.Bridge(sw[6])!.RootCost);
+    var ring=chain.Append(direct).ToArray();
+    Eq(1,ring.Count(x=>!tree.Forwards(l.Get(x.A),x)||!tree.Forwards(l.Get(x.B),x)));
+    T(ring.All(x=>tree.Forwards(l.Get(x.A),x)||tree.Forwards(l.Get(x.B),x)));
+}
+static void RstpPersistence()
+{
+    var(l,pc,srv,s1,s2,s3,l12,l13,l23)=RstpTriangleLab();
+    var cli=new SwitchConsole(l,s2);
+    void Run(string command){var r=cli.Execute(command);T(r.Succeeded,$"{command}: {r.Text}");}
+    Run("enable");Run("configure terminal");Run("spanning-tree priority 8192");
+    var uplink=StpPort(l,s2,l12).Alias;
+    Run($"interface {uplink}");Run("spanning-tree cost 5000");Run("spanning-tree port-priority 32");Run("end");
+    var running=cli.Execute("show running-config").Text;
+    T(running.Contains("hostname SW02\n!\nspanning-tree priority 8192\n!"),running);
+    T(running.Contains(" spanning-tree cost 5000\n spanning-tree port-priority 32\n"),running);
+    Run("copy running-config startup-config");
+    var startup=cli.Execute("show startup-config").Text;
+    T(startup.Contains("spanning-tree priority 8192"),startup);T(startup.Contains(" spanning-tree cost 5000"),startup);
+    // Save and reopen: the settings and the resulting tree are identical.
+    var text=Persistence.Encode(l);
+    T(text.Contains("\"BridgePriority\": 8192")&&text.Contains("\"StpCost\": 5000")&&text.Contains("\"StpPriority\": 32"));
+    var copy=Persistence.Decode(text);
+    Eq(8192,copy.Get(s2.Id).BridgePriority);Eq(5000,copy.Links.Single(x=>x.Id==l12.Id).At(s2.Id).StpCost);
+    var before=new SpanningTree(l);var after=new SpanningTree(copy);
+    foreach(var s in new[]{s1,s2,s3})
+        T(before.Bridge(s)!.Ports.Select(p=>(p.Alias,p.Role,p.Cost,p.Id)).SequenceEqual(after.Bridge(copy.Get(s.Id))!.Ports.Select(p=>(p.Alias,p.Role,p.Cost,p.Id))));
+    Eq(8192,Persistence.Decode(Persistence.Encode(copy)).Get(s2.Id).StartupConfig!.BridgePriority);
+    // Reload restores the snapshot after unsaved edits.
+    Run("configure terminal");Run("no spanning-tree priority");Run($"interface {uplink}");Run("no spanning-tree cost");Run("end");
+    T(s2.BridgePriority is null&&l12.At(s2.Id).StpCost is null);
+    Run("reload confirm");
+    Eq(8192,s2.BridgePriority);Eq(5000,l12.At(s2.Id).StpCost);Eq(32,l12.At(s2.Id).StpPriority);
+    // Labs without spanning-tree settings save exactly as before.
+    var(plain,_,_,_,_,_,_,_,_)=RstpTriangleLab();
+    var plainText=Persistence.Encode(plain);T(!plainText.Contains("BridgePriority")&&!plainText.Contains("Stp"));
+    // CLI rejects bad values and leaves the lab unchanged.
+    var c3=new SwitchConsole(l,s3);T(c3.Execute("enable").Succeeded);T(c3.Execute("configure terminal").Succeeded);
+    var saved=Persistence.Encode(l);var revision=l.Revision;
+    foreach(var bad in new[]{"spanning-tree priority 100","spanning-tree priority 65536","spanning-tree priority -4096","spanning-tree priority x",
+        "spanning-tree cost 10"})
+        T(!c3.Execute(bad).Succeeded,bad);
+    T(c3.Execute($"interface {StpPort(l,s3,l13).Alias}").Succeeded);
+    foreach(var bad in new[]{"spanning-tree cost 0","spanning-tree cost 200000001","spanning-tree cost 99999999999","spanning-tree port-priority 15",
+        "spanning-tree port-priority 256","spanning-tree priority 4096"})
+        T(!c3.Execute(bad).Succeeded,bad);
+    Eq(saved,Persistence.Encode(l));Eq(revision,l.Revision);
+    // Imports: out-of-range or misplaced spanning-tree values are rejected.
+    static string Edit(string json,Action<System.Text.Json.Nodes.JsonNode> change)
+    {
+        var node=System.Text.Json.Nodes.JsonNode.Parse(json)!;change(node);return node.ToJsonString();
+    }
+    var good=Persistence.Encode(plain);
+    var swIndex=plain.Devices.FindIndex(d=>d.Kind==DeviceKind.Switch);
+    var pcIndex=plain.Devices.FindIndex(d=>d.Kind==DeviceKind.Computer);
+    var pcLink=plain.Links.FindIndex(x=>x.Has(plain.Devices[pcIndex].Id));
+    var pcSide=plain.Links[pcLink].A==plain.Devices[pcIndex].Id?"PortA":"PortB";
+    T(Persistence.Decode(Edit(good,n=>n["Devices"]![swIndex]!["BridgePriority"]=4096)).Devices[swIndex].BridgePriority==4096);
+    foreach(var bad in new[]{
+        Edit(good,n=>n["Devices"]![swIndex]!["BridgePriority"]=100),
+        Edit(good,n=>n["Devices"]![swIndex]!["BridgePriority"]=65536),
+        Edit(good,n=>n["Devices"]![swIndex]!["BridgePriority"]=-4096),
+        Edit(good,n=>n["Devices"]![pcIndex]!["BridgePriority"]=4096),
+        Edit(good,n=>n["Links"]![0]!["PortA"]!["StpCost"]=0),
+        Edit(good,n=>n["Links"]![0]!["PortA"]!["StpCost"]=200000001),
+        Edit(good,n=>n["Links"]![0]!["PortA"]!["StpPriority"]=8),
+        Edit(good,n=>n["Links"]![0]!["PortA"]!["StpPriority"]=256),
+        Edit(good,n=>n["Links"]![0]!["PortA"]!["StpCost"]="20000"),
+        Edit(good,n=>n["Links"]![pcLink]![pcSide]!["StpCost"]=20000),
+        Edit(good,n=>n["Links"]![pcLink]![pcSide]!["StpPriority"]=128)})
+        Reject(()=>Persistence.Decode(bad));
+    // A saved startup-config with an invalid or misplaced spanning-tree value is rejected too.
+    var withStartup=Persistence.Encode(l);
+    var s2Index=l.Devices.IndexOf(s2);
+    Reject(()=>Persistence.Decode(Edit(withStartup,n=>n["Devices"]![s2Index]!["StartupConfig"]!["BridgePriority"]=1)));
+    Reject(()=>Persistence.Decode(Edit(withStartup,n=>n["Devices"]![s2Index]!["StartupConfig"]!["Ports"]![0]!["StpCost"]=0)));
+    Reject(()=>Persistence.Decode(Edit(withStartup,n=>n["Devices"]![s2Index]!["StartupConfig"]!["Ports"]![0]!["StpPriority"]=17)));
+    var router=l.Add(DeviceKind.Router,0,0);l.Connect(router,s1);
+    var rc=new RouterConsole(l,router);T(rc.Execute("enable").Succeeded);T(rc.Execute("copy running-config startup-config").Succeeded);
+    var routerJson=Persistence.Encode(l);var rIndex=l.Devices.IndexOf(router);
+    Reject(()=>Persistence.Decode(Edit(routerJson,n=>n["Devices"]![rIndex]!["StartupConfig"]!["BridgePriority"]=4096)));
+    Reject(()=>Persistence.Decode(Edit(routerJson,n=>n["Devices"]![rIndex]!["StartupConfig"]!["Ports"]![0]!["StpCost"]=20000)));
 }

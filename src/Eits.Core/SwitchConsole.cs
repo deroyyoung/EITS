@@ -42,11 +42,12 @@ public sealed class SwitchConsole
     });
     public string Help => mode switch
     {
-        Mode.User => "enable | show interfaces status | show vlan brief | show interfaces trunk | ?",
-        Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi1/0/n> | exit | end | ?",
+        Mode.User => "enable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | ?",
+        Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.Configuration => "interface <Gi1/0/n> | spanning-tree priority <0-61440> | no spanning-tree priority | exit | end | ?",
         _ => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
-             "switchport trunk allowed vlan add|remove <list> | shutdown | no shutdown | exit | end | ?"
+             "switchport trunk allowed vlan add|remove <list> | spanning-tree cost <1-200000000> | spanning-tree port-priority <0-240> | " +
+             "no spanning-tree cost | no spanning-tree port-priority | shutdown | no shutdown | exit | end | ?"
     };
 
     bool Connected(PortBinding p) => lab.Links.Contains(p.Cable);
@@ -161,18 +162,88 @@ public sealed class SwitchConsole
     string ShowRunning()
     {
         var lines = new List<string> { $"hostname {device.Name}", "!" };
+        if (device.BridgePriority is { } bridge) { lines.Add($"spanning-tree priority {bridge}"); lines.Add("!"); }
         foreach (var p in Ports())
         {
+            var local = ports.Single(b => b.Alias == p.Alias).Cable.At(device.Id);
             lines.Add($"interface {p.Alias}");
             lines.Add($" description to {p.Peer}");
             if (p.Trunk) { lines.Add(" switchport mode trunk"); lines.Add($" switchport trunk allowed vlan {p.Vlans}"); }
             else { lines.Add(" switchport mode access"); lines.Add($" switchport access vlan {p.AccessVlan}"); }
+            if (local.StpCost is { } cost) lines.Add($" spanning-tree cost {cost}");
+            if (local.StpPriority is { } priority) lines.Add($" spanning-tree port-priority {priority}");
             if (!p.Enabled) lines.Add(" shutdown");
             lines.Add("!");
         }
         lines.Add("end");
         return string.Join("\n", lines);
     }
+
+    static string Role(SpanningTree.PortStatus p) => p.Role switch
+    {
+        StpRole.Root => "Root", StpRole.Designated => "Desg", StpRole.Alternate => "Altn", _ => "Disb"
+    };
+    /// <summary>Cisco-like spanning-tree summary of this switch, computed from the current lab like the packet simulator.</summary>
+    public string ShowSpanningTree()
+    {
+        var bridge = new SpanningTree(lab).Bridge(device) ?? throw new InvalidOperationException("Power on the switch in the lab first.");
+        var root = lab.Devices.First(d => d.Kind == DeviceKind.Switch && d.Online && SpanningTree.Identity(d) == bridge.Root);
+        var lines = new List<string>
+        {
+            "Spanning tree enabled protocol rstp (one common tree for all VLANs)",
+            $"  Root ID    Priority    {bridge.Root.Priority}",
+            $"             Address     {bridge.Root.Address}",
+        };
+        if (bridge.IsRoot) lines.Add("             This bridge is the root");
+        else
+        {
+            lines.Add($"             Cost        {bridge.RootCost}");
+            lines.Add($"             Port        {bridge.RootPort!.Alias} ({root.Name} is root)");
+        }
+        lines.Add("");
+        lines.Add($"  Bridge ID  Priority    {bridge.Bridge.Priority}");
+        lines.Add($"             Address     {bridge.Bridge.Address}");
+        lines.Add("");
+        var rows = bridge.Ports.Where(p => lab.Links.Contains(p.Cable)).ToArray();
+        if (rows.Length == 0) { lines.Add("No ports. Connect a cable to the switch first."); return string.Join("\n", lines); }
+        lines.Add($"{"Interface",-12}{"Role",-5}{"Sts",-4}{"Cost",-10}{"Prio.Nbr",-9}Type");
+        lines.Add(new string('-', 50));
+        lines.AddRange(rows.Select(p => $"{p.Alias,-12}{Role(p),-5}{(p.Role == StpRole.Disabled ? "DIS" : p.Forwarding ? "FWD" : "BLK"),-4}{p.Cost,-10}{p.Id,-9}P2p{(p.Edge ? " Edge" : "")}"));
+        return string.Join("\n", lines);
+    }
+
+    void SetBridgePriority(int? priority)
+    {
+        RequireOnline();
+        if (!SpanningTree.ValidBridgePriority(priority))
+            throw new InvalidOperationException("Bridge priority must be 0 to 61440 in steps of 4096, such as 4096 or 28672.");
+        if (device.BridgePriority == priority) return;
+        device.BridgePriority = priority;
+        lab.Log(device.Name, $"Spanning-tree bridge priority {priority ?? SpanningTree.DefaultBridgePriority}.");
+    }
+    void SetPortStp(PortBinding port, int? cost, int? priority, bool setCost)
+    {
+        RequireOnline();
+        if (!Connected(port)) throw new InvalidOperationException("This port is no longer connected.");
+        var local = port.Cable.At(device.Id);
+        if (setCost)
+        {
+            if (!SpanningTree.ValidPortCost(cost)) throw new InvalidOperationException($"Port cost must be a whole number from 1 to {SpanningTree.MaxPortCost}.");
+            if (local.StpCost == cost) return;
+            local.StpCost = cost;
+            lab.Log(device.Name, $"{port.Alias}: spanning-tree cost {cost ?? SpanningTree.DefaultPortCost}.");
+        }
+        else
+        {
+            if (!SpanningTree.ValidPortPriority(priority)) throw new InvalidOperationException("Port priority must be 0 to 240 in steps of 16, such as 64 or 128.");
+            if (local.StpPriority == priority) return;
+            local.StpPriority = priority;
+            lab.Log(device.Name, $"{port.Alias}: spanning-tree port-priority {priority ?? SpanningTree.DefaultPortPriority}.");
+        }
+    }
+    static int Number(string text, string what) =>
+        int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value : throw new InvalidOperationException($"Enter the {what} as a whole number.");
 
     string Trunk(string? action, string list)
     {
@@ -213,6 +284,19 @@ public sealed class SwitchConsole
                 case ["show", "interfaces", "status"] when mode is Mode.User or Mode.Privileged: result = ShowStatus(); break;
                 case ["show", "vlan", "brief"] when mode is Mode.User or Mode.Privileged: result = ShowVlans(); break;
                 case ["show", "interfaces", "trunk"] when mode is Mode.User or Mode.Privileged: result = ShowTrunks(); break;
+                case ["show", "spanning-tree"] when mode is Mode.User or Mode.Privileged: result = ShowSpanningTree(); break;
+                case ["spanning-tree", "priority", var value] when mode == Mode.Configuration:
+                    SetBridgePriority(Number(value, "bridge priority")); result = $"Bridge priority {device.BridgePriority}."; break;
+                case ["no", "spanning-tree", "priority"] when mode == Mode.Configuration:
+                    SetBridgePriority(null); result = $"Bridge priority {SpanningTree.DefaultBridgePriority} (default)."; break;
+                case ["spanning-tree", "cost", var value] when mode == Mode.Interface:
+                    SetPortStp(selected!, Number(value, "port cost"), null, true); result = $"Port cost {selected!.Cable.At(device.Id).StpCost}."; break;
+                case ["no", "spanning-tree", "cost"] when mode == Mode.Interface:
+                    SetPortStp(selected!, null, null, true); result = $"Port cost {SpanningTree.DefaultPortCost} (default)."; break;
+                case ["spanning-tree", "port-priority", var value] when mode == Mode.Interface:
+                    SetPortStp(selected!, null, Number(value, "port priority"), false); result = $"Port priority {selected!.Cable.At(device.Id).StpPriority}."; break;
+                case ["no", "spanning-tree", "port-priority"] when mode == Mode.Interface:
+                    SetPortStp(selected!, null, null, false); result = $"Port priority {SpanningTree.DefaultPortPriority} (default)."; break;
                 case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
                 case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
                 case ["reload"] when mode==Mode.Privileged:

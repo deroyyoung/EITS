@@ -54,6 +54,31 @@ show running-config
 
 `switchport mode access` turns a trunk back into an access port, and `switchport trunk allowed vlan remove <list>` removes VLANs while keeping at least one. A trunk lists at most 128 VLANs. `show running-config` displays the current port settings; there is no separate startup configuration yet, so use the main window's **Save** to keep changes. There is no MAC address table yet: it will come from simulated frames per VLAN in a later change. This is a limited lab simulator, not a Cisco IOS shell; it never runs host commands or touches a real switch.
 
+### Rapid Spanning Tree
+
+Switches run a simulated Rapid Spanning Tree (RSTP, IEEE 802.1D-2004/802.1w) on any topology you build, so you can cable redundant links between switches without creating a loop. The switch with the lowest bridge ID (priority, then MAC address) becomes the root. Each other switch chooses as its **root port** the port with the lowest total path cost to the root. Ties are broken by the neighbor's bridge ID, then the neighbor's port ID. On each switch-to-switch link, the end with the better root path is the **designated** port. If the far end is that switch's root port, the link is part of the tree and both ends forward. Otherwise the link is redundant, and the far end is an **alternate** port that discards frames. Only root and designated ports forward. Ports facing routers, firewalls, PCs and servers are **edge** designated ports. A port whose cable or peer is down is **disabled**.
+
+The packet simulator uses the same tree: frames never leave or enter a discarding switch port, so pings and traces follow the tree through the root, not the shortest cable path. When a link or switch fails, the tree is recalculated on the next frame and an alternate port takes over. Restoring the link restores the original tree.
+
+```text
+show spanning-tree
+configure terminal
+spanning-tree priority 4096
+interface Gi1/0/2
+spanning-tree cost 40000
+spanning-tree port-priority 64
+end
+```
+
+`show spanning-tree` lists the root bridge, this switch's bridge ID, root cost and root port, and each port's role (`Root`, `Desg`, `Altn`, `Disb`), state (`FWD`, `BLK`, `DIS`), cost and `priority.number`. In global configuration mode, `spanning-tree priority <0-61440>` sets the bridge priority in steps of 4096; the default is 32768. On an interface, `spanning-tree cost <1-200000000>` sets the port's path cost; the default is 20000, the 802.1D-2004 value for the 1 Gb/s ports every simulated switch has. `spanning-tree port-priority <0-240>` sets the port priority in steps of 16; the default is 128. The `no` form of each command returns it to the default. These settings appear in `show running-config`, are part of `copy running-config startup-config` and `reload confirm`, and are kept when you save the lab. Labs without them save exactly as before.
+
+Simplifications in this first release ([Cisco STP reference](https://www.cisco.com/c/en/us/td/docs/switches/lan/c9000/lyr2-fwd/stp/stp-configuration-guide/m-stp.html)):
+
+- There is one common spanning tree for all VLANs, not per-VLAN (Rapid PVST+) or MST instances. A blocked trunk blocks every VLAN on it, so a VLAN that is allowed only on a blocked trunk is cut off. This is a real risk of a common tree.
+- Every switch-to-switch cable is a point-to-point link, and EITS allows only one cable between two devices. As a result there are no backup ports, and port priority only matters in the `show` output.
+- Convergence is immediate. The proposal/agreement handshake, timers, BPDU contents and topology-change flushing are not simulated.
+- Spanning tree cannot be turned off, and there is no BPDU guard, root guard or PortFast setting. Ports facing non-switch devices are always edge ports.
+
 ## Firewall workspace
 
 Double-click a firewall with **Connect cable** off, or select **Open firewall workspace** in its Configure inspector. Use **Rules** to add, update, reorder, or remove rules. The first matching rule wins; unmatched traffic is denied. Rules are stateless, so requests and replies must each be permitted. **Interfaces** shows the attached cables, addresses, and link state. **Trace** runs a read-only simulation between two devices in the lab. Save the lab to keep rule changes.
