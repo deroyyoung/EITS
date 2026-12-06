@@ -50,7 +50,7 @@ jobs:
             Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
           }
           Expand-VerifiedZip 'https://www.python.org/ftp/python/3.14.6/python-3.14.6-embed-amd64.zip' 'df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c' 'python'
-          Expand-VerifiedZip 'https://downloads.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip' 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1' 'nsis'
+          Expand-VerifiedZip 'https://netix.dl.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip' 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1' 'nsis'
           & (Join-Path $tools 'python\python.exe') scripts/make-uninstall-manifest.py $publish $manifest
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $nsis = Join-Path $tools 'nsis\nsis-3.11\makensis.exe'
