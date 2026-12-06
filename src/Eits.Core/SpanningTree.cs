@@ -73,8 +73,11 @@ public sealed class SpanningTree
         PortId Pid(Guid sw, Link l) => new(l.At(sw).StpPriority ?? DefaultPortPriority,
             Array.IndexOf(numbered[sw], Bundle(sw, l) is { } b && b.Active.Contains(l) ? b.Members[0].Cable : l) + 1);
         // A channel-group member that cannot bundle carries nothing, so spanning tree treats it as down.
+        // So is a port that port security has err-disabled.
+        var security = new PortSecurity(lab);
         bool Up(Link l) => l.Enabled && l.PortA.Enabled && l.PortB.Enabled && lab.Get(l.A).Online && lab.Get(l.B).Online &&
-            channels.Forwards(lab.Get(l.A), l) && channels.Forwards(lab.Get(l.B), l);
+            channels.Forwards(lab.Get(l.A), l) && channels.Forwards(lab.Get(l.B), l) &&
+            !security.ErrDisabled(lab.Get(l.A), l) && !security.ErrDisabled(lab.Get(l.B), l);
         bool Trunked(Link l) => ids.ContainsKey(l.A) && ids.ContainsKey(l.B) && Up(l);
 
         // Best root priority vector each bridge has heard: (root ID, root path cost, sender bridge ID, sender port ID,

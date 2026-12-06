@@ -118,6 +118,35 @@ Simplifications:
 - Source-MAC load balancing is the only method; there is no `port-channel load-balance` command. Capacity is informational, because the simulator does not model bandwidth or congestion.
 - The canvas draws parallel cables on top of each other. Use the switch workspace's ports and CLI to tell them apart.
 
+### Port security
+
+A secured switch access port accepts frames only from approved MAC addresses. Each host's simulated MAC is shown by `ipconfig /all` on that PC.
+
+```text
+configure terminal
+interface Gi1/0/3
+switchport port-security
+switchport port-security maximum 2
+switchport port-security violation restrict
+switchport port-security mac-address 0201.a2b3.c4d5
+end
+show port-security
+show port-security address
+show port-security interface Gi1/0/3
+```
+
+- `switchport port-security` turns it on. Only access ports outside a port-channel can be secured. A secured port can't become a trunk or join a channel group until you use `no switchport port-security`, which also clears its addresses and counters.
+- `maximum <1-64>` sets how many addresses the port accepts (default 1). Static addresses from `mac-address` count toward it. Other addresses are learned as **SecureDynamic** in the order their traffic arrives, until the port is full. The CLI accepts `0201.a2b3.c4d5`, `02-01-A2-B3-C4-D5` or `02:01:a2:b3:c4:d5`. Multicast, broadcast and all-zero addresses are rejected.
+- A frame from any other address is a violation. `protect` drops it silently. `restrict` drops it and increases the violation count. `shutdown` (the default) also **err-disables** the port, so it carries nothing until you enter `shutdown`, then `no shutdown`. Bringing the port down this way also forgets its learned addresses. `show interfaces status` and the Ports tab show `err-disabled`. Spanning tree and the far switch treat the cable as down. Violations are written to the lab log.
+
+Only a console ping or other command that sends traffic learns addresses or records violations. Checks, graders and the packet simulator see the current state without changing it. A failed ping explains when port security dropped the frame or the port is err-disabled. Port-security settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before.
+
+Simplifications:
+
+- Learned addresses, violation counts and the err-disabled state are runtime state. Saving and reopening the lab or `reload confirm` clears them. `sticky` learning, aging and automatic err-disable recovery are not simulated.
+- One secure address list covers the port; there are no per-VLAN or voice-VLAN limits.
+- The usual violation is more hosts behind a secured port than its maximum, for example a small switch plugged into a desk port, or a static address that doesn't match the attached host.
+
 ## Firewall workspace
 
 Double-click a firewall with **Connect cable** off, or select **Open firewall workspace** in its Configure inspector. Use **Rules** to add, update, reorder, or remove rules. The first matching rule wins; unmatched traffic is denied. Rules are stateless, so requests and replies must each be permitted. **Interfaces** shows the attached cables, addresses, and link state. **Trace** runs a read-only simulation between two devices in the lab. Save the lab to keep rule changes.
@@ -174,7 +203,7 @@ Open **Branch outage** to pick up incident INC-1042. Sales cannot open the inter
 ## What this version simulates
 
 - Ethernet links and ports, drag-and-drop, six device types, zoom, and save/open.
-- Static IPv4/IPv6 prefixes and default gateways, access VLANs and tagged switch trunks, EtherChannel/LACP port-channels between switches, connected/static routes, ordered stateless ACLs, and ICMP trace with failure and return path.
+- Static IPv4/IPv6 prefixes and default gateways, access VLANs and tagged switch trunks, EtherChannel/LACP port-channels between switches, switch port security, connected/static routes, ordered stateless ACLs, and ICMP trace with failure and return path.
 - Windows Server: domain promotion, users/groups/membership/computers/flat OUs, join and sign-in, A/AAAA DNS, IPv4 DHCP address assignment, OU-scoped policy display, and share and NTFS allow/deny checks.
 - Simulated CMD and PowerShell-style commands, event log, guided Sales, Routing, DNS/DHCP, Services, and Branch outage labs, automatic objective grading.
 
