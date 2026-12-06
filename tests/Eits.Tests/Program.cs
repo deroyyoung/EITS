@@ -38,6 +38,11 @@ var tests = new (string Name,Action Test)[] {
     ("RSTP root path cost past the 32-bit signed range still prefers the cheaper route",RstpLongPathCost),
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
+    ("EtherChannel bundles parallel switch cables, balances by source MAC and survives member loss",LacpBundle),
+    ("EtherChannel suspends mode, VLAN and neighbor mismatches and configures port-channels as one",LacpMismatch),
+    ("EtherChannel CLI rejects bad groups, mixed modes and oversized bundles without changing the lab",LacpRejects),
+    ("EtherChannel settings save, reopen, reload from startup-config and reject bad lab files",LacpPersistence),
+    ("RSTP treats a port-channel as one port with a bandwidth-based cost and fails over around it",LacpSpanningTree),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
@@ -2005,4 +2010,270 @@ static void RstpPersistence()
     var routerJson=Persistence.Encode(l);var rIndex=l.Devices.IndexOf(router);
     Reject(()=>Persistence.Decode(Edit(routerJson,n=>n["Devices"]![rIndex]!["StartupConfig"]!["BridgePriority"]=4096)));
     Reject(()=>Persistence.Decode(Edit(routerJson,n=>n["Devices"]![rIndex]!["StartupConfig"]!["Ports"]![0]!["StpCost"]=20000)));
+}
+
+// --- LACP/EtherChannel (#40) ---
+static (LabState l,Device s1,Device s2,Device[] pcs,Device srv,Link m1,Link m2) LacpLab()
+{
+    // SW01 and SW02 share two parallel cables (Gi1/0/1 and Gi1/0/2 on each switch). Four PCs on SW01, SRV01 on SW02, all VLAN 1.
+    var l=new LabState();
+    var s1=l.Add(DeviceKind.Switch,0,0);var s2=l.Add(DeviceKind.Switch,0,0);
+    var m1=l.Connect(s1,s2);var m2=l.Connect(s1,s2);
+    var pcs=Enumerable.Range(1,4).Select(i=>{var pc=l.Add(DeviceKind.Computer,0,0);pc.Network.IPv4=$"10.40.0.{10+i}";l.Connect(pc,s1);return pc;}).ToArray();
+    var srv=l.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.40.0.100";l.Connect(srv,s2);
+    return(l,s1,s2,pcs,srv,m1,m2);
+}
+static string[] Cli(LabState l,Device sw,params string[] lines)
+{
+    var cli=new SwitchConsole(l,sw);
+    return lines.Select(line=>{var r=cli.Execute(line);if(!r.Succeeded)throw new Exception($"{line}: {r.Text}");return r.Text;}).ToArray();
+}
+static void Bundle(LabState l,Device sw,string mode,params string[] ports)
+{
+    // A group keeps one mode, so ports leave it first and then rejoin with the new mode, as on a real switch.
+    var cli=new SwitchConsole(l,sw);
+    foreach(var line in new[]{"enable","configure terminal"})T(cli.Execute(line).Succeeded);
+    foreach(var p in ports){T(cli.Execute($"interface {p}").Succeeded);cli.Execute("no channel-group");}
+    foreach(var p in ports){T(cli.Execute($"interface {p}").Succeeded);var r=cli.Execute($"channel-group 1 mode {mode}");T(r.Succeeded,r.Text);}
+}
+static string Summary(LabState l,Device sw)=>Cli(l,sw,"show etherchannel summary")[0];
+static string Detail(LabState l,Device sw)=>Cli(l,sw,"show etherchannel detail")[0];
+/// <summary>The cable a ping's outbound frame used to reach <paramref name="sw"/>.</summary>
+static Guid? Arrival(PacketResult r,Device sw)=>r.Steps.First(s=>s.DeviceId==sw.Id).CableId;
+static void LacpBundle()
+{
+    var(l,s1,s2,pcs,srv,m1,m2)=LacpLab();
+    var engine=new NetworkEngine(l);
+    // Unbundled parallel cables form a loop that spanning tree breaks; nothing is a port-channel yet.
+    T(engine.Send(pcs[0],srv.Network.IPv4).Success);
+    T(Summary(l,s1).StartsWith("No port-channels",StringComparison.Ordinal));
+    Bundle(l,s1,"active","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"passive","Gi1/0/1","Gi1/0/2");
+    var summary=Summary(l,s1);
+    T(summary.Contains("Po1(SU)")&&summary.Contains("LACP")&&summary.Contains("2 Gb/s")&&summary.Contains("Gi1/0/1(P) Gi1/0/2(P)"),summary);
+    T(Detail(l,s2).Contains($"partner {s1.Name} Po1"),Detail(l,s2));
+    var channel=new EtherChannel(l);
+    foreach(var pc in pcs)
+    {
+        // Each sender stays on the member its MAC picks: the last MAC byte modulo the bundled members, in port order.
+        var mac=AdapterMac.Of(engine.Interfaces(pc).Single());
+        var expected=new[]{m1,m2}[Convert.ToByte(mac[^2..],16)%2];
+        Eq(expected,channel.Egress(s1,m1,mac));Eq(expected,channel.Egress(s1,m2,mac));
+        var first=engine.Send(pc,srv.Network.IPv4);var again=engine.Send(pc,srv.Network.IPv4);
+        T(first.Success&&again.Success,first.Message);
+        Eq<Guid?>(expected.Id,Arrival(first,s2));Eq<Guid?>(expected.Id,Arrival(again,s2));
+        T(first.Steps.Any(s=>s.DeviceId==s2.Id&&s.Description.Contains("Po1")));
+    }
+    // Losing one member halves capacity; every sender moves to the survivor and keeps working.
+    m1.Enabled=false;
+    summary=Summary(l,s1);
+    T(summary.Contains("Po1(SU)")&&summary.Contains("1 Gb/s")&&summary.Contains("Gi1/0/1(D) Gi1/0/2(P)"),summary);
+    foreach(var pc in pcs){var r=engine.Send(pc,srv.Network.IPv4);T(r.Success,r.Message);Eq<Guid?>(m2.Id,Arrival(r,s2));}
+    // A member shut down at the far end counts as down too.
+    m1.Enabled=true;Cli(l,s2,"enable","configure terminal","interface Gi1/0/2","shutdown","end");
+    T(Summary(l,s1).Contains("Gi1/0/1(P) Gi1/0/2(D)"));
+    foreach(var pc in pcs)Eq<Guid?>(m1.Id,Arrival(engine.Send(pc,srv.Network.IPv4),s2));
+    // With every member down the port-channel is down and nothing crosses it.
+    m1.Enabled=false;
+    summary=Summary(l,s1);T(summary.Contains("Po1(SD)")&&summary.Contains("0 Gb/s"),summary);
+    T(!engine.Send(pcs[0],srv.Network.IPv4).Success);
+    m1.Enabled=true;Cli(l,s2,"enable","configure terminal","interface Gi1/0/2","no shutdown","end");
+    T(Summary(l,s1).Contains("Gi1/0/1(P) Gi1/0/2(P)"));
+    T(pcs.All(pc=>engine.Send(pc,srv.Network.IPv4).Success));
+    // A ninth cable between the same two switches is refused; other pairs still get only one cable.
+    for(var i=2;i<EtherChannel.MaxMembers;i++)l.Connect(s1,s2);
+    Reject(()=>l.Connect(s1,s2));Reject(()=>l.Connect(pcs[0],s1));
+}
+static void LacpMismatch()
+{
+    var(l,s1,s2,pcs,srv,m1,m2)=LacpLab();
+    var engine=new NetworkEngine(l);
+    bool Ping()=>engine.Send(pcs[0],srv.Network.IPv4).Success;
+    // Static "on" needs "on" at the far end: against LACP both members suspend and the only path is gone.
+    Bundle(l,s1,"on","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"active","Gi1/0/1","Gi1/0/2");
+    T(Summary(l,s1).Contains("Po1(SD)")&&Summary(l,s1).Contains("Gi1/0/1(s) Gi1/0/2(s)"));
+    T(Detail(l,s1).Contains("mode mismatch: static on here, LACP active on"),Detail(l,s1));
+    T(!Ping());
+    // Two passive ends never start negotiation.
+    Bundle(l,s1,"passive","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"passive","Gi1/0/1","Gi1/0/2");
+    T(Detail(l,s2).Contains("both ends are LACP passive"));T(!Ping());
+    // Static on at both ends bundles without LACP.
+    Bundle(l,s1,"on","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"on","Gi1/0/1","Gi1/0/2");
+    var summary=Summary(l,s1);T(summary.Contains("Po1(SU)")&&summary.Contains(" -  ")&&summary.Contains("2 Gb/s"),summary);T(Ping());
+    // A member whose VLAN settings differ from the group's first member suspends; the rest keep forwarding.
+    Bundle(l,s1,"active","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"active","Gi1/0/1","Gi1/0/2");
+    var reply=Cli(l,s1,"enable","configure terminal","interface Gi1/0/2","switchport access vlan 10","end");
+    T(Detail(l,s1).Contains("Gi1/0/2  suspended: VLAN settings differ from Gi1/0/1"),Detail(l,s1));
+    T(Detail(l,s2).Contains($"suspended: {s1.Name}'s VLAN settings differ from its other members"),Detail(l,s2));
+    T(Summary(l,s1).Contains("1 Gb/s"));
+    foreach(var pc in pcs){var r=engine.Send(pc,srv.Network.IPv4);T(r.Success,r.Message);Eq<Guid?>(m1.Id,Arrival(r,s2));}
+    // Configuring the port-channel interface changes every member at once, so the bundle is consistent again.
+    Cli(l,s1,"enable","configure terminal","interface port-channel 1","switchport access vlan 1","switchport trunk allowed vlan 1,10","end");
+    Cli(l,s2,"enable","configure terminal","interface Po1","switchport trunk allowed vlan 1,10","end");
+    foreach(var sw in new[]{s1,s2})foreach(var m in new[]{m1,m2})Eq("1,10",string.Join(",",m.At(sw.Id).TaggedVlans));
+    T(Summary(l,s1).Contains("Gi1/0/1(P) Gi1/0/2(P)"));
+    var running=Cli(l,s1,"enable","show running-config")[1];
+    T(running.Contains(" channel-group 1 mode active")&&running.Contains("interface Port-channel1")&&running.Contains($" description to {s2.Name}"),running);
+    // Trunk add/remove through the port-channel stays all-or-nothing.
+    Cli(l,s1,"enable","configure terminal","interface port-channel1","switchport trunk allowed vlan add 20","end");
+    Eq("1,10,20",string.Join(",",m2.At(s1.Id).TaggedVlans));
+    Cli(l,s1,"enable","configure terminal","interface port-channel1","switchport trunk allowed vlan remove 20","shutdown","end");
+    T(!m1.At(s1.Id).Enabled&&!m2.At(s1.Id).Enabled&&Summary(l,s1).Contains("Po1(SD)"));
+    Cli(l,s1,"enable","configure terminal","interface port-channel1","no shutdown","end");
+    T(Ping());
+    // A member that reaches a different switch than the bundle's partner suspends.
+    var s3=l.Add(DeviceKind.Switch,0,0);var stray=l.Connect(s1,s3);
+    var joined=Cli(l,s1,"enable","configure terminal","interface Gi1/0/7","channel-group 1 mode active");
+    T(joined[3].Contains("Suspended") && joined[3].Contains($"{s3.Name}'s port is not in a channel group"),joined[3]);
+    Bundle(l,s3,"active","Gi1/0/1");
+    T(Detail(l,s1).Contains($"Gi1/0/7  suspended: connects to {s3.Name}, but Po1 pairs with {s2.Name}"),Detail(l,s1));
+    T(Detail(l,s3).Contains($"pairs with another switch"),Detail(l,s3));
+    T(Ping());
+    // A channel group facing a PC suspends, cutting that PC off.
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/3","channel-group 2 mode on","end");
+    T(Detail(l,s1).Contains($"suspended: {pcs[0].Name} is not a switch"));
+    T(!Ping());T(engine.Send(pcs[1],srv.Network.IPv4).Success);
+    var left=Cli(l,s1,"enable","configure terminal","interface Gi1/0/3","no channel-group","end");
+    T(left[3].Contains("left Port-channel2"));T(Ping());
+}
+static void LacpRejects()
+{
+    var(l,s1,s2,_,_,_,_)=LacpLab();
+    Bundle(l,s1,"active","Gi1/0/1");
+    var before=Persistence.Encode(l);
+    var cli=new SwitchConsole(l,s1);
+    foreach(var line in new[]{"enable","configure terminal"})T(cli.Execute(line).Succeeded);
+    foreach(var bad in new[]{"interface po2","interface port-channel 0","interface port-channel 65","interface port-channelx"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    T(cli.Execute("interface Gi1/0/2").Succeeded);
+    foreach(var bad in new[]{"channel-group 0 mode active","channel-group 65 mode active","channel-group 1 mode desirable",
+        "channel-group 1 mode passive","channel-group 1 mode on","no channel-group x"})
+    {var r=cli.Execute(bad);T(!r.Succeeded,bad);}
+    T(cli.Execute("channel-group 1 mode passive").Text.Contains("uses LACP active"));
+    T(cli.Execute("interface Gi1/0/3").Succeeded);T(cli.Execute("no channel-group").Text.Contains("not in a channel group"));
+    T(cli.Execute("interface port-channel 1").Succeeded);
+    T(cli.Execute("channel-group 1 mode active").Text.Contains("physical port"));
+    T(cli.Execute("no channel-group").Text.Contains("physical port"));
+    T(cli.Execute("switchport trunk allowed vlan remove 10").Text.Contains("access mode"));
+    T(cli.Execute("?").Text.Contains("every member port"));
+    Eq(before,Persistence.Encode(l));
+    // A console opened before a cable was added still checks the whole switch, so the saved lab stays valid.
+    var stale=new SwitchConsole(l,s1);foreach(var line in new[]{"enable","configure terminal","interface Gi1/0/2"})T(stale.Execute(line).Succeeded);
+    l.Connect(s1,s2);Cli(l,s1,"enable","configure terminal","interface Gi1/0/7","channel-group 9 mode on","end");
+    var mixed=stale.Execute("channel-group 9 mode active");T(!mixed.Succeeded&&mixed.Text.Contains("uses static on"),mixed.Text);
+    T(stale.Execute("end").Succeeded);T(stale.Execute("show etherchannel detail").Text.Contains("Gi1/0/7"));
+    Persistence.Decode(Persistence.Encode(l));
+    // Nine ports may not share a group: the ninth is refused.
+    var hub=l.Add(DeviceKind.Switch,0,0);
+    for(var i=0;i<EtherChannel.MaxMembers+1;i++){var far=l.Add(DeviceKind.Switch,0,0);l.Connect(hub,far);}
+    var hubCli=new SwitchConsole(l,hub);T(hubCli.Execute("enable").Succeeded);T(hubCli.Execute("configure terminal").Succeeded);
+    for(var i=1;i<=EtherChannel.MaxMembers;i++){T(hubCli.Execute($"interface Gi1/0/{i}").Succeeded);T(hubCli.Execute("channel-group 5 mode on").Succeeded);}
+    T(hubCli.Execute($"interface Gi1/0/{EtherChannel.MaxMembers+1}").Succeeded);
+    T(hubCli.Execute("channel-group 5 mode on").Text.Contains("already has 8 member ports"));
+    Persistence.Decode(Persistence.Encode(l));
+}
+static void LacpPersistence()
+{
+    // Labs without port-channels keep exactly their old file shape.
+    var(plain,_,_,_,_,_,_)=LacpLab();
+    T(!Persistence.Encode(plain).Contains("Channel",StringComparison.Ordinal));
+    var(l,s1,s2,pcs,srv,m1,m2)=LacpLab();
+    Bundle(l,s1,"active","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"passive","Gi1/0/1","Gi1/0/2");
+    var text=Persistence.Encode(l);
+    T(text.Contains("\"ChannelMode\": \"Passive\""),text);
+    var copy=Persistence.Decode(text);var c1=copy.Get(s1.Id);
+    Eq(Summary(l,s1),Summary(copy,c1));
+    T(new NetworkEngine(copy).Send(copy.Get(pcs[3].Id),srv.Network.IPv4).Success);
+    // Startup-config keeps channel groups; reload restores them by cable identity.
+    var saved=Cli(l,s1,"enable","copy running-config startup-config","show startup-config");
+    T(saved[2].Contains(" channel-group 1 mode active"),saved[2]);
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group","end");
+    T(Summary(l,s1).StartsWith("No port-channels"));
+    var reopened=Persistence.Decode(Persistence.Encode(l));var r1=reopened.Get(s1.Id);
+    T(Cli(reopened,r1,"enable","reload confirm")[1].Contains("Restored"));
+    T(Summary(reopened,r1).Contains("Gi1/0/1(P) Gi1/0/2(P)"),Summary(reopened,r1));
+    // A reload whose saved groups would clash with a newer port's mode changes nothing.
+    var r2=reopened.Get(s2.Id);var extra=reopened.Links.Single(x=>x.Id==m1.Id);
+    Cli(reopened,r1,"enable","configure terminal","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group","end");
+    var newer=reopened.Connect(r1,r2);
+    Cli(reopened,r1,"enable","configure terminal","interface Gi1/0/7","channel-group 1 mode on","end");
+    var clash=new SwitchConsole(reopened,r1);T(clash.Execute("enable").Succeeded);
+    var refused=clash.Execute("reload confirm");T(!refused.Succeeded&&refused.Text.Contains("conflict"),refused.Text);
+    T(extra.At(r1.Id).ChannelGroup is null&&newer.At(r1.Id).ChannelMode==ChannelMode.On);
+    // Bad lab files are rejected when opened.
+    void Bad(Action<LabState> edit)
+    {
+        var(lab,a,b,_,_,x,y)=LacpLab();
+        Bundle(lab,a,"active","Gi1/0/1","Gi1/0/2");Bundle(lab,b,"active","Gi1/0/1","Gi1/0/2");
+        Persistence.Decode(Persistence.Encode(lab));
+        edit(lab);
+        Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    }
+    Bad(lab=>lab.Links[0].PortA.ChannelGroup=0);
+    Bad(lab=>lab.Links[0].PortA.ChannelGroup=EtherChannel.MaxGroup+1);
+    Bad(lab=>lab.Links[0].PortA.ChannelMode=null);
+    Bad(lab=>{lab.Links[0].PortA.ChannelGroup=null;});
+    Bad(lab=>lab.Links[1].PortA.ChannelMode=ChannelMode.Passive);
+    Bad(lab=>lab.Links[2].At(lab.Links[2].A).ChannelGroup=1);
+    Bad(lab=>{var p=lab.Links[2].At(lab.Links[2].A);p.ChannelGroup=3;p.ChannelMode=ChannelMode.On;});
+    Bad(lab=>{var pc=lab.Devices.First(d=>d.Kind==DeviceKind.Computer);var sw=lab.Devices.First(d=>d.Kind==DeviceKind.Switch);lab.Links.Add(new Link{A=pc.Id,B=sw.Id});});
+    Bad(lab=>{var a=lab.Devices[0];var b=lab.Devices[1];for(var i=0;i<7;i++)lab.Links.Add(new Link{A=a.Id,B=b.Id});});
+    Bad(lab=>{var r=lab.Add(DeviceKind.Router,0,0);var sw=lab.Devices[0];var k=lab.Connect(r,sw);k.At(r.Id).ChannelGroup=1;k.At(r.Id).ChannelMode=ChannelMode.On;});
+    Bad(lab=>{var sw=lab.Devices[0];var ports=lab.Links.Where(k=>k.Has(sw.Id)).Select(k=>k.Id).ToList();
+        sw.StartupConfig=new(sw.Name,[new(ports[0],true,1,[],new()){ChannelGroup=1,ChannelMode=ChannelMode.On},new(ports[1],true,1,[],new()){ChannelGroup=1,ChannelMode=ChannelMode.Active}],[]);});
+    Bad(lab=>{var sw=lab.Devices[0];sw.StartupConfig=new(sw.Name,[new(lab.Links[0].Id,true,1,[],new()){ChannelGroup=1}],[]);});
+    Bad(lab=>{var r=lab.Add(DeviceKind.Router,0,0);var k=lab.Connect(r,lab.Devices[0]);r.StartupConfig=new(r.Name,[new(k.Id,true,1,[],new()){ChannelGroup=1,ChannelMode=ChannelMode.On}],[]);});
+    // Enum values must be one declared name, not a number.
+    var numeric=Persistence.Encode(l).Replace("\"ChannelMode\": \"Passive\"","\"ChannelMode\": \"1\"");
+    T(numeric!=Persistence.Encode(l));Reject(()=>Persistence.Decode(numeric));
+    Reject(()=>Persistence.Decode(Persistence.Encode(l).Replace("\"ChannelMode\": \"Passive\"","\"ChannelMode\": 1")));
+}
+static void LacpSpanningTree()
+{
+    // SW01 is root. SW01-SW02 has two parallel cables; SW01-SW03 and SW02-SW03 one each. PC01 on SW02, SRV01 on SW01.
+    var l=new LabState();
+    var s1=l.Add(DeviceKind.Switch,0,0);var s2=l.Add(DeviceKind.Switch,0,0);var s3=l.Add(DeviceKind.Switch,0,0);
+    s1.BridgePriority=4096;
+    var m1=l.Connect(s1,s2);var m2=l.Connect(s1,s2);var l13=l.Connect(s1,s3);var l23=l.Connect(s2,s3);
+    var pc=l.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.40.1.10";l.Connect(pc,s2);
+    var srv=l.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.40.1.100";l.Connect(srv,s1);
+    var engine=new NetworkEngine(l);
+    // Unbundled, the second parallel cable is a redundant link: SW02 keeps one as root port and blocks the other.
+    var stp=new SpanningTree(l);
+    T(stp.Forwards(s2,m1)&&!stp.Forwards(s2,m2)&&stp.Forwards(s1,m2));
+    Eq(StpRole.Alternate,stp.Bridge(s2)!.Ports.Single(p=>p.Cable==m2).Role);
+    // Bundled, both cables are one port-channel: one root port at half the cost, and both members forward.
+    Bundle(l,s1,"active","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"active","Gi1/0/1","Gi1/0/2");
+    stp=new SpanningTree(l);var b2=stp.Bridge(s2)!;
+    Eq("Po1",b2.RootPort!.Alias);Eq(10000L,b2.RootCost);Eq(10000,b2.RootPort.Cost);
+    T(stp.Forwards(s2,m1)&&stp.Forwards(s2,m2)&&stp.Forwards(s1,m1)&&stp.Forwards(s1,m2));
+    T(!b2.Ports.Any(p=>p.Alias is "Gi1/0/1" or "Gi1/0/2"));
+    var shown=Cli(l,s2,"show spanning-tree")[0];
+    T(shown.Contains("Port        Po1")&&shown.Contains("Po1         Root FWD 10000"),shown);
+    // SW02 now has the cheaper path, so SW03's end of SW02-SW03 is the one that blocks.
+    T(stp.Forwards(s2,l23)&&!stp.Forwards(s3,l23));
+    var r=engine.Send(pc,srv.Network.IPv4);T(r.Success,r.Message);T(r.Steps.All(x=>x.DeviceId!=s3.Id));
+    // Losing one member raises the bundle cost to a single link's; losing both moves SW02's root port to SW03.
+    m1.Enabled=false;stp=new SpanningTree(l);
+    Eq(20000L,stp.Bridge(s2)!.RootCost);Eq("Po1",stp.Bridge(s2)!.RootPort!.Alias);
+    Eq(StpRole.Disabled,stp.Bridge(s2)!.Ports.Single(p=>p.Cable==m1).Role);
+    m2.Enabled=false;stp=new SpanningTree(l);
+    Eq(l23,stp.Bridge(s2)!.RootPort!.Cable);Eq(40000L,stp.Bridge(s2)!.RootCost);
+    r=engine.Send(pc,srv.Network.IPv4);T(r.Success,r.Message);T(r.Steps.Any(x=>x.DeviceId==s3.Id));
+    m1.Enabled=m2.Enabled=true;
+    // A spanning-tree cost set on the port-channel applies to every member and can push the bundle to alternate.
+    Cli(l,s2,"enable","configure terminal","interface port-channel 1","spanning-tree cost 50000","end");
+    T(m1.At(s2.Id).StpCost==50000&&m2.At(s2.Id).StpCost==50000);
+    stp=new SpanningTree(l);b2=stp.Bridge(s2)!;
+    Eq(l23,b2.RootPort!.Cable);Eq(StpRole.Alternate,b2.Ports.Single(p=>p.Alias=="Po1").Role);
+    T(!stp.Forwards(s2,m1)&&!stp.Forwards(s2,m2));
+    r=engine.Send(pc,srv.Network.IPv4);T(r.Success,r.Message);T(r.Steps.Any(x=>x.DeviceId==s3.Id));
+    Cli(l,s2,"enable","configure terminal","interface Po1","no spanning-tree cost","end");
+    // A member that cannot bundle is disabled for spanning tree rather than counted as a loop.
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/2","switchport access vlan 30","end");
+    stp=new SpanningTree(l);b2=stp.Bridge(s2)!;
+    Eq(StpRole.Disabled,b2.Ports.Single(p=>p.Cable==m2).Role);Eq("Po1",b2.RootPort!.Alias);Eq(20000L,b2.RootCost);
+    T(Cli(l,s2,"show spanning-tree")[0].Contains("Gi1/0/2     Disb DIS"));
+    // Everything still saves and reopens.
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    Eq("Po1",new SpanningTree(copy).Bridge(copy.Get(s2.Id))!.RootPort!.Alias);
 }

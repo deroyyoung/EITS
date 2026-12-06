@@ -48,7 +48,10 @@ public static class Persistence
         var switches=lab.Devices.Where(d=>d.Kind==DeviceKind.Switch).Select(d=>d.Id).ToHashSet();
         if (lab.Links.Any(l => l is null || l.Id == Guid.Empty || l.A == l.B || !ids.Contains(l.A) || !ids.Contains(l.B) || !ValidPort(l.PortA,routers.Contains(l.A),switches.Contains(l.A)) || !ValidPort(l.PortB,routers.Contains(l.B),switches.Contains(l.B))) ||
             lab.Links.Select(l => l.Id).Distinct().Count() != lab.Links.Count ||
-            lab.Links.Select(l => l.A.CompareTo(l.B) <= 0 ? (l.A,l.B) : (l.B,l.A)).Distinct().Count() != lab.Links.Count ||
+            // Only switch pairs may have parallel cables (EtherChannel members), and at most EtherChannel.MaxMembers of them.
+            lab.Links.GroupBy(l => l.A.CompareTo(l.B) <= 0 ? (l.A,l.B) : (l.B,l.A)).Any(g => g.Count() > 1 &&
+                (g.Count() > EtherChannel.MaxMembers || !switches.Contains(g.Key.Item1) || !switches.Contains(g.Key.Item2))) ||
+            lab.Devices.Any(d => !EtherChannel.ValidPorts(lab.Links.Where(l => l.Has(d.Id)).Select(l => (l.At(d.Id).ChannelGroup,l.At(d.Id).ChannelMode)),d.Kind == DeviceKind.Switch)) ||
             lab.Devices.Any(d => !d.IsGateway && d.Kind != DeviceKind.Switch && lab.Links.Count(l => l.Has(d.Id)) > 1) ||
             lab.Events.Any(e => e is null || e.Source is null || e.Message is null))
             throw new InvalidDataException("Lab contains an invalid cable or log entry.");

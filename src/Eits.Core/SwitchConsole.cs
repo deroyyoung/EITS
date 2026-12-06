@@ -26,6 +26,7 @@ public sealed class SwitchConsole
     readonly PortBinding[] ports;
     Mode mode;
     PortBinding? selected;
+    int? channel;
 
     public SwitchConsole(LabState lab, Device device)
     {
@@ -42,12 +43,15 @@ public sealed class SwitchConsole
     });
     public string Help => mode switch
     {
-        Mode.User => "enable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | ?",
-        Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi1/0/n> | spanning-tree priority <0-61440> | no spanning-tree priority | exit | end | ?",
+        Mode.User => "enable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | ?",
+        Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.Configuration => "interface <Gi1/0/n> | interface port-channel <1-64> | spanning-tree priority <0-61440> | no spanning-tree priority | exit | end | ?",
+        _ when channel is not null => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
+             "switchport trunk allowed vlan add|remove <list> | spanning-tree cost <1-200000000> | spanning-tree port-priority <0-240> | " +
+             "no spanning-tree cost | no spanning-tree port-priority | shutdown | no shutdown | exit | end | ? (applies to every member port)",
         _ => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
              "switchport trunk allowed vlan add|remove <list> | spanning-tree cost <1-200000000> | spanning-tree port-priority <0-240> | " +
-             "no spanning-tree cost | no spanning-tree port-priority | shutdown | no shutdown | exit | end | ?"
+             "no spanning-tree cost | no spanning-tree port-priority | channel-group <1-64> mode active|passive|on | no channel-group | shutdown | no shutdown | exit | end | ?"
     };
 
     bool Connected(PortBinding p) => lab.Links.Contains(p.Cable);
@@ -76,6 +80,59 @@ public sealed class SwitchConsole
         if (alias.StartsWith(full, StringComparison.OrdinalIgnoreCase)) alias = "Gi" + alias[full.Length..];
         return ports.FirstOrDefault(p => p.Alias.Equals(alias, StringComparison.OrdinalIgnoreCase) && Connected(p))
             ?? throw new InvalidOperationException("Interface not found. Connect a cable and use show interfaces status to see available ports.");
+    }
+    static int Group(string text) =>
+        int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var id) && id is >= 1 and <= EtherChannel.MaxGroup
+            ? id : throw new InvalidOperationException($"Channel group numbers must be whole numbers from 1 to {EtherChannel.MaxGroup}.");
+    /// <summary>Accepts Po1, port-channel1 and Port-channel1 as one token.</summary>
+    static int? ChannelAlias(string alias) =>
+        alias.StartsWith("port-channel", StringComparison.OrdinalIgnoreCase) ? Group(alias["port-channel".Length..]) :
+        alias.StartsWith("po", StringComparison.OrdinalIgnoreCase) ? Group(alias[2..]) : null;
+    PortBinding[] Members(int group) => ports.Where(p => Connected(p) && p.Cable.At(device.Id).ChannelGroup == group).ToArray();
+    int SelectChannel(int group)
+    {
+        if (Members(group).Length == 0)
+            throw new InvalidOperationException($"Port-channel{group} does not exist. Add ports to it with channel-group {group} mode active|passive|on.");
+        return group;
+    }
+    /// <summary>The ports an interface-mode command edits: the selected port, or every member of the selected port-channel.</summary>
+    PortBinding[] Targets()
+    {
+        if (channel is not int group) return [selected!];
+        var members = Members(group);
+        return members.Length > 0 ? members : throw new InvalidOperationException($"Port-channel{group} has no member ports left.");
+    }
+    PortBinding Physical() => channel is null ? selected! :
+        throw new InvalidOperationException("Use channel-group on a physical port, such as interface Gi1/0/1.");
+    public IReadOnlyList<EtherChannel.Bundle> Channels() => new EtherChannel(lab).Bundles(device);
+
+    string SetChannel(PortBinding port, int? group, ChannelMode? channelMode)
+    {
+        RequireOnline();
+        if (!Connected(port)) throw new InvalidOperationException("This port is no longer connected.");
+        var local = port.Cable.At(device.Id);
+        if (group is int g)
+        {
+            // Check the live lab, not this console's port list, so cables added since it opened still count.
+            var others = lab.Links.Where(l => l != port.Cable && l.Has(device.Id) && l.At(device.Id).ChannelGroup == g).ToArray();
+            if (others.Select(l => l.At(device.Id).ChannelMode).FirstOrDefault(m => m != channelMode) is { } existing)
+                throw new InvalidOperationException($"Port-channel{g} uses {EtherChannel.Name(existing)}. Every member port needs the same mode.");
+            if (others.Length >= EtherChannel.MaxMembers)
+                throw new InvalidOperationException($"Port-channel{g} already has {EtherChannel.MaxMembers} member ports, the most this lab allows.");
+        }
+        else if (local.ChannelGroup is null) throw new InvalidOperationException("This port is not in a channel group.");
+        if (local.ChannelGroup == group && local.ChannelMode == channelMode) return $"{port.Alias} is already in Port-channel{group}.";
+        var left = local.ChannelGroup;
+        local.ChannelGroup = group; local.ChannelMode = channelMode;
+        lab.Log(device.Name, group is int joined ? $"{port.Alias}: channel-group {joined} mode {channelMode.ToString()!.ToLowerInvariant()}." : $"{port.Alias}: left Port-channel{left}.");
+        if (group is not int number) return $"{port.Alias} left Port-channel{left}.";
+        var member = new EtherChannel(lab).Get(device, number)!.Members.First(m => m.Cable == port.Cable);
+        return $"{port.Alias} joined Port-channel{number} ({EtherChannel.Name(channelMode!.Value)}). " + member.State switch
+        {
+            MemberState.Bundled => "Bundled.",
+            MemberState.Down => "The link is down.",
+            _ => $"Suspended: {member.Reason}."
+        };
     }
     void RequireOnline()
     {
@@ -159,6 +216,25 @@ public sealed class SwitchConsole
         return rows.Length == 0 ? "No trunk ports. Use switchport trunk allowed vlan <list> on a port to make it a trunk." :
             $"{"Port",-10}{"Status",-15}Allowed VLANs\n" + string.Join("\n", rows.Select(p => $"{p.Alias,-10}{(p.LinkUp ? "trunking" : p.Status.ToLowerInvariant()),-15}{p.Vlans}"));
     }
+    string ShowChannels()
+    {
+        var bundles = Channels();
+        if (bundles.Count == 0) return "No port-channels. Use channel-group <1-64> mode active|passive|on on ports that connect two switches.";
+        var rows = bundles.Select(b => $"{b.Group,-7}{$"Po{b.Group}({(b.Up ? "SU" : "SD")})",-14}{b.Protocol,-10}{$"{b.Gbps} Gb/s",-10}" +
+            string.Join(" ", b.Members.Select(m => $"{Alias(m.Cable)}({(m.State switch { MemberState.Bundled => "P", MemberState.Down => "D", _ => "s" })})")));
+        return "Flags: P - bundled  s - suspended  D - down  SU - in use  SD - down\n" +
+            $"{"Group",-7}{"Port-channel",-14}{"Protocol",-10}{"Capacity",-10}Ports\n" + string.Join("\n", rows);
+    }
+    string ShowChannelDetail()
+    {
+        var bundles = Channels();
+        if (bundles.Count == 0) return ShowChannels();
+        return string.Join("\n", bundles.Select(b =>
+            $"Port-channel{b.Group}  {EtherChannel.Name(b.Mode)}  {(b.Up ? "up" : "down")}  " +
+            $"{(b.Partner is { } peer ? $"partner {peer.Name} Po{b.PartnerGroup}" : "no partner")}  capacity {b.Gbps} Gb/s\n" +
+            string.Join("\n", b.Members.Select(m => $"  {Alias(m.Cable),-9}{(m.State == MemberState.Bundled ? "bundled" : m.State == MemberState.Down ? "down" : "suspended: " + m.Reason)}"))));
+    }
+    string Alias(Link cable) => ports.FirstOrDefault(p => p.Cable == cable)?.Alias ?? new EtherChannel(lab).Alias(device, cable);
     string ShowRunning()
     {
         var lines = new List<string> { $"hostname {device.Name}", "!" };
@@ -172,7 +248,17 @@ public sealed class SwitchConsole
             else { lines.Add(" switchport mode access"); lines.Add($" switchport access vlan {p.AccessVlan}"); }
             if (local.StpCost is { } cost) lines.Add($" spanning-tree cost {cost}");
             if (local.StpPriority is { } priority) lines.Add($" spanning-tree port-priority {priority}");
+            if (local.ChannelGroup is int group) lines.Add($" channel-group {group} mode {local.ChannelMode.ToString()!.ToLowerInvariant()}");
             if (!p.Enabled) lines.Add(" shutdown");
+            lines.Add("!");
+        }
+        foreach (var b in Channels())
+        {
+            lines.Add($"interface Port-channel{b.Group}");
+            if (b.Partner is { } peer) lines.Add($" description to {peer.Name}");
+            var first = b.Members[0].Cable.At(device.Id);
+            if (first.TaggedVlans.Count > 0) { lines.Add(" switchport mode trunk"); lines.Add($" switchport trunk allowed vlan {Format(first.TaggedVlans)}"); }
+            else { lines.Add(" switchport mode access"); lines.Add($" switchport access vlan {first.AccessVlan}"); }
             lines.Add("!");
         }
         lines.Add("end");
@@ -247,20 +333,24 @@ public sealed class SwitchConsole
 
     string Trunk(string? action, string list)
     {
-        var port = selected!;
-        var current = port.Cable.At(device.Id).TaggedVlans.ToHashSet();
         var change = ParseList(list);
-        IReadOnlyList<int> next = action switch
+        // Check every target first so a port-channel never ends up with some members changed and others not.
+        var plan = Targets().Select(port =>
         {
-            "add" => current.Union(change).Order().ToArray(),
-            "remove" => current.Except(change).Order().ToArray(),
-            _ => change
-        };
-        if (action == "remove" && current.Count == 0) throw new InvalidOperationException("This port is in access mode. It has no trunk VLANs to remove.");
-        if (next.Count == 0) throw new InvalidOperationException("A trunk must carry at least one VLAN. Use switchport mode access instead.");
-        if (next.Count > MaxAllowedVlans) throw new InvalidOperationException($"A trunk can list at most {MaxAllowedVlans} VLANs in this lab.");
-        Update(port, allowed: next);
-        return $"Trunk VLANs: {Format(next)}.";
+            var current = port.Cable.At(device.Id).TaggedVlans.ToHashSet();
+            IReadOnlyList<int> next = action switch
+            {
+                "add" => current.Union(change).Order().ToArray(),
+                "remove" => current.Except(change).Order().ToArray(),
+                _ => change
+            };
+            if (action == "remove" && current.Count == 0) throw new InvalidOperationException("This port is in access mode. It has no trunk VLANs to remove.");
+            if (next.Count == 0) throw new InvalidOperationException("A trunk must carry at least one VLAN. Use switchport mode access instead.");
+            if (next.Count > MaxAllowedVlans) throw new InvalidOperationException($"A trunk can list at most {MaxAllowedVlans} VLANs in this lab.");
+            return (port, next);
+        }).ToArray();
+        foreach (var (port, next) in plan) Update(port, allowed: next);
+        return $"Trunk VLANs: {string.Join("; ", plan.Select(p => Format(p.next)).Distinct())}.";
     }
 
     public Reply Execute(string line)
@@ -278,9 +368,11 @@ public sealed class SwitchConsole
                 case ["enable"] when mode == Mode.User: mode = Mode.Privileged; result = ""; break;
                 case ["disable"] when mode == Mode.Privileged: mode = Mode.User; result = ""; break;
                 case ["configure", "terminal"] when mode == Mode.Privileged: mode = Mode.Configuration; result = ""; break;
-                case ["end"] when mode is Mode.Interface or Mode.Configuration: mode = Mode.Privileged; selected = null; result = ""; break;
+                case ["end"] when mode is Mode.Interface or Mode.Configuration: mode = Mode.Privileged; selected = null; channel = null; result = ""; break;
                 case ["exit"] when mode != Mode.User:
-                    mode = mode switch { Mode.Interface => Mode.Configuration, Mode.Configuration => Mode.Privileged, _ => Mode.User }; selected = null; result = ""; break;
+                    mode = mode switch { Mode.Interface => Mode.Configuration, Mode.Configuration => Mode.Privileged, _ => Mode.User }; selected = null; channel = null; result = ""; break;
+                case ["show", "etherchannel", "summary"] when mode is Mode.User or Mode.Privileged: result = ShowChannels(); break;
+                case ["show", "etherchannel", "detail"] when mode is Mode.User or Mode.Privileged: result = ShowChannelDetail(); break;
                 case ["show", "interfaces", "status"] when mode is Mode.User or Mode.Privileged: result = ShowStatus(); break;
                 case ["show", "vlan", "brief"] when mode is Mode.User or Mode.Privileged: result = ShowVlans(); break;
                 case ["show", "interfaces", "trunk"] when mode is Mode.User or Mode.Privileged: result = ShowTrunks(); break;
@@ -290,36 +382,67 @@ public sealed class SwitchConsole
                 case ["no", "spanning-tree", "priority"] when mode == Mode.Configuration:
                     SetBridgePriority(null); result = $"Bridge priority {SpanningTree.DefaultBridgePriority} (default)."; break;
                 case ["spanning-tree", "cost", var value] when mode == Mode.Interface:
-                    SetPortStp(selected!, Number(value, "port cost"), null, true); result = $"Port cost {selected!.Cable.At(device.Id).StpCost}."; break;
+                {
+                    var cost = Number(value, "port cost");
+                    foreach (var t in Targets()) SetPortStp(t, cost, null, true);
+                    result = $"Port cost {cost}."; break;
+                }
                 case ["no", "spanning-tree", "cost"] when mode == Mode.Interface:
-                    SetPortStp(selected!, null, null, true); result = $"Port cost {SpanningTree.DefaultPortCost} (default)."; break;
+                    foreach (var t in Targets()) SetPortStp(t, null, null, true);
+                    result = channel is null ? $"Port cost {SpanningTree.DefaultPortCost} (default)." : "Port cost back to the default for the bundle's speed."; break;
                 case ["spanning-tree", "port-priority", var value] when mode == Mode.Interface:
-                    SetPortStp(selected!, null, Number(value, "port priority"), false); result = $"Port priority {selected!.Cable.At(device.Id).StpPriority}."; break;
+                {
+                    var priority = Number(value, "port priority");
+                    foreach (var t in Targets()) SetPortStp(t, null, priority, false);
+                    result = $"Port priority {priority}."; break;
+                }
                 case ["no", "spanning-tree", "port-priority"] when mode == Mode.Interface:
-                    SetPortStp(selected!, null, null, false); result = $"Port priority {SpanningTree.DefaultPortPriority} (default)."; break;
+                    foreach (var t in Targets()) SetPortStp(t, null, null, false); result = $"Port priority {SpanningTree.DefaultPortPriority} (default)."; break;
                 case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
                 case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
                 case ["reload"] when mode==Mode.Privileged:
                     result="Reload discards unsaved running settings. To restore startup-config, type reload confirm.";break;
                 case ["reload","confirm"] when mode==Mode.Privileged:
-                    result=startup.Reload();mode=Mode.User;selected=null;break;
+                    result=startup.Reload();mode=Mode.User;selected=null;channel=null;break;
                 case ["show", "running-config"] when mode == Mode.Privileged: result = ShowRunning(); break;
+                case ["interface", "port-channel", var number] when mode is Mode.Configuration or Mode.Interface:
+                    channel = SelectChannel(Group(number)); selected = null; mode = Mode.Interface; result = ""; break;
                 case ["interface", var alias] when mode is Mode.Configuration or Mode.Interface:
-                    selected = FindPort(alias); mode = Mode.Interface; result = ""; break;
+                    if (ChannelAlias(alias) is int po) { channel = SelectChannel(po); selected = null; }
+                    else { selected = FindPort(alias); channel = null; }
+                    mode = Mode.Interface; result = ""; break;
                 case ["switchport", "mode", "access"] when mode == Mode.Interface:
-                    Update(selected!, allowed: []); result = $"Access mode, VLAN {selected!.Cable.At(device.Id).AccessVlan}."; break;
+                {
+                    var targets = Targets();
+                    foreach (var t in targets) Update(t, allowed: []);
+                    result = $"Access mode, VLAN {string.Join(", ", targets.Select(t => t.Cable.At(device.Id).AccessVlan).Distinct())}."; break;
+                }
                 case ["switchport", "mode", "trunk"] when mode == Mode.Interface:
-                    if (selected!.Cable.At(device.Id).TaggedVlans.Count == 0)
+                {
+                    var targets = Targets();
+                    if (targets.Any(t => t.Cable.At(device.Id).TaggedVlans.Count == 0))
                         throw new InvalidOperationException("Choose the trunk VLANs with switchport trunk allowed vlan <list>. This lab has no trunk that allows every VLAN.");
-                    result = $"Trunk VLANs: {Format(selected.Cable.At(device.Id).TaggedVlans)}."; break;
+                    result = $"Trunk VLANs: {string.Join("; ", targets.Select(t => Format(t.Cable.At(device.Id).TaggedVlans)).Distinct())}."; break;
+                }
                 case ["switchport", "access", "vlan", var id] when mode == Mode.Interface:
-                    Update(selected!, access: Vlan(id));
-                    result = selected!.Cable.At(device.Id).TaggedVlans.Count > 0 ? $"Access VLAN stored as {Vlan(id)}; it applies once the port returns to access mode." : $"Access VLAN {Vlan(id)}.";
+                {
+                    var targets = Targets(); var vlan = Vlan(id);
+                    foreach (var t in targets) Update(t, access: vlan);
+                    result = targets.Any(t => t.Cable.At(device.Id).TaggedVlans.Count > 0) ? $"Access VLAN stored as {vlan}; it applies once the port returns to access mode." : $"Access VLAN {vlan}.";
                     break;
+                }
                 case ["switchport", "trunk", "allowed", "vlan", "add" or "remove", var list] when mode == Mode.Interface: result = Trunk(tokens[4], list); break;
                 case ["switchport", "trunk", "allowed", "vlan", var list] when mode == Mode.Interface: result = Trunk(null, list); break;
-                case ["shutdown"] when mode == Mode.Interface: Update(selected!, enabled: false); result = "Port disabled."; break;
-                case ["no", "shutdown"] when mode == Mode.Interface: Update(selected!, enabled: true); result = "Port enabled."; break;
+                case ["shutdown"] when mode == Mode.Interface: foreach (var t in Targets()) Update(t, enabled: false); result = channel is null ? "Port disabled." : "Member ports disabled."; break;
+                case ["no", "shutdown"] when mode == Mode.Interface: foreach (var t in Targets()) Update(t, enabled: true); result = channel is null ? "Port enabled." : "Member ports enabled."; break;
+                case ["channel-group", var number, "mode", var how] when mode == Mode.Interface:
+                {
+                    var port = Physical(); var group = Group(number);
+                    var chosen = how switch { "active" => ChannelMode.Active, "passive" => ChannelMode.Passive, "on" => ChannelMode.On,
+                        _ => throw new InvalidOperationException("Choose channel-group mode active, passive or on.") };
+                    result = SetChannel(port, group, chosen); break;
+                }
+                case ["no", "channel-group"] when mode == Mode.Interface: result = SetChannel(Physical(), null, null); break;
                 default: throw new InvalidOperationException("Unsupported command in this mode. Type ? for help.");
             }
             return new(true, result);
