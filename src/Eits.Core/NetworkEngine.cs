@@ -62,7 +62,9 @@ public sealed class NetworkEngine(LabState lab)
     }
     bool Active(Link l) => l.Enabled && l.PortA.Enabled && l.PortB.Enabled && lab.Get(l.A).Online && lab.Get(l.B).Online;
     // VLAN tags exist only on trunk wires; access ports classify incoming untagged traffic.
-    public IEnumerable<L2Hop> Neighbors(Interface origin)
+    /// <param name="commit">Lets port security learn addresses and record violations; otherwise it only reads its state.</param>
+    /// <param name="blocked">Collects why port security dropped frames, so a failed lookup can say so.</param>
+    public IEnumerable<L2Hop> Neighbors(Interface origin, bool commit = false, List<string>? blocked = null)
     {
         var start = origin.Cable;
         if (start is null || !Active(start)) yield break;
@@ -72,6 +74,8 @@ public sealed class NetworkEngine(LabState lab)
         // leave a switch on just one bundled member, picked from the sender's MAC.
         var channels = new EtherChannel(lab);
         var sourceMac = AdapterMac.Of(origin);
+        // A secured access port admits only its secure MACs; an err-disabled port carries nothing.
+        var security = new PortSecurity(lab);
         var seen = new HashSet<(Guid, int)>();
         var found = new HashSet<(Guid, Guid, int?)>();
         var queue = new Queue<(Guid from, Link wire, int? tag, FrameStep[] path)>();
@@ -91,7 +95,13 @@ public sealed class NetworkEngine(LabState lab)
                 }
                 continue;
             }
-            if (!stp.Forwards(next, frame.wire) || !channels.Forwards(next, frame.wire)) continue;
+            // Spanning tree treats an err-disabled port as down; let port security report why instead.
+            if (!security.ErrDisabled(next, frame.wire) && (!stp.Forwards(next, frame.wire) || !channels.Forwards(next, frame.wire))) continue;
+            if (!security.Admit(next, frame.wire, sourceMac, commit, out var refused))
+            {
+                if (refused is not null && blocked is not null && !blocked.Contains(refused)) blocked.Add(refused);
+                continue;
+            }
             int vlan;
             if (port.TaggedVlans.Count > 0)
             {
@@ -106,8 +116,17 @@ public sealed class NetworkEngine(LabState lab)
             if (!seen.Add((next.Id, vlan))) continue;
             var label = port.ChannelGroup is int group ? $"{next.Name} [VLAN {vlan}, Po{group}]" : $"{next.Name} [VLAN {vlan}]";
             var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,label)).ToArray();
-            foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l) && stp.Forwards(next, l)))
+            foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l)))
             {
+                // A cable with an err-disabled switch port at either end is down; say why rather than dropping the frame silently.
+                var far = lab.Get(wire.Other(next.Id));
+                if ((security.ErrDisabled(next, wire) ? next : security.ErrDisabled(far, wire) ? far : null) is { } disabled)
+                {
+                    security.Admit(disabled, wire, sourceMac, false, out var down);
+                    if (down is not null && blocked is not null && !blocked.Contains(down)) blocked.Add(down);
+                    continue;
+                }
+                if (!stp.Forwards(next, wire)) continue;
                 var bundle = wire.At(next.Id).ChannelGroup;
                 if (bundle is not null && (bundle == port.ChannelGroup || channels.Egress(next, wire, sourceMac) != wire)) continue;
                 var outgoing = wire.At(next.Id);
@@ -181,11 +200,13 @@ public sealed class NetworkEngine(LabState lab)
             var selection = Select(current, target, v6);
             if (selection is not { } route) return (null, $"{current.Name} has no route to {target}.",current.Id);
             steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
-            var candidates = Neighbors(route.output).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next)).Take(2).ToArray();
+            var blocked = new List<string>();
+            var candidates = Neighbors(route.output, learnArp, blocked).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next)).Take(2).ToArray();
             if (candidates.Length != 1)
             {
                 if(learnArp&&!v6)lab.LearnedArp.Forget(route.output,route.next.ToString());
-                return (null, $"{current.Name}: {resolution} for {route.next} {(candidates.Length == 0 ? "got no reply" : "found duplicate addresses")}.",current.Id);
+                return (null, $"{current.Name}: {resolution} for {route.next} {(candidates.Length == 0 ? "got no reply" : "found duplicate addresses")}." +
+                    (candidates.Length == 0 && blocked.Count > 0 ? " " + string.Join(" ", blocked) : ""),current.Id);
             }
             var next = candidates[0];
             if(learnArp&&!v6)lab.LearnedArp.Learn(route.output,route.next.ToString(),next.Interface);

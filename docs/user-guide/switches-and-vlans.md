@@ -18,10 +18,10 @@ Each VLAN in use, its access ports and the trunks carrying it.
 ## CLI tab
 | Mode | Commands |
 | --- | --- |
-| `SW01>` | `enable`, `show interfaces status`, `show vlan brief`, `show interfaces trunk`, `show spanning-tree`, `show etherchannel summary`, `show etherchannel detail` |
+| `SW01>` | `enable`, `show interfaces status`, `show vlan brief`, `show interfaces trunk`, `show spanning-tree`, `show etherchannel summary`, `show etherchannel detail`, `show port-security`, `show port-security address`, `show port-security interface <port>` |
 | `SW01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm` |
 | `SW01(config)#` | `interface Gi1/0/n`, `interface port-channel <n>` (or `interface Po<n>`), `spanning-tree priority <0-61440>`, `exit`, `end` |
-| `SW01(config-if)#` | `switchport mode access`, `switchport access vlan <1-4094>`, `switchport trunk allowed vlan <list>`, `switchport trunk allowed vlan add <list>`, `switchport trunk allowed vlan remove <list>`, `shutdown`, `no shutdown`, `spanning-tree cost <1-200000000>`, `spanning-tree port-priority <0-240>`, `channel-group <1-64> mode active\|passive\|on`, `no channel-group`, `exit`, `end` |
+| `SW01(config-if)#` | `switchport mode access`, `switchport access vlan <1-4094>`, `switchport trunk allowed vlan <list>`, `switchport trunk allowed vlan add <list>`, `switchport trunk allowed vlan remove <list>`, `shutdown`, `no shutdown`, `spanning-tree cost <1-200000000>`, `spanning-tree port-priority <0-240>`, `channel-group <1-64> mode active\|passive\|on`, `no channel-group`, `switchport port-security`, `switchport port-security maximum <1-64>`, `switchport port-security violation protect\|restrict\|shutdown`, `switchport port-security mac-address <mac>`, `no switchport port-security`, `exit`, `end` |
 
 ```text
 enable
@@ -101,5 +101,34 @@ Simplifications:
 - Source-MAC load balancing is the only method; there is no `port-channel load-balance` command. Capacity is informational, because the simulator does not model bandwidth or congestion.
 - The canvas draws parallel cables on top of each other. Use the switch workspace's ports and CLI to tell them apart.
 
+## Port security
+
+A secured switch access port accepts frames only from approved MAC addresses. Each host's simulated MAC is shown by `ipconfig /all` on that PC.
+
+```text
+configure terminal
+interface Gi1/0/3
+switchport port-security
+switchport port-security maximum 2
+switchport port-security violation restrict
+switchport port-security mac-address 0201.a2b3.c4d5
+end
+show port-security
+show port-security address
+show port-security interface Gi1/0/3
+```
+
+- `switchport port-security` turns it on. Only access ports outside a port-channel can be secured. A secured port can't become a trunk or join a channel group until you use `no switchport port-security`, which also clears its addresses and counters.
+- `maximum <1-64>` sets how many addresses the port accepts (default 1). Static addresses from `mac-address` count toward it. Other addresses are learned as **SecureDynamic** in the order their traffic arrives, until the port is full. The CLI accepts `0201.a2b3.c4d5`, `02-01-A2-B3-C4-D5` or `02:01:a2:b3:c4:d5`. Multicast, broadcast and all-zero addresses are rejected.
+- A frame from any other address is a violation. `protect` drops it silently. `restrict` drops it and increases the violation count. `shutdown` (the default) also **err-disables** the port, so it carries nothing until you enter `shutdown`, then `no shutdown`. Bringing the port down this way also forgets its learned addresses. `show interfaces status` and the Ports tab show `err-disabled`. Spanning tree treats the cable as down, and the far switch or router shows its end as `notconnect` or down. Violations are written to the lab log.
+
+Only a console ping or other command that sends traffic learns addresses or records violations. Checks, graders and the packet simulator see the current state without changing it. A failed ping explains when port security dropped the frame or the port is err-disabled. Port-security settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before. The canvas cable inspector keeps port-security settings when you apply cable changes, refuses tagged VLANs on a secured port, and clearing **Port enabled** acts like `shutdown`.
+
+Simplifications:
+
+- Learned addresses, violation counts and the err-disabled state are runtime state. Saving and reopening the lab or `reload confirm` clears them. `sticky` learning, aging and automatic err-disable recovery are not simulated.
+- One secure address list covers the port; there are no per-VLAN or voice-VLAN limits.
+- The usual violation is more hosts behind a secured port than its maximum, for example a small switch plugged into a desk port, or a static address that doesn't match the attached host.
+
 ## Not simulated
-No MAC address table, per-VLAN spanning tree (Rapid PVST+) or MST, port security or voice VLANs. The CLI never touches a real switch.
+No MAC address table, per-VLAN spanning tree (Rapid PVST+) or MST, or voice VLANs. The CLI never touches a real switch.

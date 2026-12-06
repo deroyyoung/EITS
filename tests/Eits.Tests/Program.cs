@@ -50,6 +50,11 @@ var tests = new (string Name,Action Test)[] {
     ("EtherChannel CLI rejects bad groups, mixed modes and oversized bundles without changing the lab",LacpRejects),
     ("EtherChannel settings save, reopen, reload from startup-config and reject bad lab files",LacpPersistence),
     ("RSTP treats a port-channel as one port with a bandwidth-based cost and fails over around it",LacpSpanningTree),
+    ("port security learns up to its maximum and err-disables on violation; checks stay read-only",PortSecurityShutdown),
+    ("port security restrict, protect, static addresses and maximum behave like IOS",PortSecurityModes),
+    ("port security CLI rejects trunks, port-channels and bad addresses without changing the lab",PortSecurityRejects),
+    ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
+    ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
@@ -2296,6 +2301,253 @@ static void LacpRejects()
     T(hubCli.Execute($"interface Gi1/0/{EtherChannel.MaxMembers+1}").Succeeded);
     T(hubCli.Execute("channel-group 5 mode on").Text.Contains("already has 8 member ports"));
     Persistence.Decode(Persistence.Encode(l));
+}
+/// <summary>SW01 Gi1/0/1 reaches SW02, a small switch with PC01 and PC02 behind it; SRV01 is on SW01 Gi1/0/2. All VLAN 1.</summary>
+static (LabState l,Device s1,Device pc1,Device pc2,Device srv) SecureLab()
+{
+    var l=new LabState();
+    var s1=l.Add(DeviceKind.Switch,0,0);var s2=l.Add(DeviceKind.Switch,0,0);
+    l.Connect(s1,s2);
+    var srv=l.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.54.0.100";l.Connect(srv,s1);
+    var pc1=l.Add(DeviceKind.Computer,0,0);pc1.Network.IPv4="10.54.0.11";l.Connect(pc1,s2);
+    var pc2=l.Add(DeviceKind.Computer,0,0);pc2.Network.IPv4="10.54.0.12";l.Connect(pc2,s2);
+    return(l,s1,pc1,pc2,srv);
+}
+static string Mac(Device d)=>AdapterMac.Of(new NetworkEngine.Interface(d,null,d.Network));
+static string Secure(LabState l,Device sw,string what="")=>Cli(l,sw,"show port-security"+what)[0];
+static void PortSecurityShutdown()
+{
+    var(l,s1,pc1,pc2,srv)=SecureLab();
+    var engine=new NetworkEngine(l);
+    T(Secure(l,s1).StartsWith("No ports have port security"));
+    var on=Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","switchport port-security","end");
+    T(on[3].Contains("up to 1 secure MAC address, violation shutdown"),on[3]);
+    T(Secure(l,s1).Contains("Gi1/0/1      1              0            0                  Shutdown"),Secure(l,s1));
+    // Checks and graders evaluate without learning: PC02 could take the free slot, but nothing is recorded.
+    T(engine.Send(pc2,srv.Network.IPv4).Success);
+    Eq("No secure MAC addresses.",Secure(l,s1," address"));
+    // A console ping learns PC01 as the one dynamic secure address.
+    var events=l.Events.Count;
+    T(engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);
+    T(Secure(l,s1," address").Contains($"1     {PortSecurity.Dotted(Mac(pc1))}  SecureDynamic     Gi1/0/1"),Secure(l,s1," address"));
+    // PC02 is now a violation. A check reports it without counting it or shutting the port.
+    var check=engine.Send(pc2,srv.Network.IPv4);
+    T(!check.Success&&check.Message.Contains($"{s1.Name} Gi1/0/1 port security dropped a frame from {PortSecurity.Dotted(Mac(pc2))}"),check.Message);
+    T(Secure(l,s1," interface Gi1/0/1").Contains("Security Violation Count   : 0"));
+    T(engine.Send(pc1,srv.Network.IPv4).Success);
+    // A committed ping from PC02 err-disables the port, which then carries nothing, not even PC01's traffic.
+    T(!engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);
+    var detail=Secure(l,s1," interface Gi1/0/1");
+    T(detail.Contains("Port Status                : Secure-shutdown")&&detail.Contains("Security Violation Count   : 1")&&
+        detail.Contains($"Last Source Address        : {PortSecurity.Dotted(Mac(pc2))}"),detail);
+    T(Cli(l,s1,"show interfaces status")[0].Contains("Gi1/0/1   err-disabled"),Cli(l,s1,"show interfaces status")[0]);
+    T(new SwitchConsole(l,s1).Ports().Single(p=>p.Alias=="Gi1/0/1").Status=="Err-disabled");
+    T(l.Events.Skip(events).Any(e=>e.Message.Contains("port-security violation")&&e.Message.Contains("err-disabled")));
+    var blocked=engine.Send(pc1,srv.Network.IPv4);
+    T(!blocked.Success&&blocked.Message.Contains("is err-disabled by port security"),blocked.Message);
+    T(Secure(l,s1).Contains("Shutdown (err-disabled)"));
+    // The far switch sees the link down: notconnect, not connected and not err-disabled.
+    var s2=l.Devices.Single(d=>d.Kind==DeviceKind.Switch&&d!=s1);
+    var farEnd=new SwitchConsole(l,s2).Ports().Single(p=>p.Peer==s1.Name);
+    T(!farEnd.LinkUp&&!farEnd.ErrDisabled&&farEnd.Status=="Not connected",farEnd.Status);
+    T(Cli(l,s2,"show interfaces status")[0].Contains("Gi1/0/1   notconnect"),Cli(l,s2,"show interfaces status")[0]);
+    // A router on the far end also sees its interface down.
+    var r=l.Add(DeviceKind.Router,0,0);var toRouter=l.Connect(s1,r);
+    toRouter.At(r.Id).Network.IPv4="10.54.0.1";toRouter.At(r.Id).Network.Prefix4=24;
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/3","switchport port-security",$"switchport port-security mac-address {PortSecurity.Dotted(Mac(pc1))}","end");
+    T(new RouterConsole(l,r).Interfaces()[0].LinkUp);
+    T(!engine.Send(r,srv.Network.IPv4,learnArp:true).Success);
+    T(new PortSecurity(l).ErrDisabled(s1,toRouter));
+    T(!new RouterConsole(l,r).Interfaces()[0].LinkUp);
+    l.Links.Remove(toRouter);
+    // Traffic toward a host behind the err-disabled port is dropped too, with the same explanation.
+    var inbound=engine.Send(srv,pc1.Network.IPv4);
+    T(!inbound.Success&&inbound.Message.Contains("is err-disabled by port security"),inbound.Message);
+    // no shutdown alone does not recover the port; shutdown then no shutdown does, and forgets learned addresses.
+    T(Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","no shutdown")[3].Contains("Use shutdown, then no shutdown"));
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","shutdown","no shutdown","end");
+    T(Secure(l,s1," interface Gi1/0/1").Contains("Port Status                : Secure-up"));
+    Eq("No secure MAC addresses.",Secure(l,s1," address"));
+    T(Secure(l,s1," interface Gi1/0/1").Contains("Security Violation Count   : 1"));
+    // Whoever sends first after recovery takes the slot.
+    T(engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);T(!engine.Send(pc1,srv.Network.IPv4).Success);
+    // Turning port security off clears its state and lets everyone through.
+    T(Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","no switchport port-security")[3].Contains("disabled"));
+    T(engine.Send(pc1,srv.Network.IPv4).Success&&engine.Send(pc2,srv.Network.IPv4).Success);
+    T(Secure(l,s1).StartsWith("No ports have port security"));
+}
+static void PortSecurityModes()
+{
+    var(l,s1,pc1,pc2,srv)=SecureLab();
+    var engine=new NetworkEngine(l);
+    // Restrict drops and counts each violating ping but keeps the port up for PC01.
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security violation restrict","end");
+    T(engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);
+    T(!engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);T(!engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);
+    T(Secure(l,s1," interface Gi1/0/1").Contains("Security Violation Count   : 2"));
+    T(Secure(l,s1," interface Gi1/0/1").Contains("Secure-up"));T(engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);
+    // Protect drops silently: no count.
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","no switchport port-security","switchport port-security","switchport port-security violation protect","end");
+    T(engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);T(!engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);
+    T(Secure(l,s1," interface Gi1/0/1").Contains("Security Violation Count   : 0"));
+    // A higher maximum admits both.
+    T(Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","switchport port-security maximum 2")[3]=="Maximum 2 secure MAC addresses.");
+    T(engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success&&engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);
+    T(Secure(l,s1).Contains("Gi1/0/1      2              2            0                  Protect"),Secure(l,s1));
+    // Lowering the maximum drops learned addresses that no longer fit.
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","no switchport port-security maximum","end");
+    T(Secure(l,s1).Contains("Gi1/0/1      1              1"),Secure(l,s1));
+    // A static address (any notation) owns the only slot: PC02 is admitted, PC01 is now a violation. Learned PC01 is dropped.
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","no switchport port-security","switchport port-security","end");
+    var dashed=Mac(pc2).ToLowerInvariant();
+    T(Cli(l,s1,"enable","configure terminal","interface Gi1/0/1",$"switchport port-security mac-address {dashed}")[3].Contains(PortSecurity.Dotted(Mac(pc2))));
+    T(engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);
+    T(!engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);
+    T(Secure(l,s1," address").Contains($"{PortSecurity.Dotted(Mac(pc2))}  SecureConfigured  Gi1/0/1"),Secure(l,s1," address"));
+    T(Secure(l,s1," interface Gi1/0/1").Contains("Configured MAC Addresses   : 1"));
+    // A static address can't exceed the maximum, and the maximum can't drop below the static count.
+    var cli=new SwitchConsole(l,s1);foreach(var line in new[]{"enable","configure terminal","interface Gi1/0/1","shutdown","no shutdown"})T(cli.Execute(line).Succeeded);
+    var full=cli.Execute($"switchport port-security mac-address {PortSecurity.Dotted(Mac(pc1))}");
+    T(!full.Succeeded&&full.Text.Contains("Raise switchport port-security maximum first"),full.Text);
+    T(cli.Execute("switchport port-security maximum 2").Succeeded);
+    T(cli.Execute($"switchport port-security mac-address {PortSecurity.Dotted(Mac(pc1))}").Succeeded);
+    var low=cli.Execute("switchport port-security maximum 1");T(!low.Succeeded&&low.Text.Contains("2 static secure addresses"),low.Text);
+    T(engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success&&engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);
+    T(cli.Execute($"no switchport port-security mac-address {PortSecurity.Dotted(Mac(pc1))}").Succeeded);
+    T(l.Links[0].At(s1.Id).SecureMacs!.SequenceEqual([Mac(pc2)]));
+    T(cli.Execute($"no switchport port-security mac-address {PortSecurity.Dotted(Mac(pc2))}").Succeeded);
+    T(l.Links[0].At(s1.Id).SecureMacs is null);
+}
+static void PortSecurityRejects()
+{
+    var(l,s1,pc1,pc2,srv)=SecureLab();
+    var s2=l.Devices.Single(d=>d.Kind==DeviceKind.Switch&&d!=s1);
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/2","switchport port-security","end");
+    var before=Persistence.Encode(l);
+    var cli=new SwitchConsole(l,s1);foreach(var line in new[]{"enable","configure terminal"})T(cli.Execute(line).Succeeded);
+    void No(string line,string text){var r=cli.Execute(line);T(!r.Succeeded&&r.Text.Contains(text),$"{line}: {r.Text}");}
+    T(cli.Execute("interface Gi1/0/2").Succeeded);
+    No("switchport trunk allowed vlan 10","needs an access port");
+    No("channel-group 1 mode on","port-channel member");
+    foreach(var bad in new[]{"0100.5e00.0001","ffff.ffff.ffff","0000.0000.0000","0201.a2b3","zz01.a2b3.c4d5","02-01-a2-b3-c4","02:01-a2-b3-c4-d5"})
+        No($"switchport port-security mac-address {bad}","unicast MAC");
+    No("switchport port-security maximum 0","from 1 to 64");No("switchport port-security maximum 65","from 1 to 64");
+    No("switchport port-security maximum x","whole number");No("switchport port-security violation shut","protect, restrict or shutdown");
+    No("no switchport port-security mac-address 0201.a2b3.c4d5","not a static secure address");
+    T(cli.Execute("?").Text.Contains("switchport port-security violation protect|restrict|shutdown"));
+    // The switch workspace's Ports tab can't make a secured port a trunk either.
+    try{new SwitchConsole(l,s1).ConfigurePort("Gi1/0/2",true,1,[10]);T(false,"trunk accepted");}catch(InvalidOperationException e){T(e.Message.Contains("needs an access port"));}
+    Eq(before,Persistence.Encode(l));
+    // A trunk or a port-channel member can't enable port security; nor can a port-channel interface.
+    T(cli.Execute("interface Gi1/0/1").Succeeded&&cli.Execute("switchport trunk allowed vlan 1,10").Succeeded);
+    No("switchport port-security","needs an access port");
+    T(cli.Execute("switchport mode access").Succeeded&&cli.Execute("no switchport port-security").Text.Contains("not enabled"));
+    l.Connect(s1,s2);
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/3","channel-group 1 mode on","end");Cli(l,s2,"enable","configure terminal","interface Gi1/0/4","channel-group 1 mode on","end");
+    var po=new SwitchConsole(l,s1);foreach(var line in new[]{"enable","configure terminal","interface Gi1/0/3"})T(po.Execute(line).Succeeded);
+    T(po.Execute("switchport port-security").Text.Contains("port-channel member"));
+    T(po.Execute("interface port-channel 1").Succeeded);T(po.Execute("switchport port-security").Text.Contains("physical port"));
+    Persistence.Decode(Persistence.Encode(l));
+}
+static void PortSecurityPersistence()
+{
+    // Labs without port security keep exactly their old file shape.
+    var(plain,_,_,_,_)=SecureLab();
+    T(!Persistence.Encode(plain).Contains("Secure",StringComparison.Ordinal));
+    var(l,s1,pc1,pc2,srv)=SecureLab();
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security maximum 2",
+        "switchport port-security violation restrict",$"switchport port-security mac-address {PortSecurity.Dotted(Mac(pc2))}","end");
+    var running=Cli(l,s1,"enable","show running-config")[1];
+    T(running.Contains(" switchport port-security\n switchport port-security maximum 2\n switchport port-security violation restrict\n"+
+        $" switchport port-security mac-address {PortSecurity.Dotted(Mac(pc2))}"),running);
+    var engine=new NetworkEngine(l);
+    T(engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);
+    // Settings are saved; learned addresses are runtime state and are not.
+    var text=Persistence.Encode(l);
+    T(text.Contains("\"SecureViolation\": \"Restrict\"")&&!text.Contains(Mac(pc1)),text);
+    var copy=Persistence.Decode(text);var c1=copy.Get(s1.Id);
+    T(Secure(copy,c1," address").Contains("SecureConfigured")&&!Secure(copy,c1," address").Contains("SecureDynamic"));
+    // Startup-config captures the settings; a reload restores them and drops learned addresses and err-disabled state.
+    var saved=Cli(l,s1,"enable","copy running-config startup-config","show startup-config")[2];
+    T(saved.Contains(" switchport port-security maximum 2")&&saved.Contains(" switchport port-security mac-address"),saved);
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","no switchport port-security","no switchport port-security maximum","end");
+    T(Secure(l,s1).StartsWith("No ports"));
+    T(Cli(l,s1,"enable","reload confirm")[1].Contains("Restored"));
+    T(Secure(l,s1).Contains("Gi1/0/1      2              1            0                  Restrict"),Secure(l,s1));
+    // Bad lab files are rejected when opened.
+    void Bad(Action<LabState,Port> edit)
+    {
+        var(lab,sw,a,b,_)=SecureLab();
+        Cli(lab,sw,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security maximum 2",$"switchport port-security mac-address {PortSecurity.Dotted(Mac(b))}","end");
+        Persistence.Decode(Persistence.Encode(lab));
+        edit(lab,lab.Links[0].At(sw.Id));
+        Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    }
+    Bad((_,p)=>p.SecurePort=false);
+    Bad((_,p)=>p.SecureMaximum=0);Bad((_,p)=>p.SecureMaximum=PortSecurity.MaxAddresses+1);
+    Bad((_,p)=>p.SecureMacs![0]=p.SecureMacs[0].ToLowerInvariant());
+    Bad((_,p)=>p.SecureMacs!.Add(p.SecureMacs[0]));
+    Bad((_,p)=>p.SecureMacs!.Add("01-00-5E-00-00-01"));
+    Bad((_,p)=>p.SecureMacs!.Add(null!));
+    Bad((_,p)=>p.TaggedVlans=[10]);
+    Bad((_,p)=>{p.ChannelGroup=1;p.ChannelMode=ChannelMode.On;});
+    Bad((lab,_)=>{var pc=lab.Devices.First(d=>d.Kind==DeviceKind.Computer);lab.Links.First(k=>k.Has(pc.Id)).At(pc.Id).SecurePort=true;});
+    Bad((lab,_)=>{var pc=lab.Devices.First(d=>d.Kind==DeviceKind.Computer);lab.Links.First(k=>k.Has(pc.Id)).At(pc.Id).SecureMaximum=2;});
+    Bad((lab,p)=>{var sw=lab.Devices[0];sw.StartupConfig=new(sw.Name,[new(lab.Links[0].Id,true,1,[10],new()){SecurePort=true}],[]);});
+    Bad((lab,p)=>{var sw=lab.Devices[0];sw.StartupConfig=new(sw.Name,[new(lab.Links[0].Id,true,1,[],new()){SecureMacs=["02-01-A2-B3-C4-D5","02-01-A2-B3-C4-D6"]}],[]);});
+    // Enum values must be one declared name, not a number.
+    Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"1\"")));
+    Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"Restrict, Shutdown\"")));
+}
+static void CableInspectorKeepsSettings()
+{
+    var(l,s1,pc1,pc2,srv)=SecureLab();
+    var engine=new NetworkEngine(l);
+    var uplink=l.Links[0];
+    var s2=l.Get(uplink.Other(s1.Id));
+    Cli(l,s1,"enable","configure terminal","interface Gi1/0/1","switchport port-security","spanning-tree cost 7","spanning-tree port-priority 64",
+        $"switchport port-security mac-address {PortSecurity.Dotted(Mac(pc1))}","end");
+    // Err-disable the port, then apply the inspector unchanged: every setting and the err-disabled state survive.
+    T(!engine.Send(pc2,srv.Network.IPv4,learnArp:true).Success);
+    T(new PortSecurity(l).ErrDisabled(s1,uplink));
+    PortEdit Same(Port p)=>new(p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {});
+    var before=Persistence.Encode(l);
+    CableSettings.Apply(l,uplink,uplink.Enabled,Same(uplink.PortA),Same(uplink.PortB));
+    Eq(before,Persistence.Encode(l));
+    T(new PortSecurity(l).ErrDisabled(s1,uplink),"no-op apply cleared err-disable");
+    // A trunk on the secured end is refused, and neither end changes.
+    var a=uplink.At(s1.Id);var b=uplink.At(s2.Id);
+    void Refuse(PortEdit forS1,PortEdit forS2,string text)
+    {
+        var (ea,eb)=uplink.A==s1.Id?(forS1,forS2):(forS2,forS1);
+        try{CableSettings.Apply(l,uplink,false,ea,eb);T(false,"accepted");}catch(InvalidOperationException e){T(e.Message.Contains(text),e.Message);}
+        Eq(before,Persistence.Encode(l));
+    }
+    Refuse(Same(a) with {TaggedVlans=[1,10]},Same(b) with {AccessVlan=20},"port security, which needs an access port");
+    Refuse(Same(a),Same(b) with {AccessVlan=4095},"1 to 4094");
+    Refuse(Same(a),Same(b) with {TaggedVlans=[0]},"1 to 4094");
+    // Disabling the port in the inspector is a shutdown: it recovers the err-disabled port and keeps the settings.
+    var (da,db)=uplink.A==s1.Id?(Same(a) with {Enabled=false},Same(b)):(Same(b),Same(a) with {Enabled=false});
+    CableSettings.Apply(l,uplink,true,da,db);
+    T(!new PortSecurity(l).ErrDisabled(s1,uplink)&&a.SecurePort==true&&a.StpCost==7&&a.StpPriority==64&&a.SecureMacs!.Count==1);
+    (da,db)=uplink.A==s1.Id?(Same(a) with {Enabled=true},Same(b)):(Same(b),Same(a) with {Enabled=true});
+    CableSettings.Apply(l,uplink,true,da,db);
+    T(engine.Send(pc1,srv.Network.IPv4,learnArp:true).Success);
+    // EtherChannel members and router subinterfaces and DHCP relay are kept too.
+    var lacp=LacpLab();
+    Bundle(lacp.l,lacp.s1,"active","Gi1/0/1","Gi1/0/2");Bundle(lacp.l,lacp.s2,"active","Gi1/0/1","Gi1/0/2");
+    var member=lacp.m1;
+    T(member.PortA.ChannelGroup is not null);
+    var lacpBefore=Persistence.Encode(lacp.l);
+    CableSettings.Apply(lacp.l,member,member.Enabled,Same(member.PortA),Same(member.PortB));
+    Eq(lacpBefore,Persistence.Encode(lacp.l));
+    var lab=new LabState();var router=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);var trunk=lab.Connect(router,sw);
+    var rp=trunk.At(router.Id);
+    rp.Network.DhcpHelper="10.0.0.5";
+    rp.Subinterfaces=[new(){Vlan=10,Network=new(){IPv4="10.10.0.1",Prefix4=24}}];
+    var routerBefore=Persistence.Encode(lab);
+    CableSettings.Apply(lab,trunk,true,Same(trunk.PortA) with {Network=new()},Same(trunk.PortB));
+    T(rp.Network.DhcpHelper=="10.0.0.5"&&rp.Subinterfaces!.Single().Vlan==10);
 }
 static void LacpPersistence()
 {
