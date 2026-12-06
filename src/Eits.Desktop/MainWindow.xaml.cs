@@ -53,6 +53,9 @@ public partial class MainWindow : Window
     public MainWindow(bool isolatedSettings=false)
     {
         InitializeComponent();
+        // CenterScreen centers 1440×900 and does not shrink it, so a smaller work area (or 125%/150%)
+        // opens the window partly off-screen and clips the tour. Fit before the HWND is created.
+        WindowScreen.Fit(this);
         if(isolatedSettings)
         {
             settingsPath=AppSettings.IsolatedSmokePath();
@@ -97,6 +100,12 @@ public partial class MainWindow : Window
         Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
         RegisterShortcuts();
         UpdateToolState();
+    }
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        // Setup may nudge the origin while creating the HWND. Fit again before the window is shown.
+        WindowScreen.Fit(this);
+        base.OnSourceInitialized(e);
     }
     Brush Theme(string name) => (Brush)FindResource(name);
     Image DeviceIcon(DeviceKind kind,double size) => new()
@@ -257,12 +266,9 @@ public partial class MainWindow : Window
         if(!CanReplace())return;
         Replace(Exercises.Create(FirstRunTour.LaunchLabId),null);
         besideStudy?.Close();
-        // Modeless so the learner can follow the steps while using the lab.
-        var study=new StudyWindow(StudySection.Tutorials){Owner=this,WindowStartupLocation=WindowStartupLocation.Manual};
-        var area=SystemParameters.WorkArea;
-        study.Width=Math.Max(study.MinWidth,Math.Min(study.Width,area.Width/3));
-        study.Height=Math.Max(study.MinHeight,Math.Min(study.Height,area.Height-28));
-        study.Left=area.Right-study.Width-14; study.Top=area.Top+14;
+        // Modeless so the learner can follow the steps while using the lab. Keep it on the owner's monitor.
+        var study=new StudyWindow(StudySection.Tutorials){Owner=this};
+        WindowScreen.FitBeside(study,this);
         study.Closed+=(_,_)=>{if(besideStudy==study)besideStudy=null;};
         besideStudy=study;
         study.Show();
@@ -274,6 +280,33 @@ public partial class MainWindow : Window
         if(tour is null||e.Handled)return;
         if(!tour.IsKeyboardFocusWithin){tour.Focus();e.Handled=true;}
     }
+    void SmokeWindowPlacement()
+    {
+        UpdateLayout();
+        var areas=WindowScreen.WorkAreas();
+        if(areas.Count==0)throw new InvalidOperationException("Window placement found no visible work area.");
+        if(ActualWidth<=0||ActualHeight<=0)throw new InvalidOperationException("Main window has no rendered size.");
+        var visible=new PlacementRect(Left,Top,Width,Height);
+        if(!WindowPlacement.IsInsideAny(visible,areas))
+            throw new InvalidOperationException($"Main window opened outside the visible work area: {visible}.");
+        var saved=(Left,Top,Width,Height,MinWidth,MinHeight);
+        try
+        {
+            // A restored rect from a disconnected, larger display. The same fit used at startup must bring it back.
+            MinWidth=100;MinHeight=100;
+            Width=4000;Height=3000;Left=-5000;Top=-4000;
+            WindowScreen.Fit(this);
+            var fitted=new PlacementRect(Left,Top,Width,Height);
+            if(!WindowPlacement.IsInsideAny(fitted,WindowScreen.WorkAreas()))
+                throw new InvalidOperationException($"A restored off-screen window was not brought back onto a work area: {fitted}.");
+        }
+        finally
+        {
+            MinWidth=saved.MinWidth;MinHeight=saved.MinHeight;
+            Width=saved.Width;Height=saved.Height;Left=saved.Left;Top=saved.Top;
+            UpdateLayout();
+        }
+    }
     void SmokeTour()
     {
         savedRevision=lab.Revision;
@@ -284,6 +317,9 @@ public partial class MainWindow : Window
             StartTour();
             if(tour is not { } t||!RootGrid.Children.Contains(t))throw new InvalidOperationException("Tour overlay did not open.");
             t.UpdateLayout();
+            var host=new PlacementRect(Left,Top,Width,Height);
+            if(!WindowPlacement.IsInsideAny(host,WindowScreen.WorkAreas()))
+                throw new InvalidOperationException($"Main window is outside the work area while the tour is open: {host}.");
             for(int i=0;i<t.Count;i++)
             {
                 if(t.Index!=i)throw new InvalidOperationException($"Tour is on step {t.Index}, expected {i}.");
@@ -312,6 +348,11 @@ public partial class MainWindow : Window
             tour.Next();
             if(lab.Exercise!=FirstRunTour.LaunchLabId||besideStudy is null||!besideStudy.IsVisible)
                 throw new InvalidOperationException("Finishing the tour did not open the First Steps lab and its tutorial.");
+            double studyW=besideStudy.ActualWidth>0?besideStudy.ActualWidth:besideStudy.Width;
+            double studyH=besideStudy.ActualHeight>0?besideStudy.ActualHeight:besideStudy.Height;
+            var studyBounds=new PlacementRect(besideStudy.Left,besideStudy.Top,studyW,studyH);
+            if(!WindowPlacement.IsInsideAny(studyBounds,WindowScreen.WorkAreas()))
+                throw new InvalidOperationException($"The tour tutorial window opened outside the visible work area: {studyBounds}.");
         }
         finally
         {
@@ -847,6 +888,7 @@ public partial class MainWindow : Window
 
     public void Smoke()
     {
+        SmokeWindowPlacement();
         var startup=Exercises.Create(Exercises.StartupLab);
         if(lab.Devices.Count!=startup.Devices.Count||cards.Count!=startup.Devices.Count||lines.Count!=startup.Links.Count)throw new InvalidOperationException("Startup topology did not render.");
         if(Palette.Children.Count!=Enum.GetValues<DeviceKind>().Length ||
