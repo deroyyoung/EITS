@@ -7,6 +7,8 @@ using NetAccess = Eits.Core.Access;
 var tests = new (string Name,Action Test)[] {
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
+    ("canvas shortcuts fire only with canvas focus and no modifier",CanvasShortcutGating),
+    ("grade report keeps the pane text and summarizes pass or fail",GradeReportSummary),
     ("Legacy DHCP scopes reopen with their original gateway settings",DhcpLegacyGateway),
     ("Editing a selected DHCP scope replaces only that scope",DhcpScopeEdits),
     ("DHCP relay obeys the forward and return firewall policies",DhcpRelayFirewall),
@@ -1680,6 +1682,45 @@ static void AddressPlanInventory()
     T(result.Warnings.Any(w=>w.Contains("gateway 10.9.1.1")));
     Eq("10.12.0.0–10.12.0.1",result.Subnets.Single(x=>x.Network=="10.12.0.0/31").UsableRange);
     Eq("10.12.0.9",result.Subnets.Single(x=>x.Network=="10.12.0.9/32").UsableRange);
+    T(local.DeviceIds.Contains(srv.Id)&&local.DeviceIds.Contains(pc.Id)&&local.DeviceIds.Contains(leased.Id)&&!local.DeviceIds.Contains(ptp.Id));
+    Eq(local.DeviceIds.Count,local.DeviceIds.Distinct().Count());
+    Eq(before,Persistence.Encode(lab));Eq(revision,lab.Revision);
+}
+
+static void CanvasShortcutGating()
+{
+    Eq(CanvasCommand.Select,CanvasShortcuts.Resolve("V",true,false));
+    Eq(CanvasCommand.ConnectCable,CanvasShortcuts.Resolve("C",true,false));
+    Eq(CanvasCommand.AddressPlan,CanvasShortcuts.Resolve("A",true,false));
+    Eq(CanvasCommand.DeleteSelection,CanvasShortcuts.Resolve("Delete",true,false));
+    Eq(CanvasCommand.Cancel,CanvasShortcuts.Resolve("Escape",true,false));
+    foreach(var key in new[]{"V","C","A","Delete","Escape"})
+    {
+        // Typing in the Inspector or console: the canvas does not have focus.
+        Eq(CanvasCommand.None,CanvasShortcuts.Resolve(key,false,false));
+        // Ctrl+C, Ctrl+A and friends belong to text fields and menus.
+        Eq(CanvasCommand.None,CanvasShortcuts.Resolve(key,true,true));
+    }
+    Eq(CanvasCommand.None,CanvasShortcuts.Resolve("Back",true,false));
+    Eq(CanvasCommand.None,CanvasShortcuts.Resolve("v",true,false));
+}
+
+static void GradeReportSummary()
+{
+    var free=GradeReport.Of(new LabState());
+    T(!free.HasGrade);Eq("Free build has no grade. Open a practice lab.",free.PaneText);Eq("Nothing to grade",free.Headline);
+    var lab=Exercises.Create(Exercises.Routing);
+    var revision=lab.Revision;var before=Persistence.Encode(lab);
+    var items=Exercises.Grade(lab);
+    var report=GradeReport.Of(lab);
+    // The pane text is byte-for-byte what MainWindow.GradeClick printed before the redesign.
+    Eq($"{items.Count(x=>x.Pass)} / {items.Count} objectives met\n"+string.Join("\n",items.Select(x=>$"{(x.Pass?"PASS":"TODO")}  {x.Label}")),report.PaneText);
+    Eq($"{report.Passed}/{report.Total}",report.Score);
+    Eq(report.Passed==report.Total?"Passed":"Not passed yet",report.Headline);
+    var pass=new GradeReport([new("a",true),new("b",true)]);
+    T(pass.AllPassed);Eq("Passed",pass.Headline);Eq("2/2",pass.Score);
+    var partial=new GradeReport([new("a",true),new("b",false)]);
+    T(!partial.AllPassed);Eq("Not passed yet",partial.Headline);T(partial.PaneText.EndsWith("TODO  b",StringComparison.Ordinal));
     Eq(before,Persistence.Encode(lab));Eq(revision,lab.Revision);
 }
 
