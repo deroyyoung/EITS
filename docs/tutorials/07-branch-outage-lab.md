@@ -44,7 +44,7 @@ After this, `ipconfig /renew` on PC01 gives `DHCP lease: 10.66.10.100`, and Grad
 6. **Grade.** **Expected:** `6 / 6 objectives met`.
 7. **Handoff.** Open **Tickets**, create a ticket (or use your own notes) recording the impact, both root causes, what you changed, and before/after checks. **Save** a separate copy of the repaired lab with a new file name.
 
-![TODO screenshot: SW01 Ports tab with the trunk VLAN list](../images/t07-trunk.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** SW01 Ports tab with the trunk VLAN list.
 
 ## How this works on real equipment
 - **Cisco switch trunk:** `show interfaces trunk`, `switchport trunk allowed vlan add 10`. A missing VLAN on one end of a trunk is a classic cutover mistake.

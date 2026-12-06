@@ -2,7 +2,7 @@
 
 - **Save** writes the lab to an `.eits.json` file (versioned JSON, schema 1). The first save asks for a name; the default folder is Documents. Later saves overwrite the same file.
 - **Open** reads `.eits.json` (or `.json`) files. Malformed or oversized files are refused with a message.
-- `Unsaved` in the title line means there are changes since the last save. Replacing the lab or closing the window asks before discarding.
+- `Unsaved` in the title line means there are changes since the last save. If a button would replace the lab, or you close the window, save your work first, or choose **No** to stay in your lab.
 
 ## Saved
 Devices, positions, cables and port settings, addresses, routes, firewall rules, server roles (domain, users with hashed passwords, groups, OUs, computers, policies, DNS records, DHCP scopes and leases, shares and ACLs), web pages and images, mailboxes (newest 20 messages each), PC files and folders, router/switch startup snapshots, the ticket queue, the event log (newest 300), custom lab goals and hints.

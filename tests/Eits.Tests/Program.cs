@@ -1499,7 +1499,9 @@ static void StudyHelp()
 {
     var docs=StudyCatalog.Search(StudySection.Documentation,"");
     var tutorials=StudyCatalog.Search(StudySection.Tutorials,"");
-    T(docs.Count>=10 && tutorials.Count==7);
+    T(docs.Count>=10 && tutorials.Count==14);
+    Eq("Getting started: your first lab",tutorials[0].Title);
+    T(tutorials.All(x=>!x.Body.Contains("docs/",StringComparison.OrdinalIgnoreCase)),"In-app tutorials must not point at repo-only documentation paths.");
     T(docs.All(x=>x.Reference is {} r && StudyCatalog.IsBundledReference(r.Address)));
     T(tutorials.All(x=>x.Reference is null && x.Body.Contains("Expected:",StringComparison.Ordinal)));
     Eq("IPv4 subnets and CIDR",StudyCatalog.Search(StudySection.Documentation,"CIDR gateway").First().Title);

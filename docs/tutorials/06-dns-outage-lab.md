@@ -3,7 +3,7 @@
 **Open it:** in the **Practice lab** tab, click **Start / replay DNS variant**. Each click opens a fresh copy of the incident, alternating between two variants with different faults. The incident text, grading and starting score are the same, so you cannot tell from the ticket which fault you have.
 **Objectives graded:** 4. **Time:** 10–15 minutes per variant.
 
-> **Save first.** Starting a variant replaces the current lab (EITS asks before discarding unsaved changes) and the new copy has no file name, so it never overwrites an earlier save.
+> **Save first.** Starting a variant replaces the current lab, and the new copy has no file name, so it never overwrites an earlier save. If EITS asks about unsaved changes, save your work first, or choose **No** to stay in your lab.
 
 ## The network
 ```text

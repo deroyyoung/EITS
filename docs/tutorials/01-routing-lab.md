@@ -26,7 +26,7 @@ The cable RTR01–SW02 starts disconnected, and neither PC01 nor SRV01 has a def
 7. Optional: in **Packet trace**, send a ping to `SRV01` and step through it with **Next ›**.
 8. Click **Grade**. **Expected:** `3 / 3 objectives met`.
 
-![TODO screenshot: Routing lab solved, grade 3/3](../images/t01-routing-solved.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** Routing lab solved, grade 3/3.
 
 ## If it does not work
 - `FAIL  PC01 has no usable IPv4 address or route.`: PC01 has no gateway, or the gateway is not in its subnet.

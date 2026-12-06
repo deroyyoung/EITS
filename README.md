@@ -14,6 +14,8 @@ Everything is simulated. EITS does not run real Cisco or Windows software, does 
 | Work through every practice lab | [docs/tutorials/](docs/tutorials/README.md) |
 | Build, test or package EITS from source | [docs/developer/building.md](docs/developer/building.md) |
 
+Download the installer and its `SHA256SUMS.txt` from the same trusted **Windows installer smoke** GitHub Actions run; see [docs/install.md](docs/install.md).
+
 The full documentation index is [docs/README.md](docs/README.md).
 
 ## What you can practice

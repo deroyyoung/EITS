@@ -13,7 +13,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 - Taskbar: Start, **Server Manager** and **Desktop**.
 - Power state is the device's **Power on** setting; it affects only this simulated server.
 
-![TODO screenshot: server desktop with Start menu open](../images/ug-server-start.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** server desktop with Start menu open.
 
 ## Server Manager tabs
 | Tab | Use it to |

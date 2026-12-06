@@ -35,4 +35,4 @@ See the [tutorial index](tutorials/README.md). Every guided lab has a walkthroug
 ## About these docs
 - They describe EITS 0.1.0 as of commit `c6a12cd`. Steps were checked against the source code and, where possible, by running the same actions through `Eits.Core`.
 - **The UI is being redesigned.** These pages name controls by their label (for example **Grade** or **Connect cable**), not by where they sit on screen. If a control has moved, look for the same label. Pages that describe a position say so and will be updated with the redesign.
-- Screenshot placeholders look like `![TODO screenshot: ...](images/...)`. The list of images to capture is in [images/README.md](images/README.md).
+- Screenshots are not embedded yet (the UI is being redesigned), so there are no broken image links. Pages use a text placeholder: *Screenshot placeholder (to be captured after the UI redesign): …*. The list of images to capture later is in [images/README.md](images/README.md).

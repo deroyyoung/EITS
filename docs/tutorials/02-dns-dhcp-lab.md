@@ -29,7 +29,7 @@ The DHCP scope on SRV01 hands out `10.77.30.100–10.77.30.119 /24`, but it adve
 9. Run `nslookup print.corp.test`. **Expected:** `print.corp.test → 10.77.30.20`.
 10. Click **Grade**. **Expected:** `3 / 3 objectives met`.
 
-![TODO screenshot: DHCP scope editor on the simulated server](../images/t02-dhcp-scope.png)
+> **Screenshot placeholder (to be captured after the UI redesign):** DHCP scope editor on the simulated server.
 
 ## What you learned
 A working lease and a working ping do not prove DNS works. Test IP and names separately, and remember that DHCP also hands out the DNS server address.
