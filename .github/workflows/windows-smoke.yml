@@ -38,8 +38,17 @@ jobs:
           $manifest = Join-Path $dest 'uninstall.nsh'
           dotnet publish src/Eits.Desktop -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $tools = Join-Path $env:RUNNER_TEMP 'eits-packaging'
+          $tools = Join-Path $env:RUNNER_TEMP ('eits-packaging-' + $env:GITHUB_RUN_ID + '-' + $env:GITHUB_RUN_ATTEMPT)
           New-Item -ItemType Directory -Path $tools -Force | Out-Null
+          function Get-Sha256([string]$path) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              $stream = [System.IO.File]::OpenRead($path)
+              try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+              finally { $stream.Dispose() }
+            } finally { $sha.Dispose() }
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
           function Expand-VerifiedZip($uri, $sha256, $name) {
             $zip = Join-Path $tools "$name.zip"
             $dir = Join-Path $tools $name
@@ -56,12 +65,12 @@ jobs:
             } else {
               Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $zip
             }
-            $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+            $actual = Get-Sha256 $zip
             if ($actual -ne $sha256) {
               throw "Checksum mismatch for $name ($((Get-Item -LiteralPath $zip).Length) bytes; got $actual)"
             }
             Write-Host "Verified SHA-256 for $name"
-            Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
           }
           Expand-VerifiedZip 'https://www.python.org/ftp/python/3.14.6/python-3.14.6-embed-amd64.zip' 'df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c' 'python'
           Expand-VerifiedZip 'https://netix.dl.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip' 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1' 'nsis'
@@ -76,9 +85,17 @@ jobs:
           if (-not [Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) { throw 'Smoke requires a signed-in desktop session.' }
           if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\EITS')) { throw 'Existing EITS install found; use a clean disposable VM.' }
           $setup = Get-Item -LiteralPath './artifacts/EITS-Setup-0.1.0-x64.exe' -ErrorAction Stop
-          $before = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
+          function Get-Sha256([string]$path) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              $stream = [System.IO.File]::OpenRead($path)
+              try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+              finally { $stream.Dispose() }
+            } finally { $sha.Dispose() }
+          }
+          $before = Get-Sha256 $setup.FullName
           ./scripts/Verify-Windows.ps1 -SetupPath $setup.FullName
-          $after = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
+          $after = Get-Sha256 $setup.FullName
           if ($before -ne $after) { throw 'Installer changed during verification.' }
           '{0}  {1}' -f $after.ToLowerInvariant(), $setup.Name |
             Set-Content -LiteralPath './artifacts/SHA256SUMS.txt' -Encoding ascii
