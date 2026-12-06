@@ -43,10 +43,24 @@ jobs:
           function Expand-VerifiedZip($uri, $sha256, $name) {
             $zip = Join-Path $tools "$name.zip"
             $dir = Join-Path $tools $name
-            Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $zip
-            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $sha256) {
-              throw "Checksum mismatch for $name"
+            if ($name -eq 'nsis') {
+              Add-Type -AssemblyName System.Net.Http
+              $client = [System.Net.Http.HttpClient]::new()
+              try {
+                $client.Timeout = [TimeSpan]::FromMinutes(2)
+                $bytes = $client.GetByteArrayAsync($uri).GetAwaiter().GetResult()
+                [System.IO.File]::WriteAllBytes($zip, $bytes)
+              } finally {
+                $client.Dispose()
+              }
+            } else {
+              Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $zip
             }
+            $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+            if ($actual -ne $sha256) {
+              throw "Checksum mismatch for $name ($((Get-Item -LiteralPath $zip).Length) bytes; got $actual)"
+            }
+            Write-Host "Verified SHA-256 for $name"
             Expand-Archive -LiteralPath $zip -DestinationPath $dir -Force
           }
           Expand-VerifiedZip 'https://www.python.org/ftp/python/3.14.6/python-3.14.6-embed-amd64.zip' 'df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c' 'python'
