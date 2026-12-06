@@ -1,0 +1,21 @@
+# Tutorials
+
+Each tutorial is a numbered walkthrough with the expected result after every step. Start with Tutorial 00 if you have never used EITS.
+
+| # | Tutorial | Lab button | You practise | Grade |
+| --- | --- | --- | --- | --- |
+| 00 | [Getting started](00-getting-started.md) | **Routing lab** | The whole screen, cables, gateways, Console, PC/router/server windows | 3 objectives |
+| 01 | [Routing lab: repair the branch link](01-routing-lab.md) | **Routing lab** | Cables, IPv4/IPv6 gateways, router CLI | 3 |
+| 02 | [DNS/DHCP lab: restore addressing and DNS](02-dns-dhcp-lab.md) | **DNS/DHCP lab** | DHCP scopes and leases, DNS lookups | 3 |
+| 03 | [Drive lab: give Sales an S: drive](03-drive-lab.md) | **Drive lab** | File shares, Share and NTFS permissions, mapped-drive policy, domain sign-in | 5 |
+| 04 | [Sales onboarding: build a small domain](04-sales-onboarding-lab.md) | **Sales lab** | Promote a DC, OUs, users, groups, DHCP, join, Group Policy, shares | 6 |
+| 05 | [Services lab: bring a help desk online](05-services-lab.md) | **Services lab** | Stateless firewall rules for DNS, HTTP, SMTP, POP3; browser and email | 6 |
+| 06 | [DNS outage (two variants)](06-dns-outage-lab.md) | **Practice lab → Start / replay DNS variant** | Separating client DNS settings from firewall policy | 4 |
+| 07 | [Branch outage incident](07-branch-outage-lab.md) | **Branch outage** | Trunks, DHCP options, DNS, routing; incident handoff | 6 |
+| 08 | [Free-build tutorials](08-free-build.md) | **New** | Two PCs, VLANs, router-on-a-stick, DHCP relay | none |
+| 09 | [Lab Builder: write your own graded lab](09-lab-builder.md) | **Practice lab → Lab Builder** | Goals, hints, export | your goals |
+| 10 | [Help desk tickets](10-tickets.md) | **Tickets** | Ticket lifecycle and notes | none |
+
+Every tutorial ends with **How this works on real Windows**, which lists the real Windows Server 2022 or Windows 11 steps that the simulated step stands for. EITS simplifies these; the real steps are there so the practice transfers.
+
+The in-app **Help → Tutorials** window has shorter versions of some of these. They are bundled in `src/Eits.Core/StudyCatalog.cs`.
