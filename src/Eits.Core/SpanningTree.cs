@@ -40,7 +40,7 @@ public sealed class SpanningTree
         public StpState State => Role is StpRole.Root or StpRole.Designated ? StpState.Forwarding : StpState.Discarding;
         public bool Forwarding => State == StpState.Forwarding;
     }
-    public sealed record BridgeStatus(Device Switch, BridgeId Bridge, BridgeId Root, int RootCost, PortStatus? RootPort, IReadOnlyList<PortStatus> Ports)
+    public sealed record BridgeStatus(Device Switch, BridgeId Bridge, BridgeId Root, long RootCost, PortStatus? RootPort, IReadOnlyList<PortStatus> Ports)
     {
         public bool IsRoot => Bridge == Root;
     }
@@ -62,8 +62,9 @@ public sealed class SpanningTree
         bool Trunked(Link l) => ids.ContainsKey(l.A) && ids.ContainsKey(l.B) && Up(l);
 
         // Best root priority vector each bridge has heard: (root ID, root path cost, sender bridge ID, sender port ID,
-        // receiving port ID). Bellman-Ford style relaxation converges because every comparison is a strict total order.
-        var best = switches.ToDictionary(s => s.Id, s => (Root: ids[s.Id], Cost: 0, Via: (Link?)null, Sender: ids[s.Id], SenderPort: default(PortId), Receiver: default(PortId)));
+        // receiving port ID). Path cost is a long: up to 200,000,000 per hop overflows int after 11 hops.
+        // Bellman-Ford style relaxation converges because every comparison is a strict total order.
+        var best = switches.ToDictionary(s => s.Id, s => (Root: ids[s.Id], Cost: 0L, Via: (Link?)null, Sender: ids[s.Id], SenderPort: default(PortId), Receiver: default(PortId)));
         var inter = lab.Links.Where(Trunked).ToArray();
         for (var changed = true; changed;)
         {
@@ -84,8 +85,8 @@ public sealed class SpanningTree
                     }
                 }
         }
-        static bool Better((BridgeId Root, int Cost, Link? Via, BridgeId Sender, PortId SenderPort, PortId Receiver) a,
-            (BridgeId Root, int Cost, Link? Via, BridgeId Sender, PortId SenderPort, PortId Receiver) b)
+        static bool Better((BridgeId Root, long Cost, Link? Via, BridgeId Sender, PortId SenderPort, PortId Receiver) a,
+            (BridgeId Root, long Cost, Link? Via, BridgeId Sender, PortId SenderPort, PortId Receiver) b)
         {
             var c = a.Root.CompareTo(b.Root);
             if (c != 0) return c < 0;
@@ -127,7 +128,7 @@ public sealed class SpanningTree
             }
             bridges[sw.Id] = new BridgeStatus(sw, ids[sw.Id], me.Root, me.Cost, rows.FirstOrDefault(r => r.Role == StpRole.Root), rows);
         }
-        static int Compare((BridgeId Root, int Cost, BridgeId Bridge, PortId Port) a, (BridgeId Root, int Cost, BridgeId Bridge, PortId Port) b)
+        static int Compare((BridgeId Root, long Cost, BridgeId Bridge, PortId Port) a, (BridgeId Root, long Cost, BridgeId Bridge, PortId Port) b)
         {
             var c = a.Root.CompareTo(b.Root);
             if (c != 0) return c;

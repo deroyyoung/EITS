@@ -35,6 +35,7 @@ var tests = new (string Name,Action Test)[] {
     ("RSTP bridge priority and port cost change the root and forwarding path",RstpPriorityAndCost),
     ("RSTP full mesh forwards on a loop-free tree in every custom topology",RstpMesh),
     ("RSTP settings save, reopen, reload from startup-config and reject bad values",RstpPersistence),
+    ("RSTP root path cost past the 32-bit signed range still prefers the cheaper route",RstpLongPathCost),
     ("routing loop is detected",Loop),
     ("firewall default deny and ordered allow rules",Firewall),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -1902,6 +1903,30 @@ static void RstpMesh()
         Eq(sw.Length-1,fwd);T(remaining>=sw.Length-1);
         T(new NetworkEngine(l).Send(a,b.Network.IPv4).Success,$"round {round}");
     }
+}
+static void RstpLongPathCost()
+{
+    // Eleven maximum-cost hops add up to 2.2 billion, past int.MaxValue. A wrapped (negative) total would make the
+    // long route look cheapest, so the root path cost must stay exact.
+    const int max=SpanningTree.MaxPortCost;
+    var l=new LabState();
+    var sw=Enumerable.Range(0,12).Select(_=>l.Add(DeviceKind.Switch,0,0)).ToArray();
+    sw[0].BridgePriority=0;
+    void MaxCost(Link link){link.PortA.StpCost=max;link.PortB.StpCost=max;}
+    var chain=Enumerable.Range(1,11).Select(i=>l.Connect(sw[i-1],sw[i])).ToArray();
+    foreach(var link in chain)MaxCost(link);
+    Eq(11L*max,new SpanningTree(l).Bridge(sw[11])!.RootCost);
+    Eq(10L*max,new SpanningTree(l).Bridge(sw[10])!.RootCost);
+    // A direct maximum-cost cable to the root is one hop and must win over the 11-hop chain.
+    var direct=l.Connect(sw[0],sw[11]);MaxCost(direct);
+    var tree=new SpanningTree(l);
+    Eq(StpRole.Root,StpPort(l,sw[11],direct).Role);Eq((long)max,tree.Bridge(sw[11])!.RootCost);
+    Eq(StpRole.Designated,StpPort(l,sw[11],chain[10]).Role);
+    // The 12-switch ring now splits evenly: the far switch is 6 hops away either way, and exactly one ring link blocks.
+    Eq(5L*max,tree.Bridge(sw[5])!.RootCost);Eq(5L*max,tree.Bridge(sw[7])!.RootCost);Eq(6L*max,tree.Bridge(sw[6])!.RootCost);
+    var ring=chain.Append(direct).ToArray();
+    Eq(1,ring.Count(x=>!tree.Forwards(l.Get(x.A),x)||!tree.Forwards(l.Get(x.B),x)));
+    T(ring.All(x=>tree.Forwards(l.Get(x.A),x)||tree.Forwards(l.Get(x.B),x)));
 }
 static void RstpPersistence()
 {
