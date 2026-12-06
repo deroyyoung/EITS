@@ -9,10 +9,11 @@ public sealed class SwitchConsole
 {
     enum Mode { User, Privileged, Configuration, Interface }
     sealed record PortBinding(string Alias, Link Cable);
-    public sealed record PortInfo(string Alias, string Peer, bool Trunk, int AccessVlan, IReadOnlyList<int> AllowedVlans, bool Enabled, bool LinkUp)
+    public sealed record PortInfo(string Alias, string Peer, bool Trunk, int AccessVlan, IReadOnlyList<int> AllowedVlans, bool Enabled, bool LinkUp,
+        bool ErrDisabled = false)
     {
         public string Mode => Trunk ? "Trunk" : "Access";
-        public string Status => LinkUp ? "Connected" : Enabled ? "Not connected" : "Disabled";
+        public string Status => ErrDisabled ? "Err-disabled" : LinkUp ? "Connected" : Enabled ? "Not connected" : "Disabled";
         public string Vlans => Trunk ? SwitchConsole.Format(AllowedVlans) : AccessVlan.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
     public sealed record VlanInfo(int Id, string AccessPorts, string TrunkPorts);
@@ -43,15 +44,19 @@ public sealed class SwitchConsole
     });
     public string Help => mode switch
     {
-        Mode.User => "enable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | ?",
-        Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.User => "enable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | " +
+             "show port-security | show port-security address | show port-security interface <Gi1/0/n> | ?",
+        Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | " +
+             "show port-security | show port-security address | show port-security interface <Gi1/0/n> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi1/0/n> | interface port-channel <1-64> | spanning-tree priority <0-61440> | no spanning-tree priority | exit | end | ?",
         _ when channel is not null => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
              "switchport trunk allowed vlan add|remove <list> | spanning-tree cost <1-200000000> | spanning-tree port-priority <0-240> | " +
              "no spanning-tree cost | no spanning-tree port-priority | shutdown | no shutdown | exit | end | ? (applies to every member port)",
         _ => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
              "switchport trunk allowed vlan add|remove <list> | spanning-tree cost <1-200000000> | spanning-tree port-priority <0-240> | " +
-             "no spanning-tree cost | no spanning-tree port-priority | channel-group <1-64> mode active|passive|on | no channel-group | shutdown | no shutdown | exit | end | ?"
+             "no spanning-tree cost | no spanning-tree port-priority | channel-group <1-64> mode active|passive|on | no channel-group | " +
+             "switchport port-security | switchport port-security maximum <1-64> | switchport port-security violation protect|restrict|shutdown | " +
+             "switchport port-security mac-address <H.H.H> | no switchport port-security [maximum|violation|mac-address <H.H.H>] | shutdown | no shutdown | exit | end | ?"
     };
 
     bool Connected(PortBinding p) => lab.Links.Contains(p.Cable);
@@ -59,8 +64,11 @@ public sealed class SwitchConsole
     {
         var local = port.Cable.At(device.Id);
         var peer = lab.Get(port.Cable.Other(device.Id));
+        var security = new PortSecurity(lab);
+        var errDisabled = security.ErrDisabled(device, port.Cable);
+        // An err-disabled far end takes the link down, so this end shows notconnect.
         return new(port.Alias, peer.Name, local.TaggedVlans.Count > 0, local.AccessVlan, local.TaggedVlans.Order().ToArray(), local.Enabled,
-            device.Online && peer.Online && port.Cable.Enabled && local.Enabled && port.Cable.At(peer.Id).Enabled);
+            !errDisabled && !security.ErrDisabled(peer, port.Cable) && device.Online && peer.Online && port.Cable.Enabled && local.Enabled && port.Cable.At(peer.Id).Enabled, errDisabled);
     }
     public IReadOnlyList<PortInfo> Ports() => ports.Where(Connected).Select(Describe).ToArray();
 
@@ -104,8 +112,8 @@ public sealed class SwitchConsole
         var members = Members(group);
         return members.Length > 0 ? members : throw new InvalidOperationException($"Port-channel{group} has no member ports left.");
     }
-    PortBinding Physical() => channel is null ? selected! :
-        throw new InvalidOperationException("Use channel-group on a physical port, such as interface Gi1/0/1.");
+    PortBinding Physical(string command = "channel-group") => channel is null ? selected! :
+        throw new InvalidOperationException($"Use {command} on a physical port, such as interface Gi1/0/1.");
     public IReadOnlyList<EtherChannel.Bundle> Channels() => new EtherChannel(lab).Bundles(device);
 
     string SetChannel(PortBinding port, int? group, ChannelMode? channelMode)
@@ -115,6 +123,8 @@ public sealed class SwitchConsole
         var local = port.Cable.At(device.Id);
         if (group is int g)
         {
+            if (local.SecurePort == true)
+                throw new InvalidOperationException("Port security can't be used on a port-channel member. Use no switchport port-security first.");
             // Check the live lab, not this console's port list, so cables added since it opened still count.
             var others = lab.Links.Where(l => l != port.Cable && l.Has(device.Id) && l.At(device.Id).ChannelGroup == g).ToArray();
             if (others.Select(l => l.At(device.Id).ChannelMode).FirstOrDefault(m => m != channelMode) is { } existing)
@@ -185,6 +195,10 @@ public sealed class SwitchConsole
             throw new InvalidOperationException($"Allowed VLANs must be up to {MaxAllowedVlans} distinct IDs from 1 to 4094.");
         var local = port.Cable.At(device.Id);
         var tags = allowed?.Order().ToList();
+        if (tags is { Count: > 0 } && local.SecurePort == true)
+            throw new InvalidOperationException($"{port.Alias} has port security, which needs an access port. Use no switchport port-security first.");
+        // Shutting a port down drops its learned secure addresses and clears err-disabled, as on a real switch.
+        if (enabled == false) new PortSecurity(lab).Reset(device, port.Cable, false);
         bool changed = (enabled is { } e && local.Enabled != e) || (access is { } v && local.AccessVlan != v) ||
             (tags is not null && !tags.SequenceEqual(local.TaggedVlans.Order()));
         if (!changed) return;
@@ -204,7 +218,7 @@ public sealed class SwitchConsole
         var rows = Ports();
         return rows.Count == 0 ? "No ports. Connect a cable to the switch first." :
             $"{"Port",-10}{"Status",-15}{"Vlan",-14}{"Mode",-8}Peer\n" + string.Join("\n", rows.Select(p =>
-                $"{p.Alias,-10}{(p.LinkUp ? "connected" : p.Enabled ? "notconnect" : "disabled"),-15}{(p.Trunk ? "trunk" : p.Vlans),-14}{p.Mode.ToLowerInvariant(),-8}{p.Peer}"));
+                $"{p.Alias,-10}{(p.ErrDisabled ? "err-disabled" : p.LinkUp ? "connected" : p.Enabled ? "notconnect" : "disabled"),-15}{(p.Trunk ? "trunk" : p.Vlans),-14}{p.Mode.ToLowerInvariant(),-8}{p.Peer}"));
     }
     string ShowVlans()
     {
@@ -251,6 +265,7 @@ public sealed class SwitchConsole
             if (local.StpCost is { } cost) lines.Add($" spanning-tree cost {cost}");
             if (local.StpPriority is { } priority) lines.Add($" spanning-tree port-priority {priority}");
             if (local.ChannelGroup is int group) lines.Add($" channel-group {group} mode {local.ChannelMode.ToString()!.ToLowerInvariant()}");
+            StartupConfiguration.AddSecurity(lines, local.SecurePort, local.SecureMaximum, local.SecureViolation, local.SecureMacs);
             if (!p.Enabled) lines.Add(" shutdown");
             lines.Add("!");
         }
@@ -355,6 +370,111 @@ public sealed class SwitchConsole
         return $"Trunk VLANs: {string.Join("; ", plan.Select(p => Format(p.next)).Distinct())}.";
     }
 
+    PortBinding SecureTarget()
+    {
+        RequireOnline();
+        var port = Physical("port-security");
+        return Connected(port) ? port : throw new InvalidOperationException("This port is no longer connected.");
+    }
+    string SecureEnable(bool on)
+    {
+        var port = SecureTarget(); var local = port.Cable.At(device.Id);
+        if (!on)
+        {
+            if (local.SecurePort != true) throw new InvalidOperationException("Port security is not enabled on this port.");
+            local.SecurePort = null; new PortSecurity(lab).Reset(device, port.Cable, true);
+            lab.Log(device.Name, $"{port.Alias}: port security disabled.");
+            return "Port security disabled. Learned addresses, the violation count and any err-disabled state were cleared.";
+        }
+        if (local.TaggedVlans.Count > 0) throw new InvalidOperationException("Port security needs an access port. Use switchport mode access first.");
+        if (local.ChannelGroup is not null) throw new InvalidOperationException("Port security can't be used on a port-channel member. Use no channel-group first.");
+        if (local.SecurePort == true) return $"Port security is already enabled on {port.Alias}.";
+        local.SecurePort = true;
+        var status = new PortSecurity(lab).Get(device, port.Cable);
+        lab.Log(device.Name, $"{port.Alias}: port security enabled.");
+        return $"Port security enabled: up to {status.Maximum} secure MAC address{(status.Maximum == 1 ? "" : "es")}, violation {PortSecurity.Name(status.Violation)}.";
+    }
+    string SecureMaximum(int? maximum)
+    {
+        var port = SecureTarget(); var local = port.Cable.At(device.Id);
+        if (!PortSecurity.ValidMaximum(maximum)) throw new InvalidOperationException($"Choose a maximum from 1 to {PortSecurity.MaxAddresses} secure addresses.");
+        var configured = local.SecureMacs?.Count ?? 0;
+        if ((maximum ?? PortSecurity.DefaultMaximum) < configured)
+            throw new InvalidOperationException($"{port.Alias} has {configured} static secure addresses. Remove some with no switchport port-security mac-address first.");
+        local.SecureMaximum = maximum; new PortSecurity(lab).Fit(device, port.Cable);
+        var value = maximum ?? PortSecurity.DefaultMaximum;
+        lab.Log(device.Name, $"{port.Alias}: port-security maximum {value}.");
+        return $"Maximum {value} secure MAC address{(value == 1 ? "" : "es")}{(maximum is null ? " (default)" : "")}.";
+    }
+    string SecureViolation(SecurityViolation? violation)
+    {
+        var port = SecureTarget(); var local = port.Cable.At(device.Id);
+        local.SecureViolation = violation;
+        var value = violation ?? PortSecurity.DefaultViolation;
+        lab.Log(device.Name, $"{port.Alias}: port-security violation {PortSecurity.Name(value)}.");
+        return $"Violation mode {PortSecurity.Name(value)}{(violation is null ? " (default)" : "")}.";
+    }
+    string SecureMac(string text, bool add)
+    {
+        var port = SecureTarget(); var local = port.Cable.At(device.Id);
+        if (!PortSecurity.TryParseMac(text, out var mac))
+            throw new InvalidOperationException("Enter a unicast MAC address such as 0201.a2b3.c4d5 or 02-01-A2-B3-C4-D5.");
+        var list = local.SecureMacs ?? [];
+        if (add)
+        {
+            if (list.Contains(mac)) return $"{PortSecurity.Dotted(mac)} is already a secure address on {port.Alias}.";
+            var maximum = local.SecureMaximum ?? PortSecurity.DefaultMaximum;
+            if (list.Count >= maximum)
+                throw new InvalidOperationException($"{port.Alias} already has {maximum} static secure address{(maximum == 1 ? "" : "es")}. Raise switchport port-security maximum first.");
+            local.SecureMacs = [.. list, mac];
+        }
+        else
+        {
+            if (!list.Contains(mac)) throw new InvalidOperationException($"{PortSecurity.Dotted(mac)} is not a static secure address on {port.Alias}.");
+            local.SecureMacs = list.Count == 1 ? null : list.Where(m => m != mac).ToList();
+        }
+        new PortSecurity(lab).Fit(device, port.Cable);
+        lab.Log(device.Name, $"{port.Alias}: {(add ? "added" : "removed")} secure MAC {PortSecurity.Dotted(mac)}.");
+        return $"{(add ? "Added" : "Removed")} secure address {PortSecurity.Dotted(mac)}.";
+    }
+    PortSecurity.Status[] Secured()
+    {
+        var security = new PortSecurity(lab);
+        return ports.Where(p => Connected(p) && p.Cable.At(device.Id).SecurePort == true).Select(p => security.Get(device, p.Cable) with { Alias = p.Alias }).ToArray();
+    }
+    string ShowSecurity()
+    {
+        var rows = Secured();
+        if (rows.Length == 0) return "No ports have port security. Use switchport port-security on an access port.";
+        return $"{"Secure Port",-13}{"MaxSecureAddr",-15}{"CurrentAddr",-13}{"SecurityViolation",-19}Security Action\n" + string.Join("\n", rows.Select(r =>
+            $"{r.Alias,-13}{r.Maximum,-15}{r.Total,-13}{r.Violations,-19}{(r.ErrDisabled ? "Shutdown (err-disabled)" : PortSecurity.Name(r.Violation) is var n ? char.ToUpperInvariant(n[0]) + n[1..] : "")}"));
+    }
+    string ShowSecureAddresses()
+    {
+        var rows = Secured().SelectMany(r =>
+        {
+            var vlan = ports.Single(p => p.Alias == r.Alias).Cable.At(device.Id).AccessVlan;
+            return r.Configured.Select(m => (vlan, m, "SecureConfigured", r.Alias)).Concat(r.Learned.Select(m => (vlan, m, "SecureDynamic", r.Alias)));
+        }).ToArray();
+        return rows.Length == 0 ? "No secure MAC addresses." :
+            $"{"Vlan",-6}{"Mac Address",-16}{"Type",-18}Port\n" + string.Join("\n", rows.Select(r => $"{r.vlan,-6}{PortSecurity.Dotted(r.m),-16}{r.Item3,-18}{r.Alias}"));
+    }
+    string ShowSecureInterface(PortBinding port)
+    {
+        var s = new PortSecurity(lab).Get(device, port.Cable) with { Alias = port.Alias };
+        var info = Describe(port);
+        var status = !s.Enabled ? "Secure-down" : s.ErrDisabled ? "Secure-shutdown" : info.LinkUp ? "Secure-up" : "Secure-down";
+        return string.Join("\n",
+            $"Port Security              : {(s.Enabled ? "Enabled" : "Disabled")}",
+            $"Port Status                : {status}",
+            $"Violation Mode             : {char.ToUpperInvariant(PortSecurity.Name(s.Violation)[0])}{PortSecurity.Name(s.Violation)[1..]}",
+            $"Maximum MAC Addresses      : {s.Maximum}",
+            $"Total MAC Addresses        : {s.Total}",
+            $"Configured MAC Addresses   : {s.Configured.Count}",
+            $"Last Source Address        : {(s.LastSource is { } last ? PortSecurity.Dotted(last) : "none")}",
+            $"Security Violation Count   : {s.Violations}");
+    }
+
     public Reply Execute(string line)
     {
         try
@@ -436,7 +556,15 @@ public sealed class SwitchConsole
                 case ["switchport", "trunk", "allowed", "vlan", "add" or "remove", var list] when mode == Mode.Interface: result = Trunk(tokens[4], list); break;
                 case ["switchport", "trunk", "allowed", "vlan", var list] when mode == Mode.Interface: result = Trunk(null, list); break;
                 case ["shutdown"] when mode == Mode.Interface: foreach (var t in Targets()) Update(t, enabled: false); result = channel is null ? "Port disabled." : "Member ports disabled."; break;
-                case ["no", "shutdown"] when mode == Mode.Interface: foreach (var t in Targets()) Update(t, enabled: true); result = channel is null ? "Port enabled." : "Member ports enabled."; break;
+                case ["no", "shutdown"] when mode == Mode.Interface:
+                {
+                    var targets = Targets();
+                    foreach (var t in targets) Update(t, enabled: true);
+                    result = targets.Any(t => new PortSecurity(lab).ErrDisabled(device, t.Cable))
+                        ? "The port is err-disabled by port security. Use shutdown, then no shutdown, to recover it."
+                        : channel is null ? "Port enabled." : "Member ports enabled.";
+                    break;
+                }
                 case ["channel-group", var number, "mode", var how] when mode == Mode.Interface:
                 {
                     var port = Physical(); var group = Group(number);
@@ -445,6 +573,20 @@ public sealed class SwitchConsole
                     result = SetChannel(port, group, chosen); break;
                 }
                 case ["no", "channel-group"] when mode == Mode.Interface: result = SetChannel(Physical(), null, null); break;
+                case ["show", "port-security"] when mode is Mode.User or Mode.Privileged: result = ShowSecurity(); break;
+                case ["show", "port-security", "address"] when mode is Mode.User or Mode.Privileged: result = ShowSecureAddresses(); break;
+                case ["show", "port-security", "interface", var alias] when mode is Mode.User or Mode.Privileged: result = ShowSecureInterface(FindPort(alias)); break;
+                case ["switchport", "port-security"] when mode == Mode.Interface: result = SecureEnable(true); break;
+                case ["no", "switchport", "port-security"] when mode == Mode.Interface: result = SecureEnable(false); break;
+                case ["switchport", "port-security", "maximum", var value] when mode == Mode.Interface:
+                    result = SecureMaximum(Number(value, "maximum number of secure addresses")); break;
+                case ["no", "switchport", "port-security", "maximum"] when mode == Mode.Interface: result = SecureMaximum(null); break;
+                case ["switchport", "port-security", "violation", var how] when mode == Mode.Interface:
+                    result = SecureViolation(how switch { "protect" => SecurityViolation.Protect, "restrict" => SecurityViolation.Restrict, "shutdown" => SecurityViolation.Shutdown,
+                        _ => throw new InvalidOperationException("Choose switchport port-security violation protect, restrict or shutdown.") }); break;
+                case ["no", "switchport", "port-security", "violation"] when mode == Mode.Interface: result = SecureViolation(null); break;
+                case ["switchport", "port-security", "mac-address", var mac] when mode == Mode.Interface: result = SecureMac(mac, true); break;
+                case ["no", "switchport", "port-security", "mac-address", var mac] when mode == Mode.Interface: result = SecureMac(mac, false); break;
                 default: throw new InvalidOperationException("Unsupported command in this mode. Type ? for help.");
             }
             return new(true, result);

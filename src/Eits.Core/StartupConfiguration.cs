@@ -10,7 +10,11 @@ public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpPriority = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? ChannelGroup = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChannelMode? ChannelMode = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ChannelMode? ChannelMode = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SecurePort = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SecureMaximum = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SecurityViolation? SecureViolation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SecureMacs = null);
 
 /// <summary>Lab-only device startup configuration. Copies administrative settings, not live topology or sessions.</summary>
 public sealed class StartupConfiguration(LabState lab,Device device)
@@ -34,7 +38,9 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             var p=l.At(device.Id);
             return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {},CloneSubinterfaces(p.Subinterfaces),
                 Router?null:p.StpCost,Router?null:p.StpPriority)
-                {ChannelGroup=Router?null:p.ChannelGroup,ChannelMode=Router?null:p.ChannelMode};
+                {ChannelGroup=Router?null:p.ChannelGroup,ChannelMode=Router?null:p.ChannelMode,
+                 SecurePort=Router?null:p.SecurePort,SecureMaximum=Router?null:p.SecureMaximum,SecureViolation=Router?null:p.SecureViolation,
+                 SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs]};
         }).ToList();
         return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority);
     }
@@ -83,11 +89,15 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             change.Port.Network=change.Net;
             change.Port.Subinterfaces=change.Subinterfaces;
             if(!Router){change.Port.StpCost=change.Config.StpCost;change.Port.StpPriority=change.Config.StpPriority;
-                change.Port.ChannelGroup=change.Config.ChannelGroup;change.Port.ChannelMode=change.Config.ChannelMode;}
+                change.Port.ChannelGroup=change.Config.ChannelGroup;change.Port.ChannelMode=change.Config.ChannelMode;
+                change.Port.SecurePort=change.Config.SecurePort;change.Port.SecureMaximum=change.Config.SecureMaximum;
+                change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;}
         }
         if(routes is not null)device.Routes=routes;
         else device.BridgePriority=saved.BridgePriority;
         lab.LearnedArp.ClearDevice(device.Id);
+        // A reload drops learned secure MACs, violation counts and err-disabled ports, as a real reboot does.
+        foreach(var key in lab.SecureStates.Keys.Where(k=>k.Switch==device.Id).ToArray())lab.SecureStates.Remove(key);
         int missing=saved.Ports.Count-changes.Length, added=links.Length-changes.Length;
         lab.Log(device.Name,$"Reloaded simulated startup-config. Restored {changes.Length} port(s); skipped {missing} removed, left {added} new unchanged.");
         return $"Reloaded startup-config. Restored {changes.Length} port(s); skipped {missing} removed; left {added} new unchanged.";
@@ -109,6 +119,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 if(p.StpCost is { } cost)lines.Add($" spanning-tree cost {cost}");
                 if(p.StpPriority is { } priority)lines.Add($" spanning-tree port-priority {priority}");
                 if(p.ChannelGroup is { } group)lines.Add($" channel-group {group} mode {p.ChannelMode.ToString()!.ToLowerInvariant()}");
+                AddSecurity(lines,p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs);
             }
             AddAddress(lines,p.Network);
             lines.Add(p.Enabled?" no shutdown":" shutdown");
@@ -127,6 +138,14 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             lines.Add($"{(r.Network.Contains(':')?"ipv6":"ip")} route {r.Network} {r.NextHop}");
         lines.Add("end");
         return string.Join("\n",lines);
+    }
+    /// <summary>Port-security lines in IOS order, shared with show running-config.</summary>
+    internal static void AddSecurity(List<string> lines,bool? enabled,int? maximum,SecurityViolation? violation,List<string>? macs)
+    {
+        if(enabled==true)lines.Add(" switchport port-security");
+        if(maximum is { } max)lines.Add($" switchport port-security maximum {max}");
+        if(violation is { } mode)lines.Add($" switchport port-security violation {PortSecurity.Name(mode)}");
+        foreach(var mac in macs??[])lines.Add($" switchport port-security mac-address {PortSecurity.Dotted(mac)}");
     }
     static void AddAddress(List<string> lines,Addressing network)
     {
@@ -147,7 +166,8 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
                 p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
                 SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&
-                (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null)) &&
+                (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null) &&
+                p.TaggedVlans is not null && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,kind==DeviceKind.Switch)) &&
             cfg.Ports.Select(p=>p.LinkId).Distinct().Count()==cfg.Ports.Count &&
             EtherChannel.ValidPorts(cfg.Ports.Select(p=>(p.ChannelGroup,p.ChannelMode)),kind==DeviceKind.Switch) &&
             cfg.Routes.All(r=>r is not null && r.Network is not null && r.NextHop is not null &&

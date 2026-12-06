@@ -59,7 +59,8 @@ public sealed class RouterConsole
         bool enabled=port.Vlan is null ? local.Enabled : Subinterface(port)?.Enabled == true;
         var network=Address(port);
         return new(port.Alias,peer.Name,network.IPv4,network.Prefix4,enabled,
-            router.Online && peer.Online && port.Cable.Enabled && local.Enabled && enabled && port.Cable.At(peer.Id).Enabled);
+            router.Online && peer.Online && port.Cable.Enabled && local.Enabled && enabled && port.Cable.At(peer.Id).Enabled &&
+            !new PortSecurity(lab).ErrDisabled(peer, port.Cable));
     }
     public IReadOnlyList<InterfaceInfo> Interfaces()=>CurrentPorts().Select(Describe).ToArray();
 
