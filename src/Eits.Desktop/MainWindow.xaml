@@ -96,6 +96,7 @@
               <MenuItem Header="_Delete selected" InputGestureText="Del" Click="DeleteClick"/>
             </MenuItem>
             <MenuItem x:Name="LabsMenu" Header="_Labs">
+              <MenuItem x:Name="FirstStepsLabItem" Header="_First Steps" Click="FirstStepsClick" ToolTip="A five-minute starter lab: add a PC, cable it, give it an address and ping"/>
               <MenuItem x:Name="SalesLabItem" Header="_Sales onboarding" Click="SalesClick"/>
               <MenuItem x:Name="RoutingLabItem" Header="_Routing" Click="RoutingClick"/>
               <MenuItem x:Name="ConnectivityLabItem" Header="_DNS/DHCP" Click="ConnectivityClick"/>

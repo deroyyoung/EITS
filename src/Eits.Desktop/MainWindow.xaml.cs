@@ -83,8 +83,8 @@ public partial class MainWindow : Window
             chip.Click += (_,_)=> { if (!dragging) AddDevice(kind, VisiblePosition()); dragging=false; };
             Palette.Children.Add(chip);
         }
-        Replace(Exercises.Create(Exercises.Office),null);
-        Status.Text="Start with the Sales onboarding brief, or open a blank lab with New.";
+        Replace(Exercises.Create(Exercises.StartupLab),null);
+        Status.Text=$"Start with the {lab.Name} brief, or open a blank lab with New.";
         Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
         RegisterShortcuts();
         UpdateToolState();
@@ -124,6 +124,7 @@ public partial class MainWindow : Window
             "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
     }
     void NewClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(new(),null); }
+    void FirstStepsClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(FirstStepsLab.Id),null); }
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
     void ConnectivityClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ClientConnectivity),null); }
     void ServicesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ServiceDesk),null); }
@@ -724,7 +725,8 @@ public partial class MainWindow : Window
 
     public void Smoke()
     {
-        if(lab.Devices.Count!=3||cards.Count!=3||lines.Count!=2)throw new InvalidOperationException("Startup topology did not render.");
+        var startup=Exercises.Create(Exercises.StartupLab);
+        if(lab.Devices.Count!=startup.Devices.Count||cards.Count!=startup.Devices.Count||lines.Count!=startup.Links.Count)throw new InvalidOperationException("Startup topology did not render.");
         if(Palette.Children.Count!=Enum.GetValues<DeviceKind>().Length ||
            Palette.Children.OfType<Button>().Any(b=>b.Content is not StackPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
            cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
