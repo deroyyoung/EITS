@@ -5,6 +5,9 @@ using Eits.Core;
 using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
+    ("First Steps lab starts unsolved, grades each objective and reaches 4/4 when solved",FirstSteps),
+    ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
+    ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
     ("canvas shortcuts fire only with canvas focus and no modifier",CanvasShortcutGating),
@@ -1491,14 +1494,16 @@ static void StudyHelp()
 {
     var docs=StudyCatalog.Search(StudySection.Documentation,"");
     var tutorials=StudyCatalog.Search(StudySection.Tutorials,"");
-    T(docs.Count>=10 && tutorials.Count==14);
-    Eq("Getting started: your first lab",tutorials[0].Title);
+    T(docs.Count>=10 && tutorials.Count==15);
+    Eq("First steps: add a PC and ping it",tutorials[0].Title);
+    Eq("Routing lab: repair the branch link",tutorials[1].Title);
     T(tutorials.All(x=>!x.Body.Contains("docs/",StringComparison.OrdinalIgnoreCase)),"In-app tutorials must not point at repo-only documentation paths.");
     T(docs.All(x=>x.Reference is {} r && StudyCatalog.IsBundledReference(r.Address)));
     T(tutorials.All(x=>x.Reference is null && x.Body.Contains("Expected:",StringComparison.Ordinal)));
     Eq("IPv4 subnets and CIDR",StudyCatalog.Search(StudySection.Documentation,"CIDR gateway").First().Title);
     Eq("Save a lab and reopen it",StudyCatalog.Search(StudySection.Tutorials,"save REOPEN").Single().Title);
     Eq("Troubleshoot DHCP relay across VLANs",StudyCatalog.Search(StudySection.Tutorials,"giaddr").Single().Title);
+    Eq("First steps: add a PC and ping it",StudyCatalog.Search(StudySection.Tutorials,"beginner").Single().Title);
     Eq(0,StudyCatalog.Search(StudySection.Tutorials,"BGP").Count);
     T(StudyCatalog.Search(StudySection.Documentation,"BGP").Single().Support.StartsWith("Study only:",StringComparison.Ordinal));
     foreach(var bad in new[]{"file:///tmp/doc", "https://learn.microsoft.com.evil.test/", "https://attacker@learn.microsoft.com/",
@@ -1792,4 +1797,66 @@ static void DhcpRelayFirewall()
     Eq(0,server.Server.DhcpScopes.Single().Leases.Count);
     edge.Rules.Add(new("10.6.30.10/32","10.6.10.1/32",Traffic.Dhcp,true));
     T(Run().StartsWith("DHCP lease: 10.6.10.100",StringComparison.Ordinal));
+}
+
+static void FirstSteps()
+{
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    Eq(FirstStepsLab.Id,lab.Exercise);Eq(2,lab.Devices.Count);Eq(1,lab.Links.Count);
+    T(Exercises.Brief(FirstStepsLab.Id).StartsWith("FIRST STEPS 01",StringComparison.Ordinal));
+    var start=Exercises.Grade(lab);
+    Eq(4,start.Count);Eq(0,start.Count(x=>x.Pass));
+    // Walk the beginner steps through the real engine and console.
+    var pc2=lab.Add(DeviceKind.Computer,525,142);Eq("PC02",pc2.Name);
+    Eq(1,Exercises.Grade(lab).Count(x=>x.Pass));
+    lab.Connect(pc2,lab.Find("SW01")!);
+    Eq(2,Exercises.Grade(lab).Count(x=>x.Pass));
+    pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=24;
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    var output=new LabShell(lab).Run(lab.Find("PC01")!,"ping "+FirstStepsLab.Pc2Ip);
+    T(output.StartsWith("PASS",StringComparison.Ordinal),output);
+    var done=Exercises.Grade(lab);
+    Eq(4,done.Count(x=>x.Pass));
+    var solved=Exercises.Create(FirstStepsLab.Id,solved:true);
+    Eq(4,Exercises.Grade(solved).Count(x=>x.Pass));
+}
+
+static void FirstStepsGrading()
+{
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var sw=lab.Find("SW01")!;var pc1=lab.Find("PC01")!;
+    var pc2=lab.Add(DeviceKind.Computer,525,142);var link=lab.Connect(pc2,sw);
+    pc2.Network.IPv4="10.77.1.21";
+    Eq(2,Exercises.Grade(lab).Count(x=>x.Pass));                 // wrong address: no address or ping credit
+    pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=16;
+    T(!Exercises.Grade(lab)[2].Pass);                            // wrong prefix
+    pc2.Network.Prefix4=24;
+    // Reachability without a ping run does not complete the lab.
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    new LabShell(lab).Run(pc1,"ping 10.77.1.99");                  // FAIL is not evidence
+    new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc1Ip);        // local destination is not evidence
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    link.Enabled=false;
+    T(!Exercises.Grade(lab)[1].Pass);
+    link.Enabled=true;
+    new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc2Ip);
+    Eq(4,Exercises.Grade(lab).Count(x=>x.Pass));
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    Eq(FirstStepsLab.Id,reopened.Exercise);
+    Eq(4,Exercises.Grade(reopened).Count(x=>x.Pass));
+    // A gateway-free /24 is all that is needed; a cabled but powered-off PC02 is not enough.
+    pc2.Online=false;
+    T(!Exercises.Grade(lab)[3].Pass);
+}
+
+static void FirstLaunchLab()
+{
+    Eq(FirstStepsLab.Id,Exercises.StartupLab);
+    Eq(Exercises.Routing,Exercises.NextAfterFirstSteps);
+    Eq("First Steps",Exercises.Create(Exercises.StartupLab).Name);
+    Eq(FirstStepsLab.Id,Exercises.OpenAtLaunch(true).Exercise);
+    Eq("",Exercises.OpenAtLaunch(false).Exercise);
+    Eq(0,Exercises.OpenAtLaunch(false).Devices.Count);
+    T(Exercises.Create(Exercises.Office).Devices.Count==3&&Exercises.Brief(Exercises.Office).StartsWith("OFFICE 01",StringComparison.Ordinal));
+    T(Exercises.Brief(FirstStepsLab.Id).Contains("Routing lab",StringComparison.Ordinal));
 }

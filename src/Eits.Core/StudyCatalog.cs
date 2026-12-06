@@ -54,12 +54,27 @@ public static class StudyCatalog
     ];
     static readonly StudyTopic[] Tutorials =
     [
-        new("Getting started: your first lab","beginner first start tour routing gateway cable grade console packet inspector","Tutorial · works offline · start here",
+        new("First steps: add a PC and ping it","first start beginner new user getting started add device cable configure console grade ping","Tutorial · works offline · start here",
             """
-            These steps also appear in the project documentation. Everything you need to finish the lab is here in Help → Tutorials.
+            This is the same loop you will use in every lab: add, cable, configure, test, Grade. Open Labs → First Steps (it opens automatically the first time you run EITS, not on later launches).
+            1. Look at the canvas. PC01 and SW01 are already there with a cable between them. Click PC01 to select it. The Configure tab on the right shows its address, 10.77.1.10.
+            Expected: the Inspector shows 10.77.1.10.
+            2. In the Device palette on the left, click Computer. A new device named PC02 appears on the canvas.
+            3. Click Connect cable. Click PC02, then click SW01. A line joins them. Click Connect cable again to turn cable mode off.
+            4. Click PC02, open the Configure tab, set IPv4 address to 10.77.1.20 and IPv4 prefix to 24, leave the gateway blank and click Apply device configuration.
+            Expected: the PC02 card shows 10.77.1.20.
+            5. Click PC01, open the Console tab, type ping 10.77.1.20 and click Run.
+            Expected: the output starts with PASS  PC02 replied from 10.77.1.20.
+            6. Click Grade at the top right. The Practice lab tab shows each objective as PASS or TODO.
+            Expected: 4 / 4 objectives met. If an objective says TODO, re-read its text. The usual causes are a missing cable, a typo in the address, or a prefix other than 24.
+            Next step: open the Routing lab and follow Routing lab: repair the branch link.
+            """),
+        new("Routing lab: repair the branch link","routing lab gateway cable grade console packet inspector second after first steps","Tutorial · works offline · after First steps",
+            """
+            These steps also appear in the project documentation. Everything you need to finish the lab is here in Help → Tutorials. Do First steps first if you have not already.
 
-            1. EITS opens with the Sales onboarding lab. Look around the window: the toolbar (labs and Grade), the device palette and Connect cable, the canvas, Practice lab / Console / Packet trace at the bottom, and the Inspector on the right.
-            2. Click Routing lab. If EITS asks about unsaved changes, save your work first, or choose No to stay in your lab.
+            1. On a first run, EITS opens the First Steps lab. Look around the window: the File / Edit / Labs / View / Help menus, Grade at the top right, the Devices rail and Connect cable, the canvas, Practice lab / Console / Packet trace at the bottom, and the Inspector on the right. Later launches open a blank lab; use Labs → First Steps or Labs → Routing to open a practice lab again.
+            2. Choose Labs → Routing. If EITS asks about unsaved changes, save your work first, or choose No to stay in your lab.
             Expected: five devices appear (PC01, SW01, RTR01, SW02, SRV01). The status bar says Opened Branch routing. The RTR01–SW02 cable is dashed red because it is disconnected.
             3. Open the Practice lab tab.
             Expected: the brief starts with ROUTING 01  //  Repair the branch link.
@@ -81,7 +96,7 @@ public static class StudyCatalog
             13. Double-click SRV01 and open Start → Server Manager to see the dashboard. Close it without changing anything.
             14. Click Grade.
             Expected: 3 / 3 objectives met.
-            15. Click Save if you want to keep this attempt (the first save asks for a folder and name). To start the lab again, save your work first, or choose No to stay in your lab, then click Routing lab.
+            15. Click Save if you want to keep this attempt (the first save asks for a folder and name). To start the lab again, save your work first, or choose No to stay in your lab, then choose Labs → Routing.
 
             Stuck? Read the exact FAIL line: it names the device that could not continue. Packet trace replays a ping hop by hop. Typing help in Console lists every command.
             """),
