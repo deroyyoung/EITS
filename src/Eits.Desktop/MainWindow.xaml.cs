@@ -60,12 +60,15 @@ public partial class MainWindow : Window
             var icon=DeviceIcon(kind,18);
             icon.Margin=new Thickness(0,0,6,0);
             row.Children.Add(icon);
-            row.Children.Add(new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center});
+            var name=new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center};
+            paletteLabels.Add(name);
+            row.Children.Add(name);
             var chip = new Button {
                 Content=row, HorizontalContentAlignment=HorizontalAlignment.Left,
                 Margin=new Thickness(0,0,0,7),ToolTip=$"Click or drag to add a {kind}."
             };
             System.Windows.Automation.AutomationProperties.SetName(chip,label);
+            paletteChips.Add(chip);
             Point down = default; bool dragging = false;
             chip.PreviewMouseLeftButtonDown += (_,e)=> {down=e.GetPosition(chip); dragging=false;};
             chip.PreviewMouseMove += (_,e)=> {
@@ -83,6 +86,8 @@ public partial class MainWindow : Window
         Replace(Exercises.Create(Exercises.Office),null);
         Status.Text="Start with the Sales onboarding brief, or open a blank lab with New.";
         Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
+        RegisterShortcuts();
+        UpdateToolState();
     }
     Brush Theme(string name) => (Brush)FindResource(name);
     Image DeviceIcon(DeviceKind kind,double size) => new()
@@ -108,6 +113,7 @@ public partial class MainWindow : Window
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
         ResetConsoleHistory(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
+        HideGradeResult(); planHighlight.Clear();
         ResetLabBrief(); Draw();
         Say($"Opened {lab.Name}.");
     }
@@ -172,7 +178,7 @@ public partial class MainWindow : Window
         w.Width=Math.Max(w.MinWidth,Math.Min(w.Width,area.Width-28));
         w.Height=Math.Max(w.MinHeight,Math.Min(w.Height,area.Height-28));
         w.ShowDialog();
-        if(!ReferenceEquals(previous,lab.CustomExercise)){ResetLabBrief();GradeOutput.Text="";Titles();Say("Custom lab applied.");}
+        if(!ReferenceEquals(previous,lab.CustomExercise)){ResetLabBrief();GradeOutput.Text="";HideGradeResult();Titles();Say("Custom lab applied.");}
     }
     void DnsVariantClick(object sender,RoutedEventArgs e)
     {
@@ -180,10 +186,8 @@ public partial class MainWindow : Window
         // Use a new document; never overwrite the current lab's saved file.
         Replace(Exercises.Create(DnsOutage.Next(lab.Exercise)),null);
     }
-    void AddressPlanClick(object sender,RoutedEventArgs e)
-    {
-        new AddressPlanWindow(AddressPlan.Build(lab)){Owner=this}.ShowDialog();
-    }
+    void AddressPlanClick(object sender,RoutedEventArgs e)=>ToggleAddressPlan();
+    void AddressPlanMenuClick(object sender,RoutedEventArgs e)=>OpenAddressPlan();
 
     void StudyDocumentationClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Documentation);
     void StudyTutorialsClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Tutorials);
@@ -220,6 +224,8 @@ public partial class MainWindow : Window
     void UpdateLog()=>LogList.ItemsSource=lab.Events.AsEnumerable().Reverse().ToArray();
     void Draw()
     {
+        // Redrawing replaces the cards; keep keyboard focus on the canvas so V/C/A/Del stay live.
+        bool canvasHadFocus=Viewport.IsKeyboardFocusWithin;
         Board.Children.Clear(); lines.Clear(); cards.Clear();
         foreach(var l in lab.Links)
         {
@@ -271,6 +277,12 @@ public partial class MainWindow : Window
             card.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){if(cableMode)CablePick(d);else{device=d;link=null;PaintReplay();Inspector();} e.Handled=true;}};
         }
         Titles(); UpdateLog(); Inspector(); PaintReplay();
+        if(AddressPlanOpen)RefreshAddressPlan();
+        if(canvasHadFocus&&!Viewport.IsKeyboardFocusWithin)
+        {
+            if(device is { } selected&&cards.TryGetValue(selected.Id,out var focusCard))focusCard.Focus();
+            else Viewport.Focus();
+        }
     }
     static bool HasWorkspace(Device d)=>d.Kind is DeviceKind.Router or DeviceKind.Switch or DeviceKind.Computer or DeviceKind.Server or DeviceKind.Firewall;
     void OpenWorkspace(Device target)
@@ -310,8 +322,8 @@ public partial class MainWindow : Window
     {
         foreach(var d in lab.Devices)
         {
-            var card=cards[d.Id]; card.BorderBrush=device==d||cableStart==d?Hue(d.Kind):Theme("Stroke");
-            card.BorderThickness=new Thickness(device==d||cableStart==d?2:1);
+            var card=cards[d.Id]; card.BorderBrush=device==d||cableStart==d?Hue(d.Kind):planHighlight.Contains(d.Id)?Theme("Accent"):Theme("Stroke");
+            card.BorderThickness=new Thickness(device==d||cableStart==d||planHighlight.Contains(d.Id)?2:1);
         }
         foreach(var l in lab.Links)
         {
@@ -371,12 +383,12 @@ public partial class MainWindow : Window
         if(paletteDrag is DeviceKind kind)
         { var point=e.GetPosition(Board);AddDevice(kind,new Point(point.X-CardW/2,point.Y-CardH/2));e.Handled=true; }
     }
-    void BoardClick(object sender,MouseButtonEventArgs e){ device=null;link=null;ResetCable();Draw(); }
-    void ResetCable(){cableMode=false;cableStart=null;CableModeButton.Content="Connect cable";}
+    void BoardClick(object sender,MouseButtonEventArgs e){ device=null;link=null;ResetCable();Draw();Viewport.Focus(); }
+    void ResetCable(){cableMode=false;cableStart=null;CableModeLabel.Text="Connect cable";UpdateToolState();}
     void CableModeClick(object sender,RoutedEventArgs e)
     {
         if(cableMode) ResetCable();
-        else {cableMode=true;cableStart=null; CableModeButton.Content="Cancel cable";link=null;}
+        else {cableMode=true;cableStart=null; CableModeLabel.Text="Cancel cable";link=null;UpdateToolState();}
         Draw();
     }
     void CablePick(Device d)
@@ -403,11 +415,12 @@ public partial class MainWindow : Window
     void SetZoom(double value){Zoom.ScaleX=Zoom.ScaleY=Math.Clamp(value,0.5,1.75);ZoomLabel.Text=$"{Zoom.ScaleX:P0}";}
     void ZoomInClick(object sender,RoutedEventArgs e)=>SetZoom(Zoom.ScaleX+0.125);
     void ZoomOutClick(object sender,RoutedEventArgs e)=>SetZoom(Zoom.ScaleX-0.125);
+    void ResetZoomClick(object sender,RoutedEventArgs e)=>SetZoom(1);
     void GradeClick(object sender,RoutedEventArgs e)
     {
-        var result=Exercises.Grade(lab);Workbench.SelectedItem=LabTab;
-        GradeOutput.Text=result.Count==0?"Free build has no grade. Open a practice lab."
-            :$"{result.Count(x=>x.Pass)} / {result.Count} objectives met\n"+string.Join("\n",result.Select(x=>$"{(x.Pass?"PASS":"TODO")}  {x.Label}"));
+        var report=GradeReport.Of(lab);Workbench.SelectedItem=LabTab;
+        GradeOutput.Text=report.PaneText;
+        ShowGradeResult(report);
         UpdateLog();Titles();Say("Grade updated.");
     }
     void PacketKey(object sender,KeyEventArgs e){if(e.Key==Key.Enter){PacketClick(sender,e);e.Handled=true;}}
@@ -797,8 +810,9 @@ public partial class MainWindow : Window
         SmokeFirewallWorkspace();
         SmokeSalesDriveLab();
         SmokeAddressPlan();
+        SmokeTopologySlice();
         savedRevision=lab.Revision;
-        BranchOutageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        BranchOutageItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(lab.Exercise!=BranchOutage.Id || cards.Count!=9 || lines.Count!=9 ||
            !Brief.Text.Contains("INC-1042",StringComparison.Ordinal) ||
@@ -880,6 +894,15 @@ public partial class MainWindow : Window
             finally{window.Close();}
         }));
         AddressPlanButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!AddressPlanOpen||InspectorPanel.Visibility==Visibility.Visible||DrawerSubnetList.Items.Count!=expected.Subnets.Count||
+           DrawerSubnetList.Items[0] is not PlannedSubnet docked||docked.Network!=expected.Subnets[0].Network)
+            throw new InvalidOperationException("The Address Plan drawer did not open over the Inspector with the lab's subnets.");
+        DrawerSubnetList.SelectedIndex=0;
+        if(planHighlight.Count!=expected.Subnets[0].DeviceIds.Count)
+            throw new InvalidOperationException("Selecting a subnet did not highlight its devices.");
+        PopOutAddressPlanButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(AddressPlanOpen||InspectorPanel.Visibility!=Visibility.Visible||planHighlight.Count!=0)
+            throw new InvalidOperationException("Pop out did not close the Address Plan drawer.");
         if(!inspected)
         {
             inspect.Abort();
@@ -892,7 +915,7 @@ public partial class MainWindow : Window
     void SmokeSalesDriveLab()
     {
         savedRevision=lab.Revision;
-        SalesDriveLabButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        SalesDriveLabItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(lab.Exercise!=SalesDriveLab.Id || !GradeOutput.Text.StartsWith("0 / 5 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("The mapped drive exercise did not load a clean starter.");
@@ -1018,14 +1041,14 @@ public partial class MainWindow : Window
 
     void SmokeServiceDeskLab()
     {
-        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static void Click(Control control)=>control.RaiseEvent(new RoutedEventArgs(control is MenuItem?MenuItem.ClickEvent:Button.ClickEvent));
         void ExpectGrade(int count)
         {
             Click(GradeButton);
             if(Workbench.SelectedItem!=LabTab || !GradeOutput.Text.StartsWith($"{count} / 6 objectives met\n",StringComparison.Ordinal))
                 throw new InvalidOperationException($"Services lab expected {count} / 6, got: {GradeOutput.Text}");
         }
-        Click(ServicesLabButton);
+        Click(ServicesLabItem);
         if(lab.Exercise!=Exercises.ServiceDesk || Workbench.SelectedItem!=LabTab ||
            !Brief.Text.StartsWith("SERVICES 01",StringComparison.Ordinal) || cards.Count!=5 || lines.Count!=4)
             throw new InvalidOperationException("Services toolbar button did not render the expected lab.");
@@ -1044,7 +1067,7 @@ public partial class MainWindow : Window
 
     void SmokeConnectivityLab()
     {
-        static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static void Click(Control control) => control.RaiseEvent(new RoutedEventArgs(control is MenuItem?MenuItem.ClickEvent:Button.ClickEvent));
         void ExpectGrade(int passed)
         {
             Click(GradeButton);
@@ -1064,7 +1087,7 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException($"DNS/DHCP lab command did not return {expectedOutput}: {Status.Text}");
         }
 
-        Click(ConnectivityLabButton);
+        Click(ConnectivityLabItem);
         if (lab.Exercise != Exercises.ClientConnectivity || Workbench.SelectedItem != LabTab ||
             !Brief.Text.StartsWith("CONNECTIVITY 01",StringComparison.Ordinal) || cards.Count != 4 || lines.Count != 3)
             throw new InvalidOperationException("The DNS/DHCP toolbar button did not open and render the expected lab.");

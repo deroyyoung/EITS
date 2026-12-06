@@ -2,74 +2,270 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Enterprise IT Simulator" Icon="Assets/eits.ico" Height="900" Width="1440" MinHeight="650" MinWidth="1000"
         WindowStartupLocation="CenterScreen">
-  <Grid>
-    <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition Height="*"/><RowDefinition Height="29"/></Grid.RowDefinitions>
-    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1" Padding="18,0">
-      <DockPanel LastChildFill="True">
-        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Content="_New" Click="NewClick"/><Button Content="_Open" Click="OpenClick"/><Button Content="_Save" Click="SaveClick"/>
-          <Button Content="Sales lab" Click="SalesClick"/><Button Content="Routing lab" Click="RoutingClick"/>
-          <Button x:Name="ConnectivityLabButton" Content="DNS/DHCP lab" Click="ConnectivityClick"/>
-          <Button x:Name="ServicesLabButton" Content="Services lab" Click="ServicesClick"/>
-          <Button x:Name="SalesDriveLabButton" Content="Drive lab" Click="SalesDriveLabClick" ToolTip="Practice setting up a Sales mapped drive"/>
-          <Button x:Name="BranchOutageButton" Content="Branch outage" Click="BranchOutageClick"/>
-          <Button x:Name="TicketsButton" Content="_Tickets" Click="TicketsClick" ToolTip="Open this lab's help desk ticket queue"/>
-          <Button x:Name="GradeButton" Content="Grade" Click="GradeClick" Style="{StaticResource Primary}"/>
-        </StackPanel>
+  <Window.Resources>
+    <!-- Dark menus scoped to the main window (ServerWindow keeps its own Start menu look). -->
+    <ControlTemplate x:Key="TopLevelMenuTemplate" TargetType="MenuItem">
+      <Grid>
+        <Border x:Name="Row" Background="Transparent" CornerRadius="5" Padding="10,5">
+          <ContentPresenter ContentSource="Header" RecognizesAccessKey="True" TextElement.Foreground="{TemplateBinding Foreground}"/>
+        </Border>
+        <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Bottom"
+               AllowsTransparency="True" Focusable="False" PopupAnimation="None" VerticalOffset="4">
+          <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="6" Padding="4" MinWidth="240">
+            <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" Grid.IsSharedSizeScope="True"/>
+          </Border>
+        </Popup>
+      </Grid>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+        <Trigger Property="IsSubmenuOpen" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <ControlTemplate x:Key="MenuRowTemplate" TargetType="MenuItem">
+      <Border x:Name="Row" Background="Transparent" CornerRadius="4" Padding="8,6">
+        <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="20"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto" SharedSizeGroup="Gesture"/></Grid.ColumnDefinitions>
+          <TextBlock x:Name="Check" Text="✓" Foreground="{StaticResource Accent}" Visibility="Hidden" VerticalAlignment="Center"/>
+          <ContentPresenter Grid.Column="1" ContentSource="Header" RecognizesAccessKey="True" VerticalAlignment="Center" TextElement.Foreground="{TemplateBinding Foreground}"/>
+          <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Foreground="{StaticResource Muted}" Margin="28,0,4,0" VerticalAlignment="Center"/>
+        </Grid>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible"/></Trigger>
+        <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Row" Property="Opacity" Value="0.45"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate>
+    <Style x:Key="DarkMenuItem" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="{StaticResource Text}"/>
+      <Setter Property="Template" Value="{StaticResource MenuRowTemplate}"/>
+      <Style.Triggers>
+        <Trigger Property="Role" Value="TopLevelHeader"><Setter Property="Template" Value="{StaticResource TopLevelMenuTemplate}"/></Trigger>
+      </Style.Triggers>
+    </Style>
+    <Style TargetType="MenuItem" BasedOn="{StaticResource DarkMenuItem}"/>
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator">
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Separator">
+        <Border Height="1" Background="{StaticResource Stroke}" Margin="6,4"/>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="DarkContextMenu" TargetType="ContextMenu">
+      <Setter Property="ItemContainerStyle" Value="{StaticResource DarkMenuItem}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
+        <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="6" Padding="4" MinWidth="220">
+          <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" Grid.IsSharedSizeScope="True"/>
+        </Border>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <!-- Small key hint shown inside toolbar buttons, e.g. "Connect cable [C]". -->
+    <Style x:Key="KeyChip" TargetType="Border">
+      <Setter Property="BorderBrush" Value="{StaticResource Stroke}"/><Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="CornerRadius" Value="3"/><Setter Property="Padding" Value="4,0"/><Setter Property="Margin" Value="7,0,0,0"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style x:Key="KeyChipText" TargetType="TextBlock">
+      <Setter Property="Foreground" Value="{StaticResource Muted}"/><Setter Property="FontSize" Value="10"/>
+    </Style>
+    <Style x:Key="ToolButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="Transparent"/>
+      <Setter Property="Padding" Value="9,4"/><Setter Property="Margin" Value="0,0,2,0"/>
+    </Style>
+  </Window.Resources>
+  <Grid x:Name="RootGrid">
+    <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/><RowDefinition Height="29"/></Grid.RowDefinitions>
+    <!-- Header: menu bar, lab title, Tickets and Grade. -->
+    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,0,1" Padding="10,0">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Border Background="#224742" CornerRadius="8" Width="43" Height="40" Margin="0,0,11,0"><TextBlock Text="EITS" FontWeight="Bold" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-          <StackPanel>
-            <TextBlock Text="Enterprise IT Simulator" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock x:Name="ProjectLabel" Style="{StaticResource Caption}" TextTrimming="CharacterEllipsis"/>
-          </StackPanel>
+          <Border Background="#224742" CornerRadius="6" Width="38" Height="26" Margin="0,0,10,0" ToolTip="Enterprise IT Simulator">
+            <TextBlock Text="EITS" FontWeight="Bold" FontSize="11" Foreground="{StaticResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+          </Border>
+          <Menu x:Name="MainMenu" Background="Transparent" VerticalAlignment="Center" AutomationProperties.Name="Main menu">
+            <MenuItem x:Name="FileMenu" Header="_File">
+              <MenuItem Header="_New lab" InputGestureText="Ctrl+N" Click="NewClick"/>
+              <MenuItem Header="_Open…" InputGestureText="Ctrl+O" Click="OpenClick"/>
+              <MenuItem Header="_Save" InputGestureText="Ctrl+S" Click="SaveClick"/>
+              <Separator/>
+              <MenuItem Header="E_xit" Click="ExitClick"/>
+            </MenuItem>
+            <MenuItem x:Name="EditMenu" Header="_Edit">
+              <MenuItem Header="_Select" InputGestureText="V" Click="SelectToolClick"/>
+              <MenuItem Header="_Connect cable" InputGestureText="C" Click="CableModeClick"/>
+              <MenuItem Header="_Delete selected" InputGestureText="Del" Click="DeleteClick"/>
+            </MenuItem>
+            <MenuItem x:Name="LabsMenu" Header="_Labs">
+              <MenuItem x:Name="SalesLabItem" Header="_Sales onboarding" Click="SalesClick"/>
+              <MenuItem x:Name="RoutingLabItem" Header="_Routing" Click="RoutingClick"/>
+              <MenuItem x:Name="ConnectivityLabItem" Header="_DNS/DHCP" Click="ConnectivityClick"/>
+              <MenuItem x:Name="ServicesLabItem" Header="Ser_vices" Click="ServicesClick"/>
+              <MenuItem x:Name="SalesDriveLabItem" Header="Mapped dri_ve (Sales)" Click="SalesDriveLabClick" ToolTip="Practice setting up a Sales mapped drive"/>
+              <MenuItem x:Name="BranchOutageItem" Header="_Branch outage" Click="BranchOutageClick"/>
+              <Separator/>
+              <MenuItem Header="Help desk _tickets…" Click="TicketsClick"/>
+              <MenuItem Header="Lab _Builder…" Click="LabBuilderClick"/>
+              <MenuItem x:Name="AddressPlanMenuItem" Header="_Address Plan" InputGestureText="A" Click="AddressPlanMenuClick"/>
+              <Separator/>
+              <MenuItem x:Name="GradeMenuItem" Header="_Grade" InputGestureText="Ctrl+G" Click="GradeClick"/>
+            </MenuItem>
+            <MenuItem x:Name="ViewMenu" Header="_View">
+              <MenuItem x:Name="RailMenuItem" Header="_Devices rail" InputGestureText="Ctrl+B" IsChecked="True" Click="RailToggleClick"/>
+              <Separator/>
+              <MenuItem Header="Zoom _in" InputGestureText="Ctrl+=" Click="ZoomInClick"/>
+              <MenuItem Header="Zoom _out" InputGestureText="Ctrl+-" Click="ZoomOutClick"/>
+              <MenuItem Header="_Reset zoom" InputGestureText="Ctrl+0" Click="ResetZoomClick"/>
+              <MenuItem Header="_Fit to window" Click="FitClick"/>
+            </MenuItem>
+            <MenuItem x:Name="HelpMenu" Header="_Help">
+              <MenuItem Header="_Documentation" InputGestureText="F1" Click="StudyDocumentationClick"/>
+              <MenuItem Header="_Tutorials" Click="StudyTutorialsClick"/>
+              <Separator/>
+              <!-- Hook for the first-run tour (branch tofu/first-run-tour). See MainWindow.TourHook.cs. -->
+              <MenuItem x:Name="ShowTourMenuItem" Header="Show _tour again" Click="ShowTourClick"/>
+              <MenuItem Header="_Keyboard shortcuts" Click="ShortcutsClick"/>
+            </MenuItem>
+          </Menu>
         </StackPanel>
-      </DockPanel>
+        <TextBlock Grid.Column="1" x:Name="ProjectLabel" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="16,0" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="TicketsButton" Content="_Tickets" Click="TicketsClick" ToolTip="Open this lab's help desk ticket queue" Padding="10,4"/>
+          <Button x:Name="GradeButton" Click="GradeClick" Style="{StaticResource Primary}" Margin="0" Padding="12,4" ToolTip="Grade this lab (Ctrl+G)" AutomationProperties.Name="Grade">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock Text="✓  Grade"/>
+              <Border Style="{StaticResource KeyChip}" BorderBrush="#39796F"><TextBlock Text="Ctrl+G" Style="{StaticResource KeyChipText}"/></Border>
+            </StackPanel>
+          </Button>
+        </StackPanel>
+      </Grid>
     </Border>
     <Grid Grid.Row="1">
-      <Grid.ColumnDefinitions><ColumnDefinition Width="160"/><ColumnDefinition Width="*"/><ColumnDefinition Width="6"/><ColumnDefinition Width="315" MinWidth="280"/></Grid.ColumnDefinitions>
-      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,1,0" Padding="12">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel>
-            <TextBlock Text="DEVICE PALETTE" Style="{StaticResource Caption}" Margin="0,3,0,12"/>
-            <StackPanel x:Name="Palette"/>
-            <Separator Background="{StaticResource Stroke}" Margin="0,10,0,13"/>
-            <TextBlock Text="TOPOLOGY TOOLS" Style="{StaticResource Caption}" Margin="0,0,0,9"/>
-            <Button x:Name="CableModeButton" Content="Connect cable" Click="CableModeClick" Margin="0,0,0,7"/>
-            <Button Content="Delete selected" Click="DeleteClick" Margin="0,0,0,10"/>
-            <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" Text="Drag a device onto the canvas or select it here to add it. Click a cable to configure its two ports."/>
+      <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="6"/><ColumnDefinition x:Name="SideColumn" Width="315" MinWidth="280"/></Grid.ColumnDefinitions>
+      <!-- Devices rail (left). Collapses to icons with Ctrl+B, the « button or View → Devices rail. -->
+      <Border x:Name="DevicesPanelRail" Width="160" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,1,0" Padding="8,10">
+        <DockPanel>
+          <DockPanel x:Name="DevicesPanelHeader" DockPanel.Dock="Top" Margin="2,0,0,10">
+            <Button x:Name="RailToggleButton" DockPanel.Dock="Right" Content="«" Click="RailToggleClick" Padding="7,1" Margin="0"
+                    ToolTip="Collapse the Devices rail (Ctrl+B)" AutomationProperties.Name="Collapse Devices rail"/>
+            <TextBlock x:Name="RailTitle" Text="DEVICES" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
+          </DockPanel>
+          <StackPanel x:Name="RailFooter" DockPanel.Dock="Bottom" Margin="2,8,0,0">
+            <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Click a device to add it, or drag it onto the canvas."/>
+            <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" Text="Collapse: Ctrl+B"/>
           </StackPanel>
-        </ScrollViewer>
+          <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="Palette"/>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
       <Grid Grid.Column="1">
-        <Grid.RowDefinitions><RowDefinition Height="38"/><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="230" MinHeight="120"/></Grid.RowDefinitions>
-        <Border Background="{StaticResource Panel}" Padding="12,0">
-          <DockPanel VerticalAlignment="Center">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button Content="−" ToolTip="Zoom out" Click="ZoomOutClick" Padding="8,2"/><TextBlock x:Name="ZoomLabel" Text="100%" Width="50" TextAlignment="Center" VerticalAlignment="Center"/><Button Content="+" ToolTip="Zoom in" Click="ZoomInClick" Padding="8,2"/></StackPanel>
-            <Menu DockPanel.Dock="Right" Background="Transparent" Margin="9,0,0,0" VerticalAlignment="Center">
-              <MenuItem Header="_Help" Foreground="{StaticResource Text}">
-                <MenuItem Header="_Documentation" Click="StudyDocumentationClick" Foreground="#172235"/>
-                <MenuItem Header="_Tutorials" Click="StudyTutorialsClick" Foreground="#172235"/>
-              </MenuItem>
-            </Menu>
-            <Button DockPanel.Dock="Right" x:Name="AddressPlanButton" Content="Address Plan" Click="AddressPlanClick" ToolTip="Inspect IPv4 subnets and potential conflicts" VerticalAlignment="Center"/>
-            <TextBlock x:Name="CanvasLabel" Text="TOPOLOGY" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-          </DockPanel>
-        </Border>
-        <ScrollViewer Grid.Row="1" x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" CanContentScroll="False">
-          <Canvas x:Name="Board" Width="3830" Height="2690" AllowDrop="True" Drop="BoardDrop" DragOver="BoardDragOver" MouseLeftButtonDown="BoardClick">
-            <Canvas.Background>
-              <DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,24,24">
-                <DrawingBrush.Drawing><DrawingGroup>
-                  <GeometryDrawing Brush="#0D1522" Geometry="M 0,0 L 24,0 24,24 0,24 Z"/>
-                  <GeometryDrawing Brush="#26354A"><GeometryDrawing.Geometry><EllipseGeometry Center="2,2" RadiusX="0.75" RadiusY="0.75"/></GeometryDrawing.Geometry></GeometryDrawing>
-                </DrawingGroup></DrawingBrush.Drawing>
-              </DrawingBrush>
-            </Canvas.Background>
-            <Canvas.LayoutTransform><ScaleTransform x:Name="Zoom" ScaleX="1" ScaleY="1"/></Canvas.LayoutTransform>
-          </Canvas>
-        </ScrollViewer>
-        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" ResizeDirection="Rows" Background="{StaticResource Stroke}"/>
-        <TabControl x:Name="Workbench" Grid.Row="3">
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="230" MinHeight="120"/></Grid.RowDefinitions>
+        <Grid x:Name="CanvasHost">
+          <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" CanContentScroll="False"
+                        Focusable="True" FocusVisualStyle="{x:Null}" KeyDown="CanvasKeyDown" AutomationProperties.Name="Topology canvas"
+                        AutomationProperties.HelpText="Shortcuts while focused: V select, C connect cable, A Address Plan, Delete removes the selection.">
+            <Canvas x:Name="Board" Width="3830" Height="2690" AllowDrop="True" Drop="BoardDrop" DragOver="BoardDragOver" MouseLeftButtonDown="BoardClick"
+                    ContextMenuOpening="BoardContextMenuOpening">
+                <Canvas.ContextMenu>
+                  <ContextMenu Style="{StaticResource DarkContextMenu}">
+                    <MenuItem Header="_Address Plan" InputGestureText="A" Click="AddressPlanMenuClick"/>
+                    <MenuItem Header="_Connect cable" InputGestureText="C" Click="CableModeClick"/>
+                    <Separator/>
+                    <MenuItem Header="_Fit to window" Click="FitClick"/>
+                    <MenuItem Header="_Reset zoom" InputGestureText="Ctrl+0" Click="ResetZoomClick"/>
+                  </ContextMenu>
+                </Canvas.ContextMenu>
+              <Canvas.Background>
+                <DrawingBrush TileMode="Tile" ViewportUnits="Absolute" Viewport="0,0,24,24">
+                  <DrawingBrush.Drawing><DrawingGroup>
+                    <GeometryDrawing Brush="#0D1522" Geometry="M 0,0 L 24,0 24,24 0,24 Z"/>
+                    <GeometryDrawing Brush="#26354A"><GeometryDrawing.Geometry><EllipseGeometry Center="2,2" RadiusX="0.75" RadiusY="0.75"/></GeometryDrawing.Geometry></GeometryDrawing>
+                  </DrawingGroup></DrawingBrush.Drawing>
+                </DrawingBrush>
+              </Canvas.Background>
+              <Canvas.LayoutTransform><ScaleTransform x:Name="Zoom" ScaleX="1" ScaleY="1"/></Canvas.LayoutTransform>
+            </Canvas>
+          </ScrollViewer>
+          <!-- Teal ring: visible only while the canvas owns keyboard focus, i.e. when V/C/A/Del are live. -->
+          <Border x:Name="CanvasFocusRing" BorderBrush="{StaticResource Accent}" BorderThickness="2" IsHitTestVisible="False">
+            <Border.Style><Style TargetType="Border">
+              <Setter Property="Visibility" Value="Collapsed"/>
+              <Style.Triggers><DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=Viewport}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+            </Style></Border.Style>
+          </Border>
+          <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,14,0,0" Padding="8,3" CornerRadius="4" Background="#CC111A29" IsHitTestVisible="False">
+            <TextBlock x:Name="CanvasLabel" Text="TOPOLOGY" Style="{StaticResource Caption}"/>
+          </Border>
+          <!-- Floating canvas toolbar. -->
+          <Border x:Name="CanvasToolbar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0" Padding="4" CornerRadius="8"
+                  Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="SelectToolButton" Style="{StaticResource ToolButton}" Click="SelectToolClick" ToolTip="Select and move devices (V)" AutomationProperties.Name="Select">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="Select"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="V" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+              </Button>
+              <Button x:Name="CableModeButton" Style="{StaticResource ToolButton}" Click="CableModeClick" ToolTip="Click two devices to join them (C)" AutomationProperties.Name="Connect cable">
+                <StackPanel Orientation="Horizontal"><TextBlock x:Name="CableModeLabel" Text="Connect cable"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="C" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+              </Button>
+              <Button x:Name="DeleteButton" Style="{StaticResource ToolButton}" Click="DeleteClick" ToolTip="Delete the selected device or cable (Del)" AutomationProperties.Name="Delete selected">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="Delete"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="Del" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+              </Button>
+              <Border Width="1" Background="{StaticResource Stroke}" Margin="4,3"/>
+              <Button x:Name="AddressPlanButton" Style="{StaticResource ToolButton}" Click="AddressPlanClick" ToolTip="Inspect IPv4 subnets and potential conflicts (A)" AutomationProperties.Name="Address Plan">
+                <StackPanel Orientation="Horizontal"><TextBlock Text="Address Plan"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="A" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+              </Button>
+              <Button x:Name="TraceButton" Style="{StaticResource ToolButton}" Content="Trace" Click="TraceClick" ToolTip="Send a ping from the selected device and replay it hop by hop"/>
+            </StackPanel>
+          </Border>
+          <!-- Zoom (bottom right). -->
+          <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24" Padding="4" CornerRadius="6"
+                  Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
+            <StackPanel Orientation="Horizontal">
+              <Button Content="−" ToolTip="Zoom out (Ctrl+-)" Click="ZoomOutClick" Padding="8,1" Margin="0" AutomationProperties.Name="Zoom out"/>
+              <TextBlock x:Name="ZoomLabel" Text="100%" Width="50" TextAlignment="Center" VerticalAlignment="Center"/>
+              <Button Content="+" ToolTip="Zoom in (Ctrl+=)" Click="ZoomInClick" Padding="8,1" Margin="0,0,6,0" AutomationProperties.Name="Zoom in"/>
+              <Button x:Name="FitButton" Content="Fit" ToolTip="Fit every device in view" Click="FitClick" Padding="8,1" Margin="0"/>
+            </StackPanel>
+          </Border>
+          <!-- Centered grade result. The Practice lab tab keeps the full text as before. -->
+          <Border x:Name="GradeResultCard" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Width="420" Padding="18,16"
+                  CornerRadius="10" Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="2" KeyDown="GradeCardKeyDown"
+                  AutomationProperties.Name="Grade result">
+            <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.55" Color="Black"/></Border.Effect>
+            <DockPanel>
+              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                <Grid Width="58" Height="58" Margin="0,0,14,0">
+                  <Ellipse x:Name="GradeRing" Stroke="{StaticResource Accent}" StrokeThickness="4"/>
+                  <TextBlock x:Name="GradeScore" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+                </Grid>
+                <StackPanel VerticalAlignment="Center">
+                  <TextBlock x:Name="GradeHeadline" FontSize="20" FontWeight="SemiBold" AutomationProperties.LiveSetting="Assertive"/>
+                  <TextBlock x:Name="GradeSubtitle" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DockPanel>
+              <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+                <Button x:Name="GradeDetailsButton" Content="Open Practice lab" Click="GradeDetailsClick" ToolTip="Show the brief and objectives in the Practice lab tab"/>
+                <Button x:Name="CloseGradeButton" Content="Close" Click="CloseGradeClick" Margin="0" IsCancel="False"/>
+              </StackPanel>
+              <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="GradeItems" Focusable="False">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                      <DockPanel Margin="0,3">
+                        <TextBlock x:Name="Mark" DockPanel.Dock="Left" Width="22" Text="✕" Foreground="#FF8A80" FontWeight="Bold"/>
+                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                      </DockPanel>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Pass}" Value="True"><Setter TargetName="Mark" Property="Text" Value="✓"/><Setter TargetName="Mark" Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </DockPanel>
+          </Border>
+        </Grid>
+        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" ResizeDirection="Rows" Background="{StaticResource Stroke}"/>
+        <TabControl x:Name="Workbench" Grid.Row="2">
           <TabItem x:Name="LabTab" Header="Practice lab">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
               <StackPanel Margin="12,8">
@@ -118,19 +314,65 @@
         </TabControl>
       </Grid>
       <GridSplitter Grid.Column="2" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ResizeDirection="Columns" Background="{StaticResource Stroke}"/>
-      <Border Grid.Column="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1,0,0,0" Padding="11">
-        <DockPanel>
-          <StackPanel DockPanel.Dock="Top" Margin="2,1,2,12">
-            <TextBlock Text="INSPECTOR" Style="{StaticResource Caption}"/>
-            <TextBlock x:Name="SelectionTitle" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
-            <TextBlock x:Name="SelectionDetail" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
-          </StackPanel>
-          <TabControl x:Name="InspectorTabs">
-            <TabItem x:Name="ConfigTab" Header="Configure"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ConfigPane" Margin="10"/></ScrollViewer></TabItem>
-            <TabItem x:Name="ToolsTab" Header="Server / PC"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ToolsPane" Margin="10"/></ScrollViewer></TabItem>
-          </TabControl>
-        </DockPanel>
-      </Border>
+      <Grid Grid.Column="3">
+        <Border x:Name="InspectorPanel" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1,0,0,0" Padding="11">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Top" Margin="2,1,2,12">
+              <TextBlock Text="INSPECTOR" Style="{StaticResource Caption}"/>
+              <TextBlock x:Name="SelectionTitle" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="SelectionDetail" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+            </StackPanel>
+            <TabControl x:Name="InspectorTabs">
+              <TabItem x:Name="ConfigTab" Header="Configure"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ConfigPane" Margin="10"/></ScrollViewer></TabItem>
+              <TabItem x:Name="ToolsTab" Header="Server / PC"><ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ToolsPane" Margin="10"/></ScrollViewer></TabItem>
+            </TabControl>
+          </DockPanel>
+        </Border>
+        <!-- Address Plan drawer: opened from the canvas (toolbar, A, right-click) or Labs → Address Plan. Replaces the Inspector while open. -->
+        <Border x:Name="AddressPlanDrawer" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1,0,0,0"
+                Padding="12" KeyDown="DrawerKeyDown" AutomationProperties.Name="Address Plan">
+          <DockPanel>
+            <DockPanel DockPanel.Dock="Top" Margin="2,0,0,10">
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                <Button x:Name="PopOutAddressPlanButton" Content="Pop out" Click="PopOutAddressPlanClick" Padding="9,3" ToolTip="Open the Address Plan in its own window"/>
+                <Button x:Name="CloseAddressPlanButton" Click="CloseAddressPlanClick" Padding="9,3" Margin="0" ToolTip="Close the Address Plan (Esc)" AutomationProperties.Name="Close Address Plan">
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="✕"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="Esc" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+                </Button>
+              </StackPanel>
+              <StackPanel>
+                <TextBlock Text="Address Plan" FontSize="18" FontWeight="SemiBold"/>
+                <TextBlock Text="Read-only IPv4 inventory · nothing is changed" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+              </StackPanel>
+            </DockPanel>
+            <TextBlock DockPanel.Dock="Bottom" Margin="2,8,0,0" Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12"
+                       Text="Select a subnet to highlight its devices on the canvas. Warnings flag settings to review, not necessarily faults."/>
+            <TabControl x:Name="DrawerTabs">
+              <TabItem x:Name="DrawerSubnetsTab" Header="Subnets">
+                <ListBox x:Name="DrawerSubnetList" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="DrawerSubnetSelected" AutomationProperties.Name="Configured IPv4 subnets">
+                  <ListBox.ItemTemplate>
+                    <DataTemplate>
+                      <StackPanel Margin="4,5">
+                        <TextBlock Text="{Binding Network}" Foreground="{StaticResource Accent}" FontFamily="Consolas" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding UsableRange,StringFormat='Usable: {0}'}" TextWrapping="Wrap" FontSize="12"/>
+                        <TextBlock Text="{Binding VlanHints,StringFormat='VLAN: {0}'}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="{Binding Gateways,StringFormat='Gateways: {0}'}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="{Binding Pools,StringFormat='DHCP pools: {0}'}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"/>
+                        <TextBlock Text="{Binding Devices,StringFormat='Adapters: {0}'}" TextWrapping="Wrap" FontSize="12" Foreground="{StaticResource Muted}"/>
+                      </StackPanel>
+                    </DataTemplate>
+                  </ListBox.ItemTemplate>
+                </ListBox>
+              </TabItem>
+              <TabItem x:Name="DrawerWarningsTab" Header="Warnings">
+                <ListBox x:Name="DrawerWarnings" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="IPv4 configuration warnings">
+                  <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap" Margin="4"/></DataTemplate></ListBox.ItemTemplate>
+                </ListBox>
+              </TabItem>
+            </TabControl>
+          </DockPanel>
+        </Border>
+      </Grid>
     </Grid>
     <Border Grid.Row="2" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,1,0,0" Padding="11,0">
       <DockPanel>
