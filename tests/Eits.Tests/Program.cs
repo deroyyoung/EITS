@@ -2677,12 +2677,18 @@ static void LacpSpanningTree()
 static void WorkspaceThemeContrast()
 {
     // App.xaml theme colors: Text, Muted (Caption) and Accent (CLI prompt) on WorkspaceBlue, and on the Panel/Bg surfaces.
+    // Switch, Router and Firewall set the window to WorkspaceBlue. Their headings use Text and their status and footer captions use Muted.
     foreach(var fg in new[]{"#E6EFFA","#A1B4CD","#73DDCF"})
         foreach(var bg in new[]{"#111F34","#0C111B","#111A29"})
             T(ColorContrast.Ratio(fg,bg)>=ColorContrast.MinimumText,$"{fg} on {bg}: {ColorContrast.Ratio(fg,bg):0.00}");
-    // The Switch window's bug: the same light text on the default white window background.
-    T(ColorContrast.Ratio("#E6EFFA","#FFFFFF")<1.5);
-    T(ColorContrast.Ratio("#A1B4CD","#FFFFFF")<ColorContrast.MinimumText);
+    // Headings use Text and status/footer captions use Muted. Both are readable on WorkspaceBlue and were not on the default white window.
+    foreach(var window in new[]{"Switch","Router","Firewall"})
+    {
+        T(ColorContrast.Ratio("#E6EFFA","#111F34")>=ColorContrast.MinimumText,$"{window} heading on WorkspaceBlue");
+        T(ColorContrast.Ratio("#A1B4CD","#111F34")>=ColorContrast.MinimumText,$"{window} caption on WorkspaceBlue");
+        T(ColorContrast.Ratio("#E6EFFA","#FFFFFF")<1.5,$"{window} heading on white");
+        T(ColorContrast.Ratio("#A1B4CD","#FFFFFF")<ColorContrast.MinimumText,$"{window} caption on white");
+    }
     Eq(21.0,Math.Round(ColorContrast.Ratio("#000000","#FFFFFF"),2));
     Eq(1.0,ColorContrast.Ratio("#123456","#123456"));
     try{ColorContrast.Ratio("white","#000000");T(false,"Expected a format error.");}catch(FormatException){}
