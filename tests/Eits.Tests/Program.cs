@@ -10,6 +10,7 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
+    ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
     ("canvas shortcuts fire only with canvas focus and no modifier",CanvasShortcutGating),
@@ -2419,6 +2420,20 @@ static void LacpSpanningTree()
     // Everything still saves and reopens.
     var copy=Persistence.Decode(Persistence.Encode(l));
     Eq("Po1",new SpanningTree(copy).Bridge(copy.Get(s2.Id))!.RootPort!.Alias);
+}
+
+static void WorkspaceThemeContrast()
+{
+    // App.xaml theme colors: Text, Muted (Caption) and Accent (CLI prompt) on WorkspaceBlue, and on the Panel/Bg surfaces.
+    foreach(var fg in new[]{"#E6EFFA","#A1B4CD","#73DDCF"})
+        foreach(var bg in new[]{"#111F34","#0C111B","#111A29"})
+            T(ColorContrast.Ratio(fg,bg)>=ColorContrast.MinimumText,$"{fg} on {bg}: {ColorContrast.Ratio(fg,bg):0.00}");
+    // The Switch window's bug: the same light text on the default white window background.
+    T(ColorContrast.Ratio("#E6EFFA","#FFFFFF")<1.5);
+    T(ColorContrast.Ratio("#A1B4CD","#FFFFFF")<ColorContrast.MinimumText);
+    Eq(21.0,Math.Round(ColorContrast.Ratio("#000000","#FFFFFF"),2));
+    Eq(1.0,ColorContrast.Ratio("#123456","#123456"));
+    try{ColorContrast.Ratio("white","#000000");T(false,"Expected a format error.");}catch(FormatException){}
 }
 
 static void FirstSteps()
