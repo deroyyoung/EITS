@@ -7,6 +7,7 @@ using NetAccess = Eits.Core.Access;
 var tests = new (string Name,Action Test)[] {
     ("First Steps lab starts unsolved, grades each objective and reaches 4/4 when solved",FirstSteps),
     ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
+    ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
@@ -1539,6 +1540,23 @@ static void FirstRunTourSettings()
         T(AppSettings.Load(file).ShouldShowTour);
         new AppSettings{TourVersionCompleted=FirstRunTour.Version-1}.Save(file);
         T(AppSettings.Load(file).ShouldShowTour);
+        // --smoke must not consult the real profile: an isolated empty path is always first-run.
+        var profile=Path.Combine(folder,"profile","settings.json");
+        new AppSettings{TourVersionCompleted=FirstRunTour.Version}.Save(profile);
+        T(!AppSettings.Load(profile).ShouldShowTour);
+        Eq("",Exercises.OpenAtLaunch(AppSettings.Load(profile).ShouldShowTour).Exercise);
+        var isolated=AppSettings.IsolatedSmokePath();
+        try
+        {
+            T(AppSettings.Load(isolated).ShouldShowTour);
+            Eq(FirstStepsLab.Id,Exercises.OpenAtLaunch(AppSettings.Load(isolated).ShouldShowTour).Exercise);
+            T(!string.Equals(Path.GetFullPath(isolated),Path.GetFullPath(AppSettings.DefaultPath()),StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            var isolatedFolder=Path.GetDirectoryName(isolated);
+            if(isolatedFolder is not null&&Directory.Exists(isolatedFolder)) Directory.Delete(isolatedFolder,true);
+        }
     }
     finally { if(Directory.Exists(folder)) Directory.Delete(folder,true); }
 }
@@ -2451,6 +2469,25 @@ static void FirstStepsGrading()
     // A gateway-free /24 is all that is needed; a cabled but powered-off PC02 is not enough.
     pc2.Online=false;
     T(!Exercises.Grade(lab)[3].Pass);
+}
+
+static void FirstStepsRejectsWrongPing()
+{
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var sw=lab.Find("SW01")!;var pc1=lab.Find("PC01")!;
+    var pc2=lab.Add(DeviceKind.Computer,525,142);
+    lab.Connect(pc2,sw);
+    pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=24;
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    var pc3=lab.Add(DeviceKind.Computer,700,142);
+    lab.Connect(pc3,sw);
+    pc3.Network.IPv4="10.77.1.30";pc3.Network.Prefix4=24;
+    var toPc3=new LabShell(lab).Run(pc1,"ping 10.77.1.30");
+    T(toPc3.StartsWith("PASS",StringComparison.Ordinal),toPc3);
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    T(!Exercises.Grade(lab)[3].Pass);
+    new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc2Ip);
+    Eq(4,Exercises.Grade(lab).Count(x=>x.Pass));
 }
 
 static void FirstLaunchLab()

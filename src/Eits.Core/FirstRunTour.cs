@@ -66,6 +66,10 @@ public sealed class AppSettings
     public static string DefaultPath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "EITS", "settings.json");
 
+    /// <summary>A fresh temp settings file for --smoke, so the run never reads or writes the real user profile.</summary>
+    public static string IsolatedSmokePath() =>
+        Path.Combine(Path.GetTempPath(), $"eits-smoke-{Guid.NewGuid():N}", "settings.json");
+
     public static AppSettings Load(string path)
     {
         try
