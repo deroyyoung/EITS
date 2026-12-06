@@ -61,7 +61,7 @@ public sealed class RouterConsole
         var network=Address(port);
         return new(port.Alias,peer.Name,network.IPv4,network.Prefix4,enabled,
             router.Online && peer.Online && port.Cable.Enabled && local.Enabled && enabled && port.Cable.At(peer.Id).Enabled &&
-            !new PortSecurity(lab).ErrDisabled(peer, port.Cable));
+            !new PortSecurity(lab).CableDown(port.Cable));
     }
     public IReadOnlyList<InterfaceInfo> Interfaces()=>CurrentPorts().Select(Describe).ToArray();
 

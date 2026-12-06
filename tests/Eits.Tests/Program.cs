@@ -2588,6 +2588,19 @@ static void OspfAdjacencyProblems()
     T(!RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
     Cli(l,swt,"enable","configure terminal","interface Gi1/0/2","no switchport port-security","shutdown","no shutdown","end");
     T(RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    // An err-disabled access port withdraws R2's LAN while R1-R2 stays FULL, and recovering the port restores it.
+    var sw2=l.Add(DeviceKind.Switch,0,0);var lanLink=l.Connect(r2,sw2);
+    RCli(l,r2,"enable","configure terminal","interface Gi0/2","ip address 10.2.0.1 255.255.255.0","router ospf 1","passive-interface Gi0/2","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.2.0.0/24 [110/2] via 10.0.12.2, Gi0/0"),RShow(l,r1,"show ip route"));
+    Cli(l,sw2,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security mac-address 0201.0000.0001","end");
+    T(!new NetworkEngine(l).Send(r2,"10.2.0.50",learnArp:true).Success);
+    T(new PortSecurity(l).ErrDisabled(sw2,lanLink));
+    T(RShow(l,r1,"show ip ospf neighbor").Contains("10.0.23.2       FULL     10.0.12.2       Gi0/0"),RShow(l,r1,"show ip ospf neighbor"));
+    T(!RShow(l,r1,"show ip route").Contains("10.2.0.0/24"),RShow(l,r1,"show ip route"));
+    T(RShow(l,r2,"show ip ospf interface brief").Contains("Gi0/2       0     10.2.0.1/24         1     DOWN     0"),RShow(l,r2,"show ip ospf interface brief"));
+    T(RShow(l,r2,"show ip interface brief").Contains("Gi0/2       10.2.0.1/24            down/down"),RShow(l,r2,"show ip interface brief"));
+    Cli(l,sw2,"enable","configure terminal","interface Gi1/0/1","shutdown","no shutdown","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.2.0.0/24 [110/2] via 10.0.12.2, Gi0/0"),RShow(l,r1,"show ip route"));
     // A router that is off, or whose network statement misses the interface, has no neighbor.
     r2.Online=false;
     T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
