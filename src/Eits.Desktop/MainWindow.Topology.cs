@@ -238,6 +238,11 @@ public partial class MainWindow
             Fail("Grade did not show the centered result card and the Practice lab text.");
         if(GradeResultCard.HorizontalAlignment!=HorizontalAlignment.Center||GradeResultCard.VerticalAlignment!=VerticalAlignment.Center)
             Fail("Grade result is not centered.");
+        if(GradeResultCard.Parent!=RootGrid||Grid.GetRowSpan(GradeResultCard)!=RootGrid.RowDefinitions.Count||!double.IsNaN(GradeResultCard.Width)||GradeResultCard.MaxWidth>420)
+            Fail("Grade result is not centered in the main window or cannot shrink to fit.");
+        Replace(lab,path);
+        if(GradeResultCard.Visibility==Visibility.Visible)Fail("Grade result stayed visible after the lab was replaced.");
+        GradeMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         if(!HandleCanvasKey(Key.Escape,ModifierKeys.None,canvasFocused:true)||GradeResultCard.Visibility==Visibility.Visible)
             Fail("Esc did not dismiss the grade result.");
         GradeMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
