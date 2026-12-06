@@ -47,6 +47,7 @@
 - [x] Interfaces and mode-aware IPv4 CLI share live port state; IPv4 static routes affect simulation and persist.
 - [x] Core regression coverage and WPF smoke assertions for edits in both directions.
 - [x] Single-area OSPFv2 (1.0 roadmap, #74): `router ospf`, `network ... area 0`, `router-id`, `passive-interface`, and per-interface `ip ospf cost|hello-interval|dead-interval`. Neighbors form only over working simulated layer 2 with matching subnet, timers and unique router IDs; `show ip ospf interface` explains mismatches. Shortest-path `O` routes (distance 110) drive packet forwarding and update immediately on link or cost changes. Adds `show ip ospf [neighbor|interface [brief]]`. Saved in labs and startup-config. No DR/BDR, LSA flooding, timers or multi-area. Native Windows check pending.
+- [x] Static 1:1 NAT (1.0 roadmap, #74; RFC 2663 §4.1.1, RFC 3022 §2.1): `ip nat inside|outside` on ports and subinterfaces and `ip nat inside source static <local> <global>`. Inside-to-outside sources and outside-to-inside destinations are translated in both directions; the router answers ARP for global addresses on its outside subnet. Packet trace shows each translation; `show ip nat translations` lists entries and interfaces. Saved in labs and startup-config. No PAT, dynamic pools or timeouts. Native Windows check pending.
 - [ ] Native WPF run and real double-click verification for this change.
 
 ## Unreleased: per-PC desktop

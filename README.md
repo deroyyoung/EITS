@@ -70,6 +70,37 @@ Simplifications:
 - Single area only: no area types, summarization, virtual links, authentication, default-route origination or redistribution.
 - When two paths cost the same, one is chosen in router-ID order; equal-cost load sharing is not simulated. OSPF is IPv4 only (no OSPFv3).
 
+### Static NAT
+
+A router can give an inside host a fixed public address with static one-to-one NAT for IPv4:
+
+```text
+configure terminal
+interface Gi0/0
+ip nat inside
+interface Gi0/1
+ip nat outside
+exit
+ip nat inside source static 10.1.0.10 203.0.113.10
+end
+show ip nat translations
+```
+
+- `ip nat inside` and `ip nat outside` mark a port or VLAN subinterface. `ip nat inside source static <local> <global>` maps an inside host's address to a global one. Each local and each global address can appear in only one entry, and an address can't be both. `no` forms remove them.
+- A packet that enters an inside interface and leaves an outside interface has its source changed from the local to the global address after routing. A packet that enters an outside interface addressed to a global address has its destination changed to the local address before routing. Replies are translated the other way, so the inside host can reach outside servers, and outside hosts can reach it at its global address. Traffic between two inside interfaces, or with no matching entry, is not translated.
+- If the global address is in the outside interface's subnet, the router answers ARP for it, as IOS does for static entries. Otherwise the outside network needs a route to the global address through the router.
+- Packet trace shows each translation, such as `RTR01: NAT inside source 10.1.0.10 → 203.0.113.10`. `show ip nat translations` lists the static entries and the inside and outside interfaces.
+
+NAT settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before.
+
+Modeled on [RFC 2663](https://www.rfc-editor.org/rfc/rfc2663) §4.1.1 (Basic NAT) and [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) §2.1 (Basic NAT operation) and §4.1 (translating IP headers): only the IP addresses are translated, in both directions, with a static address binding (RFC 3022 §2.3, static address assignment). The inside/outside interface roles, the order of routing and translation, ARP for global addresses and the CLI follow Cisco IOS.
+
+Simplifications:
+
+- Static one-to-one mappings only. Dynamic pools, port address translation (NAPT/PAT, RFC 3022 §2.2), port forwarding and translation timeouts are not simulated, so there is no translation table that changes as traffic passes.
+- IPv4 only. Application payloads that carry addresses (RFC 3022 §4.3, such as FTP) are not adjusted, because the simulator does not model payloads. Checksums are not modeled.
+- The router itself is not translated when it originates a ping. NAT runs on routers only, not on firewalls.
+
 ## Switch workspace
 
 Double-click a switch on the canvas, or select it and choose **Open switch workspace** in the inspector. Gi1/0/1, Gi1/0/2, and so on are labels for the switch's present cable ends in lab order, so removing a cable can renumber later ports the next time the workspace opens. **Ports** shows each port's peer, link and administrative state, and its access VLAN or trunk VLANs, and edits them. **VLANs** lists each VLAN in use with its access ports and the trunks carrying it. The Ports tab, the CLI and the cable inspector all edit the same saved port settings that the packet simulator uses.
