@@ -23,6 +23,7 @@ You can do most steps in three places: the **server desktop** (closest to real W
 6. **Join the domain and sign in.** Run `join corp.test` (**Expected:** `Joined corp.test.`), then `signin sales1 <password>` (**Expected:** `Signed in as sales1.`). You can also use **Server / PC → Join simulated domain** and **Sign in with lab account**, or the PC desktop's **Domain account** sign-in.
 7. **Link the policy.** This lab checks for a policy named `SalesDrive` on OU `Sales` with key `DriveMap` and value `S`. Select **SRV01** and run `gpo link SalesDrive Sales DriveMap S`, or use **Server / PC → Create and link Group Policy** with those four values.
    > The **Drive Policy** tab and **Group Policy Management** window create a different kind of policy (a full drive mapping, used by the Drive lab). They do not satisfy this objective.
+   > **Known issue (under review):** a drive mapping made in **Drive Policy** or **Group Policy Management** does not satisfy this objective yet, even though it maps the same drive. Use the command or the key/value form above.
 8. **Verify the policy.** Select **PC01**, run `gpresult /r`. **Expected:** `SalesDrive  Sales  DriveMap=S`.
 9. **Create the share and permissions.** Select **SRV01** and run `share add Sales`, `acl Sales share SalesStaff read allow`, `acl Sales ntfs SalesStaff read allow`. (Or Server Manager → **File Shares**, as in Tutorial 03.)
 10. **Test from the PC.** Select **PC01**, run `net use \\SRV01\Sales`. **Expected:** `Access granted.`

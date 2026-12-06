@@ -49,6 +49,8 @@ Two kinds exist in 0.1.0:
 1. **Key/value policies** — inspector **Create and link Group Policy** or `gpo link <name> <ou> <key> <value>`. Used by the Sales onboarding lab (`DriveMap` = `S`).
 2. **Mapped-drive policies** — **Drive Policy** tab or **Start → Group Policy Management** (**New drive mapping**, **Edit selected mapping**, **Link to OU**, **Save linked mapping**, and **Effective results** for a selected joined computer). Used by the Drive lab and by PC File Explorer.
 
+> **Known issue (under review, likely a bug):** the two kinds do not count for each other. A drive mapping made in **Drive Policy** or **Group Policy Management** (`MappedDrive`) does **not** satisfy the Sales onboarding lab, which checks for `DriveMap` = `S`. Use the key/value policy for that lab until this is fixed.
+
 Policies apply by the OU of the signed-in user or the computer. `gpresult /r` on the client lists them. A mapped drive still needs Share and NTFS permissions to open.
 
 ## Web and mail roles
