@@ -695,7 +695,7 @@ public partial class MainWindow : Window
             var left=PortEditor(a,selected.PortA);var right=PortEditor(b,selected.PortB);
             ActionButton(ConfigPane,"Apply cable & ports",()=>{
                 var x=left();var y=right();
-                selected.Enabled=enabled.IsChecked==true;selected.PortA=x;selected.PortB=y;
+                CableSettings.Apply(lab,selected,enabled.IsChecked==true,x,y);
                 lab.Log("Topology",$"Updated cable {a.Name} ↔ {b.Name}.");Draw();Say("Cable settings saved.");
             });
             Label(ToolsPane,"Select a server or endpoint for role and client tools.");
@@ -730,7 +730,7 @@ public partial class MainWindow : Window
         if(d.IsGateway) GatewayEditor(d);
         AdminTools(d);
     }
-    Func<Port> PortEditor(Device owner,Port port)
+    Func<PortEdit> PortEditor(Device owner,Port port)
     {
         Label(ConfigPane,owner.Name.ToUpperInvariant()+" PORT",true);
         var enabled=new CheckBox{Content="Port enabled",IsChecked=port.Enabled};ConfigPane.Children.Add(enabled);
@@ -752,7 +752,7 @@ public partial class MainWindow : Window
                     if(!tags.Contains(parsed)) tags.Add(parsed);
                 }
             }
-            return new Port{Enabled=enabled.IsChecked==true,AccessVlan=vlan,TaggedVlans=tags,Network=ip?.Invoke()??port.Network};
+            return new PortEdit(enabled.IsChecked==true,vlan,tags,ip?.Invoke()??port.Network);
         };
     }
     void GatewayEditor(Device d)
