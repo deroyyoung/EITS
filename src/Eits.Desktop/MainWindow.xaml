@@ -227,43 +227,6 @@
               <Button x:Name="FitButton" Content="Fit" ToolTip="Fit every device in view" Click="FitClick" Padding="8,1" Margin="0"/>
             </StackPanel>
           </Border>
-          <!-- Centered grade result. The Practice lab tab keeps the full text as before. -->
-          <Border x:Name="GradeResultCard" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Width="420" Padding="18,16"
-                  CornerRadius="10" Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="2" KeyDown="GradeCardKeyDown"
-                  AutomationProperties.Name="Grade result">
-            <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.55" Color="Black"/></Border.Effect>
-            <DockPanel>
-              <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-                <Grid Width="58" Height="58" Margin="0,0,14,0">
-                  <Ellipse x:Name="GradeRing" Stroke="{StaticResource Accent}" StrokeThickness="4"/>
-                  <TextBlock x:Name="GradeScore" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
-                </Grid>
-                <StackPanel VerticalAlignment="Center">
-                  <TextBlock x:Name="GradeHeadline" FontSize="20" FontWeight="SemiBold" AutomationProperties.LiveSetting="Assertive"/>
-                  <TextBlock x:Name="GradeSubtitle" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
-                </StackPanel>
-              </DockPanel>
-              <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                <Button x:Name="GradeDetailsButton" Content="Open Practice lab" Click="GradeDetailsClick" ToolTip="Show the brief and objectives in the Practice lab tab"/>
-                <Button x:Name="CloseGradeButton" Content="Close" Click="CloseGradeClick" Margin="0" IsCancel="False"/>
-              </StackPanel>
-              <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
-                <ItemsControl x:Name="GradeItems" Focusable="False">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <DockPanel Margin="0,3">
-                        <TextBlock x:Name="Mark" DockPanel.Dock="Left" Width="22" Text="✕" Foreground="#FF8A80" FontWeight="Bold"/>
-                        <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
-                      </DockPanel>
-                      <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Pass}" Value="True"><Setter TargetName="Mark" Property="Text" Value="✓"/><Setter TargetName="Mark" Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger>
-                      </DataTemplate.Triggers>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </ScrollViewer>
-            </DockPanel>
-          </Border>
         </Grid>
         <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" ResizeDirection="Rows" Background="{StaticResource Stroke}"/>
         <TabControl x:Name="Workbench" Grid.Row="2">
@@ -379,6 +342,43 @@
       <DockPanel>
         <TextBlock DockPanel.Dock="Right" Text="SIMULATION ONLY   •   No connection to your host network" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
         <TextBlock x:Name="Status" Text="Ready" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+      </DockPanel>
+    </Border>
+    <!-- Centered grade result, centered in the main window and shrinking to fit small windows. The Practice lab tab keeps the full text as before. -->
+    <Border x:Name="GradeResultCard" Visibility="Collapsed" Grid.RowSpan="3" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" Margin="16" Padding="18,16"
+            CornerRadius="10" Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="2" KeyDown="GradeCardKeyDown"
+            AutomationProperties.Name="Grade result">
+      <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="4" Opacity="0.55" Color="Black"/></Border.Effect>
+      <DockPanel>
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+          <Grid Width="58" Height="58" Margin="0,0,14,0">
+            <Ellipse x:Name="GradeRing" Stroke="{StaticResource Accent}" StrokeThickness="4"/>
+            <TextBlock x:Name="GradeScore" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+          </Grid>
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock x:Name="GradeHeadline" FontSize="20" FontWeight="SemiBold" AutomationProperties.LiveSetting="Assertive"/>
+            <TextBlock x:Name="GradeSubtitle" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+        </DockPanel>
+        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
+          <Button x:Name="GradeDetailsButton" Content="Open Practice lab" Click="GradeDetailsClick" ToolTip="Show the brief and objectives in the Practice lab tab"/>
+          <Button x:Name="CloseGradeButton" Content="Close" Click="CloseGradeClick" Margin="0" IsCancel="False"/>
+        </StackPanel>
+        <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto">
+          <ItemsControl x:Name="GradeItems" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <DockPanel Margin="0,3">
+                  <TextBlock x:Name="Mark" DockPanel.Dock="Left" Width="22" Text="✕" Foreground="#FF8A80" FontWeight="Bold"/>
+                  <TextBlock Text="{Binding Label}" TextWrapping="Wrap"/>
+                </DockPanel>
+                <DataTemplate.Triggers>
+                  <DataTrigger Binding="{Binding Pass}" Value="True"><Setter TargetName="Mark" Property="Text" Value="✓"/><Setter TargetName="Mark" Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger>
+                </DataTemplate.Triggers>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </DockPanel>
     </Border>
   </Grid>
