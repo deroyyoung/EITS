@@ -12,6 +12,8 @@ public partial class App : Application
             window.ContentRendered += (_,_) => {
                 try { window.Smoke(); Shutdown(0); } catch (Exception exception) { Console.Error.WriteLine(exception); Shutdown(1); }
             };
+        else
+            window.ContentRendered += (_,_) => window.ShowTourIfFirstRun();
         window.Show();
     }
 }
