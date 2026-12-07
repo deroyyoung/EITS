@@ -940,7 +940,6 @@ public partial class MainWindow : Window
         var desktop=new PcWindow(clientLab,pc);
         try
         {
-            SmokeDarkChoice((ComboBox)desktop.FindName("AccountType"));
             desktop.Smoke();
             var server=clientLab.Find("SRV01")!;
             new WebSimulation(clientLab).Configure(server,new("Lab portal","Hello from SRV01."));

@@ -48,18 +48,41 @@ public partial class PcWindow
         OpenMail.Tag=Apps.SelectedItem==MailTab?"Active":null;
         OpenDrives.Tag=Apps.SelectedItem==DrivesTab?"Active":null;
     }
-    void AccountTypeChanged(object sender,SelectionChangedEventArgs e)
+    void StudentTileClick(object sender,RoutedEventArgs e)=>ChooseLocal("student");
+    void AdministratorTileClick(object sender,RoutedEventArgs e)=>ChooseLocal("administrator");
+    void OtherUserTileClick(object sender,RoutedEventArgs e)
     {
-        if(DrivePassword is null || LoginHint is null || LoginFeedback is null)return;
+        if(pc.Domain.Length==0)return;
+        domainSignIn=true;
+        DriveUser.Text="";
+        DriveUser.IsReadOnly=false;
+        ShowCredentials();
+    }
+    void ChooseLocal(string name)
+    {
+        domainSignIn=false;
+        DriveUser.Text=name;
+        DriveUser.IsReadOnly=true;
+        ShowCredentials();
+    }
+    void ShowCredentials()
+    {
+        if(DrivePassword is null||LoginFeedback is null)return;
         DrivePassword.Clear();LoginFeedback.Text="";
+        CredentialPanel.Visibility=Visibility.Visible;
         UpdateLoginHint();
+        DrivePassword.Focus();
     }
     void UpdateLoginHint()
     {
+        if(LoginHint is null||DriveSignIn is null)return;
         LoginHint.Text=!pc.Online?"Power on this PC from the topology first.":
-            AccountType.SelectedIndex==1?$"Use a lab account in {pc.Domain}.":
-            $"Practice accounts: student or administrator. Password: {WorkstationAccounts.PracticePassword}";
-        DriveSignIn.IsEnabled=DriveUser.IsEnabled=DrivePassword.IsEnabled=AccountType.IsEnabled=pc.Online;
+            domainSignIn?$"Use a lab account in {pc.Domain}.":
+            $"Choose Student or Administrator. Practice password: {WorkstationAccounts.PracticePassword}";
+        var on=pc.Online;
+        DriveSignIn.IsEnabled=DrivePassword.IsEnabled=on;
+        DriveUser.IsEnabled=on;
+        StudentTile.IsEnabled=AdministratorTile.IsEnabled=on;
     }
     void LoginKey(object sender,KeyEventArgs e)
     {
@@ -152,7 +175,14 @@ public partial class PcWindow
 
     void SmokeLocalSignIn()
     {
-        AccountType.SelectedIndex=0;DriveUser.Text="student";DrivePassword.Password=WorkstationAccounts.PracticePassword;
+        StudentTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(DriveUser.Text!="student"||CredentialPanel.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("The Student tile did not open local sign-in.");
+        AdministratorTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(DriveUser.Text!="administrator"||domainSignIn)
+            throw new InvalidOperationException("The Administrator tile did not select the local administrator.");
+        StudentTile.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        DrivePassword.Password=WorkstationAccounts.PracticePassword;
         DriveSignIn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!Ready||LockScreen.Visibility!=Visibility.Collapsed||DrivePassword.Password.Length!=0)
             throw new InvalidOperationException("Local PC desktop login did not succeed.");

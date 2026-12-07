@@ -7,6 +7,7 @@ namespace Eits.Desktop;
 public partial class PcWindow
 {
     readonly WindowsServices windows;
+    bool domainSignIn;
 
     void RefreshDriveSession()
     {
@@ -14,7 +15,8 @@ public partial class PcWindow
         DesktopSession.Text=WorkstationAccounts.Identity(pc);
         DriveSession.Text=pc.Domain.Length==0?"Not joined to a simulated domain.":pc.Domain;
         DomainOption.IsEnabled=pc.Domain.Length>0;
-        if(!DomainOption.IsEnabled && AccountType.SelectedIndex==1)AccountType.SelectedIndex=0;
+        DomainOption.Visibility=DomainOption.IsEnabled?Visibility.Visible:Visibility.Collapsed;
+        if(!DomainOption.IsEnabled)domainSignIn=false;
         UpdateLoginHint();
         RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
         ApplyDns.IsEnabled=Ready;
@@ -45,7 +47,7 @@ public partial class PcWindow
         try
         {
             var name=DriveUser.Text.Trim();
-            if(AccountType.SelectedIndex==1)windows.SignIn(pc,DomainUser(name),DrivePassword.Password);
+            if(domainSignIn)windows.SignIn(pc,DomainUser(name),DrivePassword.Password);
             else WorkstationAccounts.SignInLocal(pc,name,DrivePassword.Password);
             LoginFeedback.Text="";
             ResetApps(); RefreshStatus(); UpdatePrompt();
@@ -57,6 +59,8 @@ public partial class PcWindow
     {
         if(!Ready)return;
         WorkstationAccounts.SignOut(pc);
+        domainSignIn=false;
+        CredentialPanel.Visibility=Visibility.Collapsed;
         DriveUser.Clear(); DrivePassword.Clear(); LoginFeedback.Text="";
         ResetApps(); RefreshStatus();
         DriveUser.Focus();
@@ -98,7 +102,9 @@ public partial class PcWindow
     internal void SmokeSalesDrive()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        AccountType.SelectedIndex=1;
+        Click(DomainOption);
+        if(!domainSignIn||DriveUser.IsReadOnly)
+            throw new InvalidOperationException("Other user did not open a domain sign-in.");
         void SignIn(string user,string password){DriveUser.Text=user;DrivePassword.Password=password;Click(DriveSignIn);}
         if(LockScreen.Visibility!=Visibility.Visible||OpenDrives.IsEnabled||TestDrive.IsEnabled)
             throw new InvalidOperationException("A signed-out PC exposed File Explorer.");
