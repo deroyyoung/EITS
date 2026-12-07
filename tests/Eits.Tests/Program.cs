@@ -23,6 +23,7 @@ var tests = new (string Name,Action Test)[] {
     ("router reload restores tagged config and leaves peer ARP transient",TaggedStartupConfig),
     ("offline help searches and allows only bundled official references",StudyHelp),
     ("Workstation local roles, monotonic session boundaries and restricted settings", WorkstationRoles),
+    ("admin, standard and delegated DNS rights are enforced before any change",WindowsRightsRules),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -1708,6 +1709,57 @@ static void WorkstationRoles()
     T(!WorkstationAccounts.IsSignedIn(reloaded)); Eq(Guid.Empty,reloaded.DesktopSessionId);
     WorkstationAccounts.SignOut(pc); pc.Online=false;
     Reject(()=>WorkstationAccounts.SignInLocal(pc,"student",WorkstationAccounts.PracticePassword));
+}
+static void WindowsRightsRules()
+{
+    var lab=new LabState();
+    var dc=lab.Add(DeviceKind.Server,0,0);dc.Network.IPv4="10.1.0.10";
+    var pc=lab.Add(DeviceKind.Computer,80,0);pc.Network.IPv4="10.1.0.20";pc.Network.Dns="";
+    var svc=new WindowsServices(lab);
+    svc.CreateDomain(dc,"corp.test");
+    svc.AddUser(dc,"admin1","Users","Admin-123!");
+    svc.AddUser(dc,"dns1","Users","Dnsadm-1!");
+    svc.AddUser(dc,"std1","Users","Standard-1!");
+    svc.AddGroup(dc,WindowsRights.DomainAdmins);
+    svc.AddGroup(dc,WindowsRights.DnsAdmins);
+    svc.AddMember(dc,WindowsRights.DomainAdmins,"admin1");
+    svc.AddMember(dc,WindowsRights.DnsAdmins,"dns1");
+    pc.Domain="corp.test";
+    void As(string user){WorkstationAccounts.SignOut(pc);pc.Domain="corp.test";pc.SignedIn=user;}
+    As("std1");
+    Eq(SessionTier.Standard,WindowsRights.TierOf(lab,pc));
+    T(!WindowsRights.CanChangeClientDns(lab,pc));
+    Reject(()=>WorkstationAccounts.SetDns(lab,pc,"10.1.0.10"));
+    Eq("",pc.Network.Dns);
+    As("dns1");
+    Eq(SessionTier.DelegatedDns,WindowsRights.TierOf(lab,pc));
+    WorkstationAccounts.SetDns(lab,pc,"10.1.0.10");
+    Eq("10.1.0.10",pc.Network.Dns);
+    As("admin1");
+    Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,pc));
+    WorkstationAccounts.SetDns(lab,pc,"10.1.0.11");
+    Eq("10.1.0.11",pc.Network.Dns);
+    WorkstationAccounts.SignOut(pc);
+    Eq(SessionTier.None,WindowsRights.TierOf(lab,pc));
+    Reject(()=>WorkstationAccounts.SetDns(lab,pc,"10.1.0.12"));
+    Eq("10.1.0.11",pc.Network.Dns);
+
+    int records=dc.Server.Records.Count;int users=dc.Server.Directory!.Users.Count;
+    dc.Domain="corp.test";dc.SignedIn="std1";
+    Reject(()=>svc.DnsAdd(dc,"blocked.corp.test","10.1.0.50"));
+    Reject(()=>svc.AddUser(dc,"blocked","Users","Blocked-1!"));
+    Eq(records,dc.Server.Records.Count);Eq(users,dc.Server.Directory.Users.Count);
+    dc.SignedIn="dns1";
+    svc.DnsAdd(dc,"ok.corp.test","10.1.0.51");
+    T(dc.Server.Records.Any(r=>r.Name=="ok.corp.test"));
+    Reject(()=>svc.AddUser(dc,"still-blocked","Users","Blocked-1!"));
+    Eq(users,dc.Server.Directory.Users.Count);
+    dc.SignedIn="admin1";
+    svc.AddUser(dc,"newadmin","Users","Admin-123!");
+    Eq(users+1,dc.Server.Directory.Users.Count);
+    dc.SignedIn="";
+    svc.DnsAdd(dc,"author.corp.test","10.1.0.52");
+    T(dc.Server.Records.Any(r=>r.Name=="author.corp.test"));
 }
 static void WorkstationDisk()
 {

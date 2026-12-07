@@ -42,8 +42,9 @@ public static class WorkstationAccounts
 
     public static void SetDns(LabState lab, Device pc, string address)
     {
-        if (pc.Kind != DeviceKind.Computer || !pc.Online || pc.LocalRole != LocalPcRole.Administrator || !lab.Devices.Contains(pc))
-            throw new InvalidOperationException("Only a local lab administrator can change this PC's DNS settings.");
+        if (pc.Kind != DeviceKind.Computer || !pc.Online || !lab.Devices.Contains(pc))
+            throw new InvalidOperationException("Power on this simulated PC to change its DNS settings.");
+        WindowsRights.RequireClientDns(lab, pc);
         if (address.Length != 0 && !IpMath.Parse(address,out _))
             throw new InvalidOperationException("Enter a valid IP address or leave it blank.");
         pc.Network.Dns = address;
