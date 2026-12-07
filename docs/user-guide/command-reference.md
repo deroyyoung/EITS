@@ -13,6 +13,7 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `ipconfig /renew` | Request a DHCP lease (shows relay trace when relayed) |
 | `ping <IP|device>` / `tracert <IP|device>` / `Test-Connection <…>` | Simulated ICMP test with the forward and return path |
 | `getmac` | Simulated adapter MAC addresses |
+| `snmpget -v2c -c <community> <router> <oid>` / `snmpwalk -v2c -c <community> <router> [oid]` | Read-only SNMP query to a lab router (see [Routers](routers.md#snmp-read-only)) |
 | `arp -a` | Learned IPv4 neighbours |
 | `nslookup <name>` / `Resolve-DnsName <name>` | Query the device's configured DNS server |
 | `whoami` | Signed-in user |
