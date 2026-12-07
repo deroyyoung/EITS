@@ -242,6 +242,29 @@ public sealed partial class WindowsServices
         lab.Log(server.Name, "Rejected simulated sign-in.");
         throw new InvalidOperationException(IncorrectSignIn);
     }
+    /// <summary>Checks an administrator password for a simulated UAC prompt. It does not sign anyone in.</summary>
+    public bool ConfirmsAdministrator(Device server, string typed, string password)
+    {
+        if (server.Kind != DeviceKind.Server || !lab.Devices.Contains(server)) return false;
+        var name = ServerLogonName.Parse(typed ?? "", server);
+        var ok = false;
+        if (!name.IsDomain)
+            ok = name.Account.Equals("administrator", StringComparison.OrdinalIgnoreCase) && password == WorkstationAccounts.PracticePassword;
+        else if (server.Server.Directory is { } directory)
+        {
+            var typedUpn = (typed ?? "").Contains('@');
+            var realmOk = typedUpn
+                ? name.SignInTo.Equals(directory.Name, StringComparison.OrdinalIgnoreCase)
+                : name.SignInTo.Equals(ServerLogonName.NetBios(directory), StringComparison.OrdinalIgnoreCase)
+                  || name.SignInTo.Equals(directory.Name, StringComparison.OrdinalIgnoreCase);
+            var user = directory.Users.FirstOrDefault(u => Eq(u.Name, name.Account));
+            ok = realmOk && PasswordMatches(user, password) && directory.Groups.Any(g =>
+                g.Name.Equals(WindowsRights.DomainAdmins, StringComparison.OrdinalIgnoreCase) &&
+                g.Users.Contains(user!.Name, StringComparer.OrdinalIgnoreCase));
+        }
+        if (!ok) lab.Log(server.Name, "Rejected simulated elevation.");
+        return ok;
+    }
     static bool PasswordMatches(DirectoryUser? user, string password)
     {
         if (user?.Enabled != true || password.Length is 0 or > 128) return false;

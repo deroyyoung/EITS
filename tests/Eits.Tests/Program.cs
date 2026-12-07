@@ -36,6 +36,7 @@ var tests = new (string Name,Action Test)[] {
     ("a server sign-in name selects local or domain",ServerLogonChoosesLocalOrDomain),
     ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
     ("a wrong server password starts no session",ServerWrongPasswordStartsNoSession),
+    ("simulated elevation checks an administrator and leaves the session",ServerElevationLeavesTheSession),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -1961,6 +1962,30 @@ static void ServerWrongPasswordStartsNoSession()
     var text=string.Join("|",lab.Events.Select(e=>e.Message));
     T(!text.Contains("Wrong-Pass"));T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));
     T(!text.Contains(WorkstationAccounts.PracticePassword));
+}
+static void ServerElevationLeavesTheSession()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";
+    var svc=new WindowsServices(lab);
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    var session=srv.DesktopSessionId;
+    T(svc.ConfirmsAdministrator(srv,@".\Administrator",WorkstationAccounts.PracticePassword));
+    Eq(session,srv.DesktopSessionId);Eq(LocalPcRole.Administrator,srv.LocalRole);Eq("",srv.SignedIn);
+    T(!svc.ConfirmsAdministrator(srv,@".\Administrator","Wrong-Pass"));
+    Eq(session,srv.DesktopSessionId);
+    svc.CreateDomain(srv,"corp.test");
+    svc.AddUser(srv,"admin1","Users","Admin-123!");
+    svc.AddUser(srv,"std1","Users","Standard-1!");
+    svc.AddGroup(srv,WindowsRights.DomainAdmins);
+    svc.AddMember(srv,WindowsRights.DomainAdmins,"admin1");
+    svc.SignInConsole(srv,@"CORP\std1","Standard-1!");
+    var standard=srv.DesktopSessionId;
+    T(!svc.ConfirmsAdministrator(srv,@"CORP\std1","Standard-1!"));
+    T(svc.ConfirmsAdministrator(srv,"admin1@corp.test","Admin-123!"));
+    Eq("std1",srv.SignedIn);Eq(standard,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);
+    var text=string.Join("|",lab.Events.Select(e=>e.Message));
+    T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));T(!text.Contains(WorkstationAccounts.PracticePassword));
 }
 static void LocalSignInEndsDomainSession()
 {

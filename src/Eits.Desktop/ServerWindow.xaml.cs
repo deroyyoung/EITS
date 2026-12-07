@@ -54,6 +54,8 @@ public partial class ServerWindow : Window
         StartMenu.PlacementTarget=StartButton;
         StartMenu.IsOpen=true;
     }
+    bool toolConsent;
+    Action? pendingPrivileged;
     void ServerManagerClick(object sender,RoutedEventArgs e)=>OpenTool(OverviewTab);
     void ConfigureDnsRoleClick(object sender,RoutedEventArgs e)=>OpenTool(DnsTab);
     void ConfigureDhcpRoleClick(object sender,RoutedEventArgs e)=>OpenTool(DhcpTab);
@@ -79,7 +81,8 @@ public partial class ServerWindow : Window
         };
         if(tab is not null)OpenTool(tab);
     }
-    void OpenTool(TabItem tab)
+    void OpenTool(TabItem tab)=>RequireConsent(tab==OverviewTab?"Server Manager":"Server tool",()=>ShowTool(tab));
+    void ShowTool(TabItem tab)
     {
         StartMenu.IsOpen=false;
         DesktopSurface.Visibility=Visibility.Collapsed;
@@ -89,11 +92,57 @@ public partial class ServerWindow : Window
         if(tab==ConsoleTab && server.Online)Command.Focus();
         else tab.Focus();
     }
+    void RequireConsent(string program, Action open)
+    {
+        if(toolConsent){open();return;}
+        pendingPrivileged=open;
+        UacProgram.Text=program;
+        UacError.Text="";
+        UacUser.Text="";
+        UacPassword.Password="";
+        var admin=WindowsRights.TierOf(lab,server)==SessionTier.Administrator;
+        UacConsent.Visibility=admin?Visibility.Visible:Visibility.Collapsed;
+        UacCredentials.Visibility=admin?Visibility.Collapsed:Visibility.Visible;
+        UacPrompt.Visibility=Visibility.Visible;
+    }
+    void UacYesClick(object sender,RoutedEventArgs e)
+    {
+        toolConsent=true;
+        UacPrompt.Visibility=Visibility.Collapsed;
+        var open=pendingPrivileged;
+        pendingPrivileged=null;
+        open?.Invoke();
+    }
+    void UacNoClick(object sender,RoutedEventArgs e)
+    {
+        pendingPrivileged=null;
+        UacPassword.Password="";
+        UacPrompt.Visibility=Visibility.Collapsed;
+    }
+    void UacSubmitClick(object sender,RoutedEventArgs e)
+    {
+        var session=server.DesktopSessionId;
+        var signed=server.SignedIn;
+        var role=server.LocalRole;
+        if(!services.ConfirmsAdministrator(server,UacUser.Text,UacPassword.Password)
+            ||server.DesktopSessionId!=session||server.SignedIn!=signed||server.LocalRole!=role)
+        {
+            UacError.Text=WindowsServices.IncorrectSignIn;
+            UacPassword.Password="";
+            return;
+        }
+        UacPassword.Password="";
+        UacYesClick(sender,e);
+    }
     void OpenDirectoryClick(object sender,RoutedEventArgs e)=>OpenManagementWindow(createDirectory);
     void OpenGroupPolicyClick(object sender,RoutedEventArgs e)=>OpenManagementWindow(createGroupPolicy);
     void OpenManagementWindow(Func<Window>? create)
     {
         if(!server.Online || create is null)return;
+        RequireConsent("Management tool", () => ShowManagementWindow(create));
+    }
+    void ShowManagementWindow(Func<Window> create)
+    {
         StartMenu.IsOpen=false;
         var window=create();
         window.Owner=this;
@@ -352,8 +401,20 @@ public partial class ServerWindow : Window
            background.Color != System.Windows.Media.Color.FromRgb(0x14,0x2B,0x4C) ||
            surface.Child is not ScrollViewer { Content: ItemsPresenter })
             throw new InvalidOperationException("Server Start did not use the full-width dark menu surface.");
+        var session=server.DesktopSessionId;
+        var beforeRecords=server.Server.Records.Count;
         StartManager.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        if(StartMenu.IsOpen || WorkspaceTabs.SelectedItem!=OverviewTab || WorkspaceTabs.Visibility!=Visibility.Visible)
+        if(UacPrompt.Visibility!=Visibility.Visible||UacProgram.Text!="Server Manager"||UacConsent.Visibility!=Visibility.Visible
+            ||!UacNotice.Text.StartsWith("Simulation only",StringComparison.Ordinal))
+            throw new InvalidOperationException("Server Manager did not ask for simulated administrator consent.");
+        Click(UacNo);
+        if(UacPrompt.Visibility!=Visibility.Collapsed||WorkspaceTabs.Visibility!=Visibility.Collapsed
+            ||server.DesktopSessionId!=session||server.Server.Records.Count!=beforeRecords)
+            throw new InvalidOperationException("Declining UAC opened Server Manager or changed the lab.");
+        StartManager.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Click(UacYes);
+        if(StartMenu.IsOpen || WorkspaceTabs.SelectedItem!=OverviewTab || WorkspaceTabs.Visibility!=Visibility.Visible
+            ||server.DesktopSessionId!=session)
             throw new InvalidOperationException("Start did not open the Server Manager dashboard.");
         StartDns.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         if(WorkspaceTabs.SelectedItem!=DnsTab)
