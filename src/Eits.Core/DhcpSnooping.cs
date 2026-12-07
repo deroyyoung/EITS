@@ -48,17 +48,16 @@ public sealed class DhcpSnooping(LabState lab)
     }
 
     /// <summary>
-    /// Checks the server's reply against every snooping switch on <paramref name="path"/>, the client's layer 2 path to the
-    /// server or relay. The reply travels the other way, so at each switch it enters on the next step's cable. The switch
-    /// nearest the sender is checked first, because that is the one that drops it.
+    /// Checks the server's reply against every snooping switch on <paramref name="reply"/>, the sender's own layer 2 path to the
+    /// client. Each step records the cable the reply entered that switch by. The path is taken in the reply's direction because
+    /// an EtherChannel picks its member from the sender's MAC, so the reply may cross a different member than the request did.
+    /// The switch nearest the sender is checked first, because that is the one that drops it.
     /// </summary>
-    public string? DropOnPath(IReadOnlyList<NetworkEngine.FrameStep> path)
+    public string? DropOnReply(Device sender, IReadOnlyList<NetworkEngine.FrameStep> reply)
     {
-        if (path.Count < 2) return null;
-        var sender = lab.Get(path[^1].DeviceId).Name;
-        for (var i = path.Count - 2; i >= 0; i--)
-            if (path[i].Vlan is int vlan && lab.Get(path[i].DeviceId) is { Kind: DeviceKind.Switch } sw &&
-                Drop(sw, path[i + 1].CableId, vlan, sender) is { } dropped)
+        foreach (var step in reply)
+            if (step.Vlan is int vlan && lab.Get(step.DeviceId) is { Kind: DeviceKind.Switch } sw &&
+                Drop(sw, step.CableId, vlan, sender.Name) is { } dropped)
                 return dropped;
         return null;
     }
@@ -76,7 +75,7 @@ public sealed class DhcpSnooping(LabState lab)
         }
     }
 
-    /// <summary>Bindings still true in the lab: the client still holds the address, the port is still cabled and the VLAN is still snooped.</summary>
+    /// <summary>Bindings still true in the lab: the client still holds the address, the port is still cabled and still carries the VLAN, and the VLAN is still snooped.</summary>
     public IReadOnlyList<BindingRow> Bindings(Device sw)
     {
         lab.SnoopingBindings.RemoveAll(b => !Current(b));
@@ -87,7 +86,8 @@ public sealed class DhcpSnooping(LabState lab)
     bool Current(Binding b) =>
         lab.Devices.FirstOrDefault(d => d.Id == b.Switch) is { } sw && Active(sw, b.Vlan) &&
         lab.Devices.FirstOrDefault(d => d.Id == b.Client) is { } client && client.Network.IPv4 == b.Address &&
-        lab.Links.Any(l => l.Id == b.Cable && l.Has(sw.Id));
+        lab.Links.FirstOrDefault(l => l.Id == b.Cable && l.Has(sw.Id)) is { } link && Carries(link.At(sw.Id), b.Vlan);
+    static bool Carries(Port port, int vlan) => port.TaggedVlans.Count > 0 ? port.TaggedVlans.Contains(vlan) : port.AccessVlan == vlan;
 
     /// <summary>Forgets this switch's bindings, as turning snooping off or reloading does.</summary>
     public void Clear(Device sw) => lab.SnoopingBindings.RemoveAll(b => b.Switch == sw.Id);

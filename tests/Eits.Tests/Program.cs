@@ -60,6 +60,7 @@ var tests = new (string Name,Action Test)[] {
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
     ("DHCP snooping drops a rogue server's offers on untrusted ports and learns bindings for trusted leases",DhcpSnoopingBlocksRogueServer),
     ("DHCP snooping checks relayed replies on the client-side and server-side switches",DhcpSnoopingRelayPaths),
+    ("DHCP snooping checks the reply's own EtherChannel member, which can differ from the discover's",DhcpSnoopingEtherChannelReply),
     ("DHCP snooping saves to running and startup config, survives reload and reopen, and rejects malformed files",DhcpSnoopingConfigAndFiles),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -2652,6 +2653,12 @@ static void DhcpSnoopingBlocksRogueServer()
     pc.Network.IPv4="";
     T(Bindings(l,sw).Contains("Total number of bindings: 0"),Bindings(l,sw));
     Eq("10.54.1.100",svc.Renew(pc));
+    // So is one whose port no longer carries the VLAN.
+    l.Links[2].At(sw.Id).AccessVlan=20;
+    T(Bindings(l,sw).Contains("Total number of bindings: 0"),Bindings(l,sw));
+    l.Links[2].At(sw.Id).AccessVlan=1;
+    Eq("10.54.1.100",svc.Renew(pc));
+    T(Bindings(l,sw).Contains("Total number of bindings: 1"));
     // A VLAN that is not listed is not checked.
     Cli(l,sw,"enable","configure terminal","ip dhcp snooping vlan 20","no ip dhcp snooping vlan 1","end");
     T(Bindings(l,sw).Contains("Total number of bindings: 0"));
@@ -2698,6 +2705,37 @@ static void DhcpSnoopingRelayPaths()
     Eq("10.54.10.100",svc.Renew(pc));
     // The relayed lease is learned on SW01 only; SW02 never sees the client's frames.
     T(Bindings(l,sw2).Contains("Total number of bindings: 0"),Bindings(l,sw2));
+}
+static void DhcpSnoopingEtherChannelReply()
+{
+    // SW01 =(Po1: Gi1/0/1, Gi1/0/2)= SW02. PCs on SW01, the DHCP server on SW02. Each sender's frames pick a bundle member
+    // from its own MAC, so the server's reply can cross a different member than the client's discover did.
+    var(l,s1,s2,pcs,srv,m1,m2)=LacpLab();
+    Bundle(l,s1,"on","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"on","Gi1/0/1","Gi1/0/2");
+    var svc=new WindowsServices(l);
+    svc.SetScope(srv,"10.40.0.150","10.40.0.160",24,"","");
+    var net=new NetworkEngine(l);
+    var srvIface=net.Interfaces(srv).Single();
+    Guid Member(NetworkEngine.Interface from,Device to,Device at)=>
+        net.Neighbors(from).Single(n=>n.Interface.Device==to).Path.Single(p=>p.DeviceId==at.Id).CableId;
+    // Find a PC whose discover leaves SW01 on one member while the server's reply arrives on the other.
+    var pc=pcs.FirstOrDefault(p=>Member(net.Interfaces(p).Single(),srv,s2)!=Member(srvIface,p,s1));
+    T(pc is not null,"No PC's discover and reply took different bundle members; add PCs to the lab.");
+    pc!.Network.IPv4="";
+    var replyMember=Member(srvIface,pc,s1);
+    string Alias(Guid cable)=>cable==m1.Id?"Gi1/0/1":"Gi1/0/2";
+    var other=Alias(replyMember==m1.Id?m2.Id:m1.Id);
+    // Trusting only the member the discover used is not enough: the reply enters on the other member and is dropped.
+    Cli(l,s1,"enable","configure terminal","ip dhcp snooping vlan 1","ip dhcp snooping",$"interface {other}","ip dhcp snooping trust","end");
+    var drop=Rejected(()=>svc.Renew(pc));
+    T(drop.Contains($"untrusted port {Alias(replyMember)} (VLAN 1)"),drop);
+    // Trusting the member the reply uses lets it through; trusting the port-channel trusts every member.
+    Cli(l,s1,"enable","configure terminal",$"interface {other}","no ip dhcp snooping trust",$"interface {Alias(replyMember)}","ip dhcp snooping trust","end");
+    Eq("10.40.0.150",svc.Renew(pc));
+    Cli(l,s1,"enable","configure terminal",$"interface {Alias(replyMember)}","no ip dhcp snooping trust","interface port-channel 1","ip dhcp snooping trust","end");
+    Eq(true,m1.At(s1.Id).SnoopingTrust);Eq(true,m2.At(s1.Id).SnoopingTrust);
+    Eq("10.40.0.150",svc.Renew(pc));
+    T(Bindings(l,s1).Contains("Total number of bindings: 1"));
 }
 static void DhcpSnoopingConfigAndFiles()
 {

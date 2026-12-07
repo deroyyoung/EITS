@@ -141,9 +141,11 @@ public sealed partial class WindowsServices
         var errors=new List<string>();
         var snooping=new DhcpSnooping(lab);
         // A snooping switch drops a server's offer that enters it on an untrusted port, so that server never offers.
-        bool Snooped(NetworkEngine.L2Hop hop)
+        // The reply's own path is used: an EtherChannel picks its member from the sender's MAC, not the client's.
+        bool Snooped(NetworkEngine.Interface sender)
         {
-            if(snooping.DropOnPath(hop.Path) is not { } dropped)return false;
+            var reply=net.Neighbors(sender).FirstOrDefault(n=>n.Interface.Device==client&&n.Interface.Cable==node.Cable);
+            if(reply is null || snooping.DropOnReply(sender.Device,reply.Path) is not { } dropped)return false;
             trace.Add(dropped);errors.Add(dropped);
             return true;
         }
@@ -168,7 +170,7 @@ public sealed partial class WindowsServices
             if(!options.Any(x=>x.Server==srv&&x.Scope==scope))options.Add((srv,scope,anchor.Device!=srv,path));
         }
         foreach(var h in neighbors.Where(n=>n.Interface.Device.Kind==DeviceKind.Server&&n.Interface.Device.Server.DhcpScopes.Any()))
-            if(!Snooped(h))Offer(h.Interface.Device,h.Interface,h.Path);
+            if(!Snooped(h.Interface))Offer(h.Interface.Device,h.Interface,h.Path);
 
         foreach(var h in neighbors.Where(n=>n.Interface.Device.Kind==DeviceKind.Router&&n.Interface.Address.DhcpHelper is not null))
         {
@@ -185,7 +187,7 @@ public sealed partial class WindowsServices
             var route=net.DhcpRelay(relay,IPAddress.Parse(helper));
             trace.AddRange(route.Trace);
             if(route.Server is not { } server)errors.Add($"{name} to {helper}: {route.Error}");
-            else if(!Snooped(h))Offer(server,relay,h.Path);
+            else if(!Snooped(relay))Offer(server,relay,h.Path);
         }
         Need(options.Count!=0,errors.Count==0?"No DHCP offer on this VLAN. Configure a local scope or a helper on the client-facing router interface.":
             "No DHCP offer: "+string.Join(" ",errors.Take(4)));

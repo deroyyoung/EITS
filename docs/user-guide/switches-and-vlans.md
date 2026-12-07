@@ -146,9 +146,9 @@ show ip dhcp snooping binding
 ```
 
 - Snooping is active on a VLAN only when `ip dhcp snooping` is on and the VLAN is listed with `ip dhcp snooping vlan <list>`. `no ip dhcp snooping` turns it off and clears the binding table, but keeps the VLAN list and trusted ports.
-- `ip dhcp snooping trust` on an interface (or on `interface port-channel <n>` for all its members) lets replies in through that port. `no ip dhcp snooping trust` returns it to untrusted.
-- `ipconfig /renew` checks every snooping switch between the client and the server or relay, and on the relay's far side between the server and the router. A dropped reply is named in the result, for example `SW01: DHCP snooping dropped the reply from SRV02 on untrusted port Gi1/0/2 (VLAN 1).` When the switch drops one of two servers' offers, the client leases from the other instead of reporting duplicate offers.
-- Each lease that passes a snooping switch is recorded in `show ip dhcp snooping binding` with the client's simulated MAC, address, VLAN and port. A binding is removed when the client no longer holds that address, the cable is removed or the VLAN stops being snooped.
+- `ip dhcp snooping trust` on an interface (or on `interface port-channel <n>` for all its members) lets replies in through that port. Trust the whole port-channel: each sender's frames pick a bundle member from its own MAC, so a reply can arrive on a different member than the request left on. `no ip dhcp snooping trust` returns it to untrusted.
+- `ipconfig /renew` checks every snooping switch on the reply's own path from the server or relay to the client, and on the relay's far side between the server and the router. A dropped reply is named in the result, for example `SW01: DHCP snooping dropped the reply from SRV02 on untrusted port Gi1/0/2 (VLAN 1).` When the switch drops one of two servers' offers, the client leases from the other instead of reporting duplicate offers.
+- Each lease that passes a snooping switch is recorded in `show ip dhcp snooping binding` with the client's simulated MAC, address, VLAN and port. A binding is removed when the client no longer holds that address, the cable is removed, the port stops carrying that VLAN or the VLAN stops being snooped.
 
 Snooping settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before.
 
