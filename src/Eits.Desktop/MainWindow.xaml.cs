@@ -1,10 +1,12 @@
 using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using Eits.Core;
@@ -504,7 +506,8 @@ public partial class MainWindow : Window
             if(workspace is null){failure=new InvalidOperationException("The PC workspace did not open.");return;}
             try
             {
-                if(IsEnabled)throw new InvalidOperationException("The PC workspace did not open modally.");
+                // ShowDialog disables the owner with EnableWindow. Window.IsEnabled stays true, so it cannot prove the dialog is modal.
+                if(OwnerHwndEnabled())throw new InvalidOperationException("The PC workspace did not open modally.");
                 workspace.SmokeRunCommand("hostname");
                 transcript=workspace.SmokeTranscript();
                 workspace.WindowState=WindowState.Minimized;
@@ -515,7 +518,7 @@ public partial class MainWindow : Window
         OpenWorkspace(pc);
         if(failure is not null)throw new InvalidOperationException("Minimize smoke failed.",failure);
         if(OwnedWindows.OfType<PcWindow>().Any())throw new InvalidOperationException("Minimizing PC01 left its workspace open.");
-        if(!IsEnabled)throw new InvalidOperationException("Minimizing PC01 left the topology disabled.");
+        if(!OwnerHwndEnabled())throw new InvalidOperationException("Minimizing PC01 left the topology disabled.");
         if(!Status.Text.Contains("PC01 minimized",StringComparison.Ordinal))throw new InvalidOperationException("Minimizing PC01 did not say how to bring it back.");
         if(!pcSessions.ContainsKey(pc.Id))throw new InvalidOperationException("Minimizing PC01 dropped its desktop session.");
         // Topology clicks work again: selecting a device updates the Inspector.
@@ -531,6 +534,15 @@ public partial class MainWindow : Window
         if(!restored){reopen.Abort();throw new InvalidOperationException("Reopening PC01 after minimize did not restore its desktop session.");}
         if(minimize.Status!=System.Windows.Threading.DispatcherOperationStatus.Completed)throw new InvalidOperationException("Minimize smoke did not run.");
     }
+    // The owner's native window, which ShowDialog disables and re-enables. Not Window.IsEnabled.
+    bool OwnerHwndEnabled()
+    {
+        var handle=new WindowInteropHelper(this).Handle;
+        if(handle==IntPtr.Zero)throw new InvalidOperationException("The main window has no HWND.");
+        return IsWindowEnabled(handle);
+    }
+    [DllImport("user32.dll")]
+    static extern bool IsWindowEnabled(IntPtr hWnd);
     void FinishDrag(Border card)
     {
         if(drag is not { } move||move.Card!=card) return;
