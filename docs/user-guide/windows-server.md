@@ -9,6 +9,7 @@ A server is a single-port device with simulated Windows roles. You can manage it
 Configure the server's IP address (inspector **Configure**) before adding roles.
 
 ## Server desktop
+- The window opens locked. **Send Ctrl+Alt+Del** is a button in the simulated window. It does not send that shortcut to your computer. MMC consoles on this desktop use the app's dark-blue colours for now; whether they should be light is still open.
 - **Start** menu: **Server Manager**, **DNS Manager**, **DHCP Manager**, **File Shares**, **Drive Policy**, **Server Console**, **Event Viewer**, plus **Active Directory** and **Group Policy Management** once the server is a domain controller.
 - Taskbar: Start, **Server Manager** and **Desktop**.
 - Power state is the device's **Power on** setting; it affects only this simulated server.
