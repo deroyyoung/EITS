@@ -26,7 +26,9 @@ var tests = new (string Name,Action Test)[] {
     ("a standard account cannot change PC DNS and the address stays",StandardCannotChangePcDns),
     ("a standard sign-in on a server cannot change DNS and the record list stays",StandardOnServerCannotChangeDns),
     ("a standard sign-in on a server cannot change directory objects and the user list stays",StandardOnServerCannotChangeDirectory),
-    ("Dns Admins can change DNS but cannot add users",DnsAdminsCanChangeDnsButNotUsers),
+    ("Dns Admins can change server DNS but not a PC adapter or users",DnsAdminsCanChangeDnsButNotUsers),
+    ("a promoted DC with an empty Domain still treats Domain Admins as Administrator",PromotedDcDomainAdminIsAdministrator),
+    ("shares, ACLs and DHCP require an administrator sign-in",ServerShareAclAndDhcpNeedAnAdministrator),
     ("an unsigned server console can still change DNS and directory objects",UnsignedServerConsoleIsLocalAdmin),
     ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
     ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
@@ -1731,7 +1733,7 @@ static (LabState Lab,Device Dc,Device Pc,WindowsServices Svc) RightsLab()
     svc.AddGroup(dc,WindowsRights.DnsAdmins);
     svc.AddMember(dc,WindowsRights.DomainAdmins,"admin1");
     svc.AddMember(dc,WindowsRights.DnsAdmins,"dns1");
-    pc.Domain=dc.Domain="corp.test";
+    pc.Domain="corp.test";
     return (lab,dc,pc,svc);
 }
 static string RecordList(Device dc)=>string.Join("|",dc.Server.Records.Select(r=>$"{r.Name} {r.Address}"));
@@ -1779,14 +1781,68 @@ static void DnsAdminsCanChangeDnsButNotUsers()
     var (lab,dc,pc,svc)=RightsLab();
     pc.SignedIn="dns1";
     Eq(SessionTier.DelegatedDns,WindowsRights.TierOf(lab,pc));
-    WorkstationAccounts.SetDns(lab,pc,"10.1.0.10");
-    Eq("10.1.0.10",pc.Network.Dns);
+    T(!WindowsRights.CanChangeClientDns(lab,pc));
+    Reject(()=>WorkstationAccounts.SetDns(lab,pc,"10.1.0.10"));
+    Eq("",pc.Network.Dns);
+    pc.SignedIn="admin1";
+    WorkstationAccounts.SetDns(lab,pc,"10.1.0.11");
+    Eq("10.1.0.11",pc.Network.Dns);
     dc.SignedIn="dns1";
     var users=UserList(dc);
     svc.DnsAdd(dc,"ok.corp.test","10.1.0.51");
     T(dc.Server.Records.Any(r=>r.Name=="ok.corp.test"&&r.Address=="10.1.0.51"));
     Reject(()=>svc.AddUser(dc,"nope","Users","Blocked-1!"));
     Eq(users,UserList(dc));
+}
+static void PromotedDcDomainAdminIsAdministrator()
+{
+    var (lab,dc,_,_)=RightsLab();
+    Eq("",dc.Domain);
+    T(dc.Server.Directory is {Name:"corp.test"});
+    dc.SignedIn="admin1";
+    Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,dc));
+}
+static void ServerShareAclAndDhcpNeedAnAdministrator()
+{
+    var (lab,dc,pc,svc)=RightsLab();
+    Eq("",dc.SignedIn);
+    svc.Share(dc,"Lab");
+    svc.SetAcl(dc,"Lab",false,"Everyone",Access.Read,true);
+    svc.SetScope(dc,"10.1.0.100","10.1.0.120",24,"10.1.0.1","10.1.0.10");
+    T(dc.Server.Shares.Count==1 && dc.Server.Scope is {Start:"10.1.0.100",Gateway:"10.1.0.1"});
+    void Refuse(string user)
+    {
+        dc.SignedIn=user;
+        var shares=dc.Server.Shares.Count;
+        var aces=dc.Server.Shares[0].ShareAcl.Count;
+        var gateway=dc.Server.Scope!.Gateway;
+        var scopes=dc.Server.DhcpScopes.Count();
+        var reserved=dc.Server.Scope.Reservations?.Count??0;
+        Reject(()=>svc.Share(dc,"Blocked"));
+        Reject(()=>svc.SetAcl(dc,"Lab",false,"Blocked",Access.Read,true));
+        Reject(()=>svc.SetScope(dc,"10.1.0.100","10.1.0.120",24,"10.1.0.2","10.1.0.10"));
+        Reject(()=>svc.EditScope(dc,dc.Server.Scope,"10.1.0.100","10.1.0.120",24,"10.1.0.9","10.1.0.10"));
+        Reject(()=>svc.AddScope(dc,"10.2.0.100","10.2.0.120",24,"10.2.0.1","10.1.0.10"));
+        Reject(()=>svc.RemoveScope(dc,"10.1.0.100"));
+        Reject(()=>svc.ReserveAddress(dc,pc,"10.1.0.110"));
+        Eq(shares,dc.Server.Shares.Count);
+        Eq(aces,dc.Server.Shares[0].ShareAcl.Count);
+        Eq(gateway,dc.Server.Scope.Gateway);
+        Eq(scopes,dc.Server.DhcpScopes.Count());
+        Eq(reserved,dc.Server.Scope.Reservations?.Count??0);
+    }
+    Refuse("std1");
+    Refuse("dns1");
+    dc.SignedIn="admin1";
+    Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,dc));
+    svc.Share(dc,"Admin");
+    svc.SetAcl(dc,"Admin",true,"Domain Admins",Access.Read,true);
+    svc.ReserveAddress(dc,pc,"10.1.0.110");
+    T(dc.Server.Shares.Any(s=>s.Name=="Admin"));
+    Eq("10.1.0.110",dc.Server.Scope!.Reservations![pc.Id]);
+    dc.SignedIn="";
+    svc.Share(dc,"Open");
+    T(dc.Server.Shares.Any(s=>s.Name=="Open"));
 }
 static void UnsignedServerConsoleIsLocalAdmin()
 {

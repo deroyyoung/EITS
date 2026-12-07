@@ -259,14 +259,14 @@ public sealed partial class WindowsServices
     }
     public void Share(Device s,string name)
     {
-        Server(s); Name(name);
+        Server(s); GuardDirectory(s); Name(name);
         Need(!s.Server.Shares.Any(x=>Eq(x.Name,name)), "Share already exists.");
         s.Server.Shares.Add(new(name));
         lab.Log(s.Name,$"Created share {name}, denied by default.");
     }
     public void SetAcl(Device s,string share,bool ntfs,string principal, Access right,bool allow)
     {
-        Server(s); Name(principal);
+        Server(s); GuardDirectory(s); Name(principal);
         var sh = s.Server.Shares.FirstOrDefault(x=>Eq(x.Name,share)) ?? throw new InvalidOperationException("Share not found.");
         var acl = ntfs ? sh.NtfsAcl : sh.ShareAcl;
         acl.RemoveAll(a=>Eq(a.Principal,principal) && a.Right == right);

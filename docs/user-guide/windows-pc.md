@@ -16,7 +16,7 @@ Start menu and taskbar: **Browser**, **Terminal**, **Email**, **File Explorer**;
 
 ## Terminal
 A command prompt for this PC. The prompt shows the current folder, starting at `C:\>`; the simulated drive starts with `C:\Desktop` and `C:\Documents` (real Windows keeps these under `C:\Users\<name>`). Commands:
-`hostname`, `ipconfig`, `ipconfig /all`, `ipconfig /renew`, `getmac`, `arp -a`, `ping <IP|device>`, `tracert <IP|device>`, `nslookup <name>`, `whoami`, `join <domain> [OU]`, `signin <user> <password>`, `signout`, `gpresult /r`, `net use \\SERVER\SHARE`, `pwd`, `ls`, `cd`, `mkdir`, `touch`, `cp`, `cat`, `dnsclient <address|->` (local administrator, Domain Admins, or Dns Admins), `cls`/`clear`, **Help**.
+`hostname`, `ipconfig`, `ipconfig /all`, `ipconfig /renew`, `getmac`, `arp -a`, `ping <IP|device>`, `tracert <IP|device>`, `nslookup <name>`, `whoami`, `join <domain> [OU]`, `signin <user> <password>`, `signout`, `gpresult /r`, `net use \\SERVER\SHARE`, `pwd`, `ls`, `cd`, `mkdir`, `touch`, `cp`, `cat`, `dnsclient <address|->` (local administrator or Domain Admins; not Dns Admins), `cls`/`clear`, **Help**.
 - ↑/↓ recall history; Ctrl+C / Ctrl+V copy and paste; Ctrl+L clears.
 - History skips credential commands. Terminal output is not saved in the lab file.
 - Closing and reopening a PC while the same lab is loaded restores its open app, transcript, history and drafts (not passwords).
@@ -32,7 +32,7 @@ Enter a lab IP or DNS name (`http://10.77.30.10/`, `http://portal.corp.test/`) a
 Enter the mail server (IP or lab DNS name), **To**, **Subject**, **Message**, then **Send lab mail**; **Refresh inbox** shows newest first. A server administrator must assign this PC a mailbox first.
 
 ## Control Panel
-**Network settings → Simulated DNS server → Apply.** A local `administrator`, a **Domain Admins** member, or a **Dns Admins** member can change it. A standard account is refused and the address stays as it was.
+**Network settings → Simulated DNS server → Apply.** A local `administrator` or a **Domain Admins** member can change it. **Dns Admins** manage the DNS server, not this PC's adapter, so that sign-in is refused and the address stays as it was. A standard account is refused the same way.
 
 ## Compared with real Windows 11
 | EITS | Real Windows 11 |
