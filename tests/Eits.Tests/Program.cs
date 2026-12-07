@@ -2739,6 +2739,14 @@ static void RouterAclConfigAndFiles()
     var copy=Persistence.Decode(text);
     T(!new NetworkEngine(copy).Send(copy.Get(guest.Id),"10.51.10.10").Success);
     Eq(Rcli(l,r,"show access-lists")[0].Replace(" (1 match)",""),Rcli(copy,copy.Get(r.Id),"show access-lists")[0]);
+    // The cable inspector's address editor builds a fresh address; the bindings it does not show are kept.
+    var guestLink=l.Links[1];
+    PortEdit Edit(Port p)=>new(p.Enabled,p.AccessVlan,p.TaggedVlans,new Addressing {IPv4=p.Network.IPv4,Prefix4=p.Network.Prefix4});
+    CableSettings.Apply(l,guestLink,true,Edit(guestLink.PortA),Edit(guestLink.PortB));
+    Eq("GUEST",guestLink.At(r.Id).Network.AclIn);
+    var staffLink=l.Links[0];
+    CableSettings.Apply(l,staffLink,true,Edit(staffLink.PortA),Edit(staffLink.PortB));
+    Eq("Audit",staffLink.At(r.Id).Network.AclOut);
     // A lab without lists writes none of the new fields.
     T(!Persistence.Encode(AclLab().l).Contains("Acl")&&!Persistence.Encode(AclLab().l).Contains("AccessLists"));
     // CLI errors.
