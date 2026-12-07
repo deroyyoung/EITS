@@ -45,7 +45,7 @@ public sealed partial class WindowsServices
 
     public void SetAccountProfile(Device server,string name,DirectoryProfile profile)
     {
-        var d=ManagedDirectory(server);int i=AccountIndex(d,name);
+        var d=ManagedDirectory(server);GuardDirectory(server);int i=AccountIndex(d,name);
         Need(ValidProfile(profile),"Lab properties are too long or contain unsupported characters.");
         d.Users[i]=d.Users[i] with {Profile=profile};
         lab.Log(server.Name,$"Updated the lab profile for {d.Users[i].Name}.");
@@ -53,7 +53,7 @@ public sealed partial class WindowsServices
 
     public void ResetAccountPassword(Device server,string name,string password)
     {
-        var d=ManagedDirectory(server);int i=AccountIndex(d,name);
+        var d=ManagedDirectory(server);GuardDirectory(server);int i=AccountIndex(d,name);
         var u=d.Users[i];
         d.Users[i]=u with { Password=HashLabPassword(password) };
         lab.Log(server.Name,$"Reset the password for lab account {u.Name}.");
@@ -61,7 +61,7 @@ public sealed partial class WindowsServices
 
     public void SetAccountEnabled(Device server,string name,bool enabled)
     {
-        var d=ManagedDirectory(server);int i=AccountIndex(d,name);
+        var d=ManagedDirectory(server);GuardDirectory(server);int i=AccountIndex(d,name);
         var u=d.Users[i];
         if(u.Enabled==enabled)return;
         d.Users[i]=u with {Enabled=enabled};
@@ -78,7 +78,7 @@ public sealed partial class WindowsServices
 
     public void DeleteAccount(Device server,string name)
     {
-        var d=ManagedDirectory(server);int i=AccountIndex(d,name);
+        var d=ManagedDirectory(server);GuardDirectory(server);int i=AccountIndex(d,name);
         var u=d.Users[i];
         Need((d.DeletedUsers?.Count??0)<MaxDeletedAccounts,"The lab's Deleted Objects store is full.");
         var memberships=Memberships(d,u.Name);
@@ -92,7 +92,7 @@ public sealed partial class WindowsServices
 
     public void RestoreAccount(Device server,Guid id,string? destinationOu=null)
     {
-        var d=ManagedDirectory(server);
+        var d=ManagedDirectory(server);GuardDirectory(server);
         var item=d.DeletedUsers?.FirstOrDefault(x=>x.Id==id)??throw new InvalidOperationException("Deleted lab account not found.");
         Need(!d.Users.Any(u=>Eq(u.Name,item.Account.Name)),"That account name is already in use. Rename the active account before restoring.");
         var wantedOu=destinationOu??item.Account.Ou;

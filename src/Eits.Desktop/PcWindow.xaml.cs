@@ -282,6 +282,21 @@ public partial class PcWindow : Window
         if(ApplyDns.IsEnabled)throw new InvalidOperationException("A standard local account could change DNS.");
     }
 
+    // Apply in Settings follows Core's client DNS rights for domain sign-ins, not only the local role.
+    internal void SmokeDnsRights(string domainAdmin,string standard,string delegated,string address)
+    {
+        foreach(var (user,allowed) in new[]{(standard,false),(delegated,false),(domainAdmin,true)})
+        {
+            pc.SignedIn=user;RefreshDriveSession();OpenSettingsClick(this,new RoutedEventArgs());
+            if(ApplyDns.IsEnabled!=allowed)
+                throw new InvalidOperationException($"DNS Apply was {(ApplyDns.IsEnabled?"enabled":"disabled")} for {user}; expected {(allowed?"enabled":"disabled")}.");
+            if(!allowed)continue;
+            SettingsDns.Text=address;ApplyDns.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(pc.Network.Dns!=address)throw new InvalidOperationException($"DNS Apply did not save for Domain Admin {user}: {SettingsFeedback.Text}");
+        }
+        pc.SignedIn="";RefreshDriveSession();
+    }
+
     internal void SmokeBrowser(string target)
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

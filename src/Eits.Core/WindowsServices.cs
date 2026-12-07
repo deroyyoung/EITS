@@ -88,6 +88,8 @@ public sealed partial class WindowsServices
     static void Name(string text) => Need(text.Length is > 0 and <= 64 &&
         text.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.' or ' '), "Use a short name with letters, numbers, spaces, periods, hyphens or underscores.");
     void Server(Device s) => Need(s.Kind == DeviceKind.Server && s.Online, "Select an online Windows Server.");
+    void GuardDns(Device s) => WindowsRights.RequireServerDns(lab, s);
+    void GuardDirectory(Device s) => WindowsRights.RequireDirectoryAdmin(lab, s);
     public DirectoryDomain DomainOn(Device s)
     {
         Server(s);
@@ -95,7 +97,7 @@ public sealed partial class WindowsServices
     }
     public DirectoryDomain CreateDomain(Device s, string domain)
     {
-        Server(s);
+        Server(s); GuardDirectory(s);
         Need(domain.Contains('.') && Uri.CheckHostName(domain) == UriHostNameType.Dns, "Enter a DNS domain name, such as corp.test.");
         Need(s.Server.Directory is null && !lab.Devices.Any(d => Eq(d.Server.Directory?.Name ?? "", domain)), "That domain already exists or this server already hosts one.");
         Need(IpMath.Parse(s.Network.IPv4, out _) || IpMath.Parse(s.Network.IPv6, out _), "Configure the server IP first.");
@@ -112,38 +114,38 @@ public sealed partial class WindowsServices
     }
     public void AddOu(Device s, string name)
     {
-        var d = DomainOn(s); Name(name);
+        var d = DomainOn(s); GuardDirectory(s); Name(name);
         Need(!d.Ous.Contains(name, StringComparer.OrdinalIgnoreCase), "OU already exists.");
         d.Ous.Add(name); lab.Log(s.Name, $"Created OU {name}.");
     }
     public void AddUser(Device s, string name, string ou, string password)
     {
-        var d = DomainOn(s); Name(name); CheckOu(d, ou);
+        var d = DomainOn(s); GuardDirectory(s); Name(name); CheckOu(d, ou);
         Need(!d.Users.Any(u=>Eq(u.Name,name)), "User already exists.");
         d.Users.Add(new(name,ou,HashLabPassword(password)));
         lab.Log(s.Name, $"Created user {name} in {ou}.");
     }
     public void AddGroup(Device s, string name)
     {
-        var d = DomainOn(s); Name(name);
+        var d = DomainOn(s); GuardDirectory(s); Name(name);
         Need(!d.Groups.Any(u=>Eq(u.Name,name)), "Group already exists.");
         d.Groups.Add(new(name, []));
         lab.Log(s.Name, $"Created group {name}.");
     }
     public void AddMember(Device s, string group, string user)
     {
-        var d = DomainOn(s);
+        var d = DomainOn(s); GuardDirectory(s);
         var g = d.Groups.SingleOrDefault(x=>Eq(x.Name,group)) ?? throw new InvalidOperationException("Group not found.");
         Need(d.Users.Any(u=>Eq(u.Name,user)), "User not found.");
         if (!g.Users.Contains(user,StringComparer.OrdinalIgnoreCase)) { g.Users.Add(user); lab.Log(s.Name,$"Added {user} to {group}."); }
     }
     public void DnsEnable(Device s)
     {
-        Server(s); s.Server.DnsEnabled = true; lab.Log(s.Name,"Enabled DNS.");
+        Server(s); GuardDns(s); s.Server.DnsEnabled = true; lab.Log(s.Name,"Enabled DNS.");
     }
     public void DnsAdd(Device s, string host, string ip)
     {
-        Server(s);
+        Server(s); GuardDns(s);
         Need(s.Server.DnsEnabled, "Enable DNS first.");
         Need(Uri.CheckHostName(host) == UriHostNameType.Dns && IpMath.Parse(ip,out _), "Enter a DNS name and valid IPv4/IPv6 address.");
         if (!s.Server.Records.Any(r=>Eq(r.Name,host) && r.Address == ip)) s.Server.Records.Add(new(host,ip));
@@ -209,7 +211,7 @@ public sealed partial class WindowsServices
     }
     public void SetPolicy(Device s,string name,string ou,string key,string value)
     {
-        var d = DomainOn(s); Name(name); CheckOu(d,ou); Name(key);
+        var d = DomainOn(s); GuardDirectory(s); Name(name); CheckOu(d,ou); Name(key);
         d.Policies.RemoveAll(p=>Eq(p.Name,name));
         d.Policies.Add(new(name,ou,key,value));
         lab.Log(s.Name,$"Linked policy {name} to {ou}.");
@@ -257,14 +259,14 @@ public sealed partial class WindowsServices
     }
     public void Share(Device s,string name)
     {
-        Server(s); Name(name);
+        Server(s); GuardDirectory(s); Name(name);
         Need(!s.Server.Shares.Any(x=>Eq(x.Name,name)), "Share already exists.");
         s.Server.Shares.Add(new(name));
         lab.Log(s.Name,$"Created share {name}, denied by default.");
     }
     public void SetAcl(Device s,string share,bool ntfs,string principal, Access right,bool allow)
     {
-        Server(s); Name(principal);
+        Server(s); GuardDirectory(s); Name(principal);
         var sh = s.Server.Shares.FirstOrDefault(x=>Eq(x.Name,share)) ?? throw new InvalidOperationException("Share not found.");
         var acl = ntfs ? sh.NtfsAcl : sh.ShareAcl;
         acl.RemoveAll(a=>Eq(a.Principal,principal) && a.Right == right);

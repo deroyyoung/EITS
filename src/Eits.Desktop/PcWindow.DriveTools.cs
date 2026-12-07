@@ -17,7 +17,8 @@ public partial class PcWindow
         if(!DomainOption.IsEnabled && AccountType.SelectedIndex==1)AccountType.SelectedIndex=0;
         UpdateLoginHint();
         RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
-        ApplyDns.IsEnabled=Ready&&pc.LocalRole==LocalPcRole.Administrator;
+        // Same rule as Core: a local administrator or a Domain Admins sign-in; standard and Dns Admins users are denied.
+        ApplyDns.IsEnabled=Ready&&WindowsRights.CanChangeClientDns(lab,pc);
         UpdateDriveSelection();
     }
 
