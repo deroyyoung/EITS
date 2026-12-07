@@ -18,6 +18,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
   | Member server joined to the domain | `CORP\user`, `user@corp.test`, or just `user` | The domain controller, over the simulated network. The server's DNS server must be the controller. If the controller can't be reached, the message says so instead of a password error. |
 
   A wrong user name or password shows "The user name or password is incorrect.", clears the password box and leaves the screen locked. The existing session, local or domain, stays exactly as it was. A successful sign-in replaces the current session; real Windows Server would keep the first user signed in as a separate session.
+- Opening Server Manager or another management tool shows a simulated User Account Control prompt. An administrator chooses Yes or No. Anyone else types an administrator password. **No** closes the prompt and changes nothing. The prompt does not sign that administrator in, and it does not change your real computer.
 - **Start** menu: **Server Manager**, **DNS Manager**, **DHCP Manager**, **File Shares**, **Drive Policy**, **Server Console**, **Event Viewer**, plus **Active Directory** and **Group Policy Management** once the server is a domain controller.
 - Taskbar: Start, **Server Manager** and **Desktop**.
 - Power state is the device's **Power on** setting; it affects only this simulated server.
