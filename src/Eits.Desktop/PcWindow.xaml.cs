@@ -248,7 +248,7 @@ public partial class PcWindow : Window
         var dns=pc.Network.Dns;
         SettingsDns.Text="10.9.9.9";
         ApplyDnsClick(this,new RoutedEventArgs());
-        if(pc.Network.Dns!=dns||!SettingsFeedback.Text.Contains("Dns Admins",StringComparison.Ordinal))
+        if(pc.Network.Dns!=dns||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
             throw new InvalidOperationException("A standard account changed DNS or hid the refusal.");
         if(DomainOption.IsEnabled)
             throw new InvalidOperationException("Domain sign-in was offered on a PC that is not joined.");

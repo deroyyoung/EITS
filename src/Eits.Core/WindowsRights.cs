@@ -15,8 +15,9 @@ public static class WindowsRights
     {
         if (actor.SignedIn.Length > 0)
         {
-            var domain = lab.Devices.Select(d => d.Server.Directory).FirstOrDefault(d =>
-                d is not null && d.Name.Equals(actor.Domain, StringComparison.OrdinalIgnoreCase));
+            // A promoted DC hosts the directory but CreateDomain does not set Device.Domain (only Join does, and a DC cannot join).
+            var domain = actor.Server.Directory ?? lab.Devices.Select(d => d.Server.Directory).FirstOrDefault(d =>
+                d is not null && actor.Domain.Length > 0 && d.Name.Equals(actor.Domain, StringComparison.OrdinalIgnoreCase));
             if (domain is null) return SessionTier.Standard;
             if (Member(domain, actor.SignedIn, DomainAdmins)) return SessionTier.Administrator;
             if (Member(domain, actor.SignedIn, DnsAdmins)) return SessionTier.DelegatedDns;
@@ -30,11 +31,12 @@ public static class WindowsRights
         };
     }
 
+    /// <summary>Adapter DNS on a PC. Dns Admins manage the DNS server role, not a workstation's adapter.</summary>
     public static bool CanChangeClientDns(LabState lab, Device actor) =>
-        TierOf(lab, actor) is SessionTier.Administrator or SessionTier.DelegatedDns;
+        TierOf(lab, actor) == SessionTier.Administrator;
 
     public static bool CanChangeServerDns(LabState lab, Device actor) =>
-        actor.SignedIn.Length == 0 || CanChangeClientDns(lab, actor);
+        actor.SignedIn.Length == 0 || TierOf(lab, actor) is SessionTier.Administrator or SessionTier.DelegatedDns;
 
     public static bool CanAdministerDirectory(LabState lab, Device actor) =>
         actor.SignedIn.Length == 0 || TierOf(lab, actor) == SessionTier.Administrator;
@@ -42,7 +44,7 @@ public static class WindowsRights
     public static void RequireClientDns(LabState lab, Device actor)
     {
         if (!CanChangeClientDns(lab, actor))
-            throw new InvalidOperationException("Only an administrator or a Dns Admins member can change this PC's DNS settings.");
+            throw new InvalidOperationException("Only an administrator can change this PC's DNS settings.");
     }
 
     public static void RequireServerDns(LabState lab, Device actor)

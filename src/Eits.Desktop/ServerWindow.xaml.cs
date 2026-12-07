@@ -361,7 +361,7 @@ public partial class ServerWindow : Window
             throw new InvalidOperationException("Server Manager did not promote the simulated domain controller.");
         services.AddUser(server,"std1","Users","Standard-1!");
         var records=server.Server.Records.Count;
-        server.Domain="corp.test";server.SignedIn="std1";
+        server.SignedIn="std1";
         RecordName.Text="denied.corp.test";RecordAddress.Text="10.77.30.50";
         Click(AddRecord);
         if(server.Server.Records.Count!=records||!Feedback.Text.Contains("Nothing was changed",StringComparison.Ordinal))

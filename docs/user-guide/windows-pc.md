@@ -5,7 +5,7 @@ Double-click a computer (with **Connect cable** off) or use **Configure → Open
 ## Sign in
 The window opens at **Sign in to this PC**.
 - **Local account** (default): `student` (standard user) or `administrator` (local administrator). Practice password for both: `Practice123!`. Terminal: `signin-local student Practice123!`.
-- **Domain account** (only on a joined PC): an account from the lab's domain, as `user`, `user@domain` or `DOMAIN\user`, or `signin <user> <password>` in the terminal. A failed domain sign-in leaves the current session alone. Signing in locally afterwards ends the domain session. Domain membership does not by itself grant administrator rights; **Domain Admins** and **Dns Admins** are the exceptions for DNS, and only **Domain Admins** for directory changes.
+- **Domain account** (only on a joined PC): an account from the lab's domain, as `user`, `user@domain` or `DOMAIN\user`, or `signin <user> <password>` in the terminal. A failed domain sign-in leaves the current session alone. Signing in locally afterwards ends the domain session. Domain membership does not by itself grant administrator rights. **Domain Admins** can change this PC's DNS and the directory. **Dns Admins** can change the DNS server, not this PC's adapter, and cannot change the directory.
 - A powered-off PC shows *Power on this PC from the topology first.*
 - **Start → Sign out / Switch user** returns to sign-in.
 
@@ -16,7 +16,7 @@ Start menu and taskbar: **Browser**, **Terminal**, **Email**, **File Explorer**;
 
 ## Terminal
 A command prompt for this PC. The prompt shows the current folder, starting at `C:\>`; the simulated drive starts with `C:\Desktop` and `C:\Documents` (real Windows keeps these under `C:\Users\<name>`). Commands:
-`hostname`, `ipconfig`, `ipconfig /all`, `ipconfig /renew`, `getmac`, `arp -a`, `ping <IP|device>`, `tracert <IP|device>`, `nslookup <name>`, `whoami`, `join <domain> [OU]`, `signin <user> <password>`, `signout`, `gpresult /r`, `net use \\SERVER\SHARE`, `pwd`, `ls`, `cd`, `mkdir`, `touch`, `cp`, `cat`, `dnsclient <address|->` (local administrator, Domain Admins, or Dns Admins), `cls`/`clear`, **Help**.
+`hostname`, `ipconfig`, `ipconfig /all`, `ipconfig /renew`, `getmac`, `arp -a`, `ping <IP|device>`, `tracert <IP|device>`, `nslookup <name>`, `whoami`, `join <domain> [OU]`, `signin <user> <password>`, `signout`, `gpresult /r`, `net use \\SERVER\SHARE`, `pwd`, `ls`, `cd`, `mkdir`, `touch`, `cp`, `cat`, `dnsclient <address|->` (local administrator or Domain Admins; not Dns Admins), `cls`/`clear`, **Help**.
 - ↑/↓ recall history; Ctrl+C / Ctrl+V copy and paste; Ctrl+L clears.
 - History skips credential commands. Terminal output is not saved in the lab file.
 - Closing and reopening a PC while the same lab is loaded restores its open app, transcript, history and drafts (not passwords).
@@ -32,7 +32,7 @@ Enter a lab IP or DNS name (`http://10.77.30.10/`, `http://portal.corp.test/`) a
 Enter the mail server (IP or lab DNS name), **To**, **Subject**, **Message**, then **Send lab mail**; **Refresh inbox** shows newest first. A server administrator must assign this PC a mailbox first.
 
 ## Control Panel
-**Control Panel → Network settings** shows **IPv4**, prefix and gateway (read-only; change those on the topology) and **Simulated DNS server**. **Apply** is offered to every signed-in account. A local `administrator`, a **Domain Admins** member, or a **Dns Admins** member can change DNS. A standard account is refused and the address stays as it was.
+**Control Panel → Network settings** shows **IPv4**, prefix and gateway (read-only; change those on the topology) and **Simulated DNS server**. **Apply** is offered to every signed-in account. A local `administrator` or a **Domain Admins** member can change DNS. **Dns Admins** manage the DNS server, not this PC's adapter, so that sign-in is refused and the address stays as it was. A standard account is refused the same way.
 
 ## Compared with real Windows 11
 | EITS | Real Windows 11 |

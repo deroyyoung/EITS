@@ -24,7 +24,7 @@ public partial class PcWindow
             SettingsAddress.Text=$"IPv4 {Show(pc.Network.IPv4)}/{pc.Network.Prefix4}    Gateway {Show(pc.Network.Gateway4)}";
             SettingsRights.Text=WindowsRights.CanChangeClientDns(lab,pc)
                 ? "This sign-in can change the DNS server. IPv4 address and gateway stay on the topology."
-                : "This sign-in can read these settings. DNS changes need an administrator or Dns Admins, and a refused change is not saved.";
+                : "This sign-in can read these settings. DNS changes need an administrator, and a refused change is not saved.";
         }
         UpdateDriveSelection();
     }
