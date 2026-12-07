@@ -318,7 +318,7 @@ public sealed class RouterConsole
             lines.Add($"Extended IP access list {list.Name}");
             foreach(var e in list.Entries)
                 lines.Add($"    {RouterAcl.Show(e)}"+(acl.Matches(router,list,e) is var n and >0?$" ({n} match{(n==1?"":"es")})":""));
-            if(list.Entries.Count==0)lines.Add("    (no entries: everything is denied by the implicit deny)");
+            if(list.Entries.Count==0)lines.Add("    (no entries: permits all traffic until an entry is added)");
         }
         return string.Join("\n",lines);
     }
@@ -327,7 +327,8 @@ public sealed class RouterConsole
         var port=FindPort(alias);
         var info=Describe(port);
         var a=Address(port);
-        string Acl(string? bound)=>bound is null?"not set":RouterAcl.Find(router,bound) is { } l?l.Name:$"{bound} (not defined, permits all)";
+        string Acl(string? bound)=>bound is null?"not set":RouterAcl.Find(router,bound) is not { } l?$"{bound} (not defined, permits all)":
+            l.Entries.Count==0?$"{l.Name} (no entries, permits all)":l.Name;
         return string.Join("\n",
             $"{info.Alias} is {(info.LinkUp?"up":info.Enabled?"down":"administratively down")}, line protocol is {(info.LinkUp?"up":"down")}",
             a.IPv4.Length==0?"  Internet address is not set":$"  Internet address is {a.IPv4}/{a.Prefix4}",

@@ -2656,6 +2656,14 @@ static void RouterAclGuestIsolation()
     Rcli(l,r,"enable","configure terminal","ip access-list extended guest","no 20","end");
     var implicitDeny=engine.Send(guest,"10.51.30.10");
     T(implicitDeny.Message.EndsWith("(implicit deny)."),implicitDeny.Message);
+    // Removing the last entry leaves an empty list, which permits everything, as on IOS.
+    Rcli(l,r,"enable","configure terminal","ip access-list extended GUEST","no 10","end");
+    var empty=engine.Send(guest,"10.51.10.10");
+    T(empty.Success&&empty.Trace.Contains($"{r.Name} Gi0/1 in: access list GUEST has no entries, so traffic is permitted."),string.Join("\n",empty.Trace));
+    T(Rcli(l,r,"show access-lists GUEST")[0].Contains("(no entries: permits all traffic until an entry is added)"));
+    T(Rcli(l,r,"show ip interface Gi0/1")[0].Contains("Inbound  access list is GUEST (no entries, permits all)"));
+    Rcli(l,r,"enable","configure terminal","ip access-list extended GUEST","deny ip any any","end");
+    T(!engine.Send(guest,"10.51.30.10").Success);
     // An applied list that is not defined permits everything, as on IOS.
     var deleted=Rcli(l,r,"enable","configure terminal","no ip access-list extended GUEST","end")[2];
     T(deleted.Contains("Gi0/1 still name it"),deleted);

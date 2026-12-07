@@ -22,7 +22,7 @@ public sealed record AclEntry(int Sequence, bool Permit, string Source, string D
 /// <remarks>
 /// Modeled on Cisco IOS named extended IP access lists: <c>ip access-list extended</c>, sequenced
 /// <c>permit</c>/<c>deny ip</c> entries checked top-down with first match, an implicit deny at the end,
-/// <c>ip access-group &lt;name&gt; in|out</c>, an applied list that is not defined permitting everything,
+/// <c>ip access-group &lt;name&gt; in|out</c>, an applied list that is not defined or has no entries permitting everything,
 /// and outbound lists not filtering traffic the router itself sends.
 /// Simplified: only the <c>ip</c> protocol keyword (protocol and port matching waits for transport, #41),
 /// contiguous wildcard masks only, no numbered or standard lists, <c>remark</c>, <c>log</c>, object groups,
@@ -120,6 +120,12 @@ public sealed partial class RouterAcl(LabState lab)
         if (Find(router, name) is not { } list)
         {
             trace.Add($"{where}: access list {name} is not defined, so traffic is permitted.");
+            return null;
+        }
+        // IOS treats an applied list with no entries like an undefined one: the implicit deny needs at least one entry.
+        if (list.Entries.Count == 0)
+        {
+            trace.Add($"{where}: access list {list.Name} has no entries, so traffic is permitted.");
             return null;
         }
         var hit = list.Entries.FirstOrDefault(e => Covers(e.Source, source) && Covers(e.Destination, destination));

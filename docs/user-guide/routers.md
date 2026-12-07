@@ -67,7 +67,7 @@ show ip interface Gi0/1
 - Lists are stateless. If the reply to a permitted request is denied on its way back, the ping fails with `Reply failed:` and names the list and line.
 - A failed ping or trace names the router, interface, direction, list and line, for example `RTR01 Gi0/1 in: access list GUEST denied 10.51.20.10 → 10.51.10.10 (line 10 deny ip …)`.
 - `show access-lists` shows `(n matches)` counts. Only console traffic, such as a ping from a PC, adds to them; checks and graders don't. `clear access-list counters` and `reload confirm` reset them.
-- An interface may name a list that is not defined yet. Until you create it, that interface permits all traffic, as on IOS. `show ip interface` says so.
+- An interface may name a list that is not defined yet, or one with no entries. Until the list has at least one entry, that interface permits all traffic, as on IOS, and `show ip interface` says so. Removing a list's last entry makes it permit all again, not deny all.
 
 Lists and interface bindings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before. A router holds up to 32 lists of up to 64 entries.
 
