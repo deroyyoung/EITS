@@ -160,8 +160,16 @@ public partial class DirectoryWindow : Window
             Refresh(branch??SelectedBranch,name,kind);
             Feedback.Text=success;
         }
-        catch(InvalidOperationException ex){Feedback.Text=ex.Message;}
+        catch(InvalidOperationException ex)
+        {
+            Feedback.Text=ex.Message;
+            if(!WindowsRights.IsRefusal(ex.Message))return;
+            AccessDeniedTitle.Text=WindowsRights.AccessDeniedTitle;
+            AccessDeniedDetail.Text=ex.Message;
+            AccessDenied.Visibility=Visibility.Visible;
+        }
     }
+    void AccessDeniedCloseClick(object sender,RoutedEventArgs e)=>AccessDenied.Visibility=Visibility.Collapsed;
 
     static TextBox TextField(int length)=>new(){MaxLength=length};
     static PasswordBox PasswordField()=>new(){MaxLength=128,Padding=new Thickness(8,6,8,6)};
@@ -284,7 +292,23 @@ public partial class DirectoryWindow : Window
     // Runs only against the supplied lab (call with a disposable seed).
     internal void Smoke()
     {
+        if(!Title.Contains("Active Directory Users and Computers",StringComparison.Ordinal))
+            throw new InvalidOperationException("The directory console is not Active Directory Users and Computers.");
         var account=LiveDirectory().Users.FirstOrDefault()??throw new InvalidOperationException("Smoke requires a seeded user.");
+        var users=LiveDirectory().Users.Count;
+        var signed=server.SignedIn;
+        server.SignedIn="std1";
+        try
+        {
+            Apply(()=>services.AddOu(server,"BlockedOu"),"OU created.");
+            if(AccessDenied.Visibility!=Visibility.Visible||AccessDeniedDetail.Text!=WindowsRights.DirectoryRefusal
+                ||LiveDirectory().Users.Count!=users||LiveDirectory().Ous.Contains("BlockedOu"))
+                throw new InvalidOperationException("A standard user changed Active Directory or hid Access denied.");
+            AccessDeniedClose.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if(AccessDenied.Visibility!=Visibility.Collapsed)
+                throw new InvalidOperationException("Access denied stayed open.");
+        }
+        finally{server.SignedIn=signed;}
         Refresh(new(Folder.Domain),account.Name,ObjectKind.User);
         if(UserDetails.Visibility!=Visibility.Visible || !Attributes.Text.Contains(account.Name,StringComparison.Ordinal) ||
            (account.Password.Length>0&&Attributes.Text.Contains(account.Password,StringComparison.Ordinal)))

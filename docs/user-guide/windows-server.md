@@ -16,6 +16,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 - **DNS Manager → New Host** adds an A record for an IPv4 address or an AAAA record for an IPv6 address. Cancel, or a mismatched address, adds nothing. The server console `dns add` still accepts either address.
 - **DHCP** shows **Address leases** for the selected scope. A lease names the lab client that holds it. A reservation is marked separately. An empty scope says there are no leases.
 - **File Shares → New share** creates the share. **Permissions** sets the Share list and the NTFS list separately. A client can open the share only when both lists allow it. A refused change opens **Access is denied** and the lists stay as they were.
+- **Active Directory Users and Computers** is the directory console: the domain, organizational units, users, groups, and deleted objects. A standard user who creates an object gets **Access is denied**, and the directory stays as it was. The console uses the app's dark blue; whether it should be light is still open.
 - **Start** menu: **Server Manager**, **DNS Manager**, **DHCP Manager**, **File Shares**, **Drive Policy**, **Server Console**, **Event Viewer**, plus **Active Directory** and **Group Policy Management** once the server is a domain controller.
 - Taskbar: Start, **Server Manager** and **Desktop**.
 - Power state is the device's **Power on** setting; it affects only this simulated server.
