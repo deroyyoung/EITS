@@ -252,6 +252,7 @@ public partial class PcWindow : Window
             throw new InvalidOperationException("A standard account changed DNS or hid the refusal.");
         if(DomainOption.IsEnabled)
             throw new InvalidOperationException("Domain sign-in was offered on a PC that is not joined.");
+        Click(OpenTerminal);
         Execute("ipconfig /renew");
         if(!pc.Network.IPv4.StartsWith("10.77.30.",StringComparison.Ordinal)||
            !NetworkStatus.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
@@ -292,8 +293,6 @@ public partial class PcWindow : Window
         Click(OpenTerminal);Execute("cat proof.txt");
         if(!Transcript.Text.Contains("Created in File Explorer.",StringComparison.Ordinal))
             throw new InvalidOperationException("Terminal did not read the file created in File Explorer.");
-        OpenSettingsClick(this,new RoutedEventArgs());
-        if(ApplyDns.IsEnabled)throw new InvalidOperationException("A standard local account could change DNS.");
     }
 
     internal void SmokeBrowser(string target)
