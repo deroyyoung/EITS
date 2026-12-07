@@ -9,9 +9,11 @@ public readonly record struct ServerLogonName(bool IsDomain, string Account, str
             throw new InvalidOperationException("Sign in on the simulated server.");
         var text = (typed ?? "").Trim();
         var directory = server.Server.Directory;
-        var netbios = NetBios(directory);
+        // A member server joined to a domain defaults to that domain, as a domain controller does.
+        var joined = directory is not null || server.Domain.Length > 0;
+        var netbios = directory is not null ? NetBios(directory) : NetBios(server.Domain);
         if (text.Length == 0)
-            return new(directory is not null, "", directory is null ? server.Name : netbios);
+            return new(joined, "", joined ? netbios : server.Name);
         if (text.StartsWith(@".\", StringComparison.Ordinal))
             return new(false, text[2..].Trim(), server.Name);
         var slash = text.IndexOf('\\');
@@ -25,14 +27,23 @@ public readonly record struct ServerLogonName(bool IsDomain, string Account, str
         var at = text.LastIndexOf('@');
         if (at > 0)
             return new(true, text[..at].Trim(), text[(at + 1)..].Trim());
-        return directory is null ? new(false, text, server.Name) : new(true, text, netbios);
+        return joined ? new(true, text, netbios) : new(false, text, server.Name);
     }
 
-    public static string NetBios(DirectoryDomain? directory)
+    public static string NetBios(DirectoryDomain? directory) => NetBios(directory?.Name);
+
+    public static string NetBios(string? domain)
     {
-        if (directory is null || directory.Name.Length == 0) return "";
-        var dot = directory.Name.IndexOf('.');
-        var label = dot > 0 ? directory.Name[..dot] : directory.Name;
+        if (string.IsNullOrEmpty(domain)) return "";
+        var dot = domain.IndexOf('.');
+        var label = dot > 0 ? domain[..dot] : domain;
         return label.ToUpperInvariant();
     }
+
+    /// <summary>Whether a typed domain realm names <paramref name="domain"/>: a UPN suffix must be the DNS name; DOMAIN\user may use the NetBIOS or DNS name.</summary>
+    public bool NamesDomain(string typed, string domain) =>
+        typed.Contains('@')
+            ? SignInTo.Equals(domain, StringComparison.OrdinalIgnoreCase)
+            : SignInTo.Equals(NetBios(domain), StringComparison.OrdinalIgnoreCase)
+              || SignInTo.Equals(domain, StringComparison.OrdinalIgnoreCase);
 }
