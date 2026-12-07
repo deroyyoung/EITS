@@ -23,8 +23,16 @@ public partial class ServerWindow
         DrivePolicyEditor.IsEnabled=server.Online && domain is not null;
     }
 
-    void CreateShareClick(object sender,RoutedEventArgs e)=>
+    void OpenShareDialogClick(object sender,RoutedEventArgs e)=>ShareDialog.Visibility=Visibility.Visible;
+    void CloseShareDialogClick(object sender,RoutedEventArgs e)=>ShareDialog.Visibility=Visibility.Collapsed;
+    void OpenPermissionDialogClick(object sender,RoutedEventArgs e)=>PermissionDialog.Visibility=Visibility.Visible;
+    void ClosePermissionDialogClick(object sender,RoutedEventArgs e)=>PermissionDialog.Visibility=Visibility.Collapsed;
+    void CreateShareClick(object sender,RoutedEventArgs e)
+    {
+        var before=server.Server.Shares.Count;
         Apply(()=>services.Share(server,ShareName.Text.Trim()),"Share created. Access is denied until permissions are added.");
+        if(server.Server.Shares.Count>before)ShareDialog.Visibility=Visibility.Collapsed;
+    }
     void SaveShareReadClick(object sender,RoutedEventArgs e)=>SetReadPermission(false);
     void SaveNtfsReadClick(object sender,RoutedEventArgs e)=>SetReadPermission(true);
     void SetReadPermission(bool ntfs)=>
@@ -38,8 +46,16 @@ public partial class ServerWindow
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         WorkspaceTabs.SelectedItem=FileSharesTab;
+        Click(OpenShareDialog);
+        if(ShareDialog.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("New share did not open.");
         ShareName.Text="Sales"; Click(CreateShare);
+        if(ShareDialog.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Creating a share left the dialog open.");
+        Click(OpenPermissionDialog);
         SharePrincipal.Text="SalesStaff";Click(SaveShareRead);Click(SaveNtfsRead);
+        if(PermissionDialog.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Share and NTFS permissions did not stay open.");
         if(!ShareInventory.Text.Contains("Share: SalesStaff: Allow Read  |  NTFS: SalesStaff: Allow Read",StringComparison.Ordinal))
             throw new InvalidOperationException("The server workspace did not show both saved read permissions.");
         WorkspaceTabs.SelectedItem=DrivePolicyTab;
