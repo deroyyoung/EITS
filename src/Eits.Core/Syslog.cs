@@ -38,8 +38,9 @@ public sealed class Syslog(LabState lab)
     static readonly string[] Levels = ["emergencies", "alerts", "critical", "errors", "warnings", "notifications", "informational", "debugging"];
     public static string LevelName(int severity) => Levels[severity];
 
-    internal sealed class Runtime
+    internal sealed class Runtime(int boot)
     {
+        public int Boot { get; } = boot;
         public List<string> Buffer { get; } = [];
         public Dictionary<string, (int Logged, int Dropped, string LastError)> Hosts { get; } = [];
     }
@@ -70,7 +71,9 @@ public sealed class Syslog(LabState lab)
         (synchronized ? "" : "*") + time.UtcDateTime.ToString("MMM d HH:mm:ss.fff", CultureInfo.InvariantCulture);
     public static string Body(SyslogMessage m) => $"%{m.Facility}-{m.Severity}-{m.Mnemonic}: {m.Text}";
 
-    Runtime State(Device router) => lab.SyslogStates.TryGetValue(router.Id, out var s) ? s : lab.SyslogStates[router.Id] = new();
+    // A power cycle empties the local buffer and counters, as a reload does.
+    Runtime State(Device router) => lab.SyslogStates.TryGetValue(router.Id, out var s) && s.Boot == router.Boots ? s :
+        lab.SyslogStates[router.Id] = new(router.Boots);
 
     /// <summary>Logs a message on the router and sends it to each collector when its severity is at or below the trap level.</summary>
     internal void Emit(Device router, string facility, int severity, string mnemonic, string text)
