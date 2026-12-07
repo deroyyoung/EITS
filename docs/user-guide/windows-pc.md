@@ -2,6 +2,8 @@
 
 Double-click a computer (with **Connect cable** off) or use **Configure → Open PC desktop**. The window is the PC's own screen; nothing in it touches your real PC.
 
+While the PC window is open, the topology waits for it. Minimizing the PC window (the window's own **–** button, not an app's) puts it away and returns you to the topology; the status bar says so. Double-click the PC again to bring its desktop back where you left it: the open app, Terminal output and command history are kept until you sign out. Router, switch, firewall and server workspaces minimize the same way, and their settings are kept in the lab.
+
 ## Sign in
 The window opens at **Sign in to this PC**.
 - **Local account** (default): `student` (standard user) or `administrator` (local administrator). Practice password for both: `Practice123!`.

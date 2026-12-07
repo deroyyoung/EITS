@@ -54,3 +54,16 @@ public sealed record GradeReport(IReadOnlyList<GradeItem> Items)
 
     public static GradeReport Of(LabState lab) => new(Exercises.Grade(lab));
 }
+
+/// <summary>
+/// What minimizing a device workspace does. Workspaces open as modal windows, so a minimized one used to leave the
+/// topology disabled (and with no taskbar button to restore it) until it was closed. Minimizing now puts the
+/// workspace away and returns to the topology. A powered-on PC keeps its desktop session, so double-clicking it
+/// brings the desktop back where the learner left it; other workspaces keep their settings in the lab.
+/// </summary>
+public static class WorkspaceMinimize
+{
+    public static string Status(Device device) => device is {Kind:DeviceKind.Computer,Online:true}
+        ? $"{device.Name} minimized. Double-click {device.Name} on the canvas to bring its desktop back where you left it."
+        : $"{device.Name} minimized. Double-click {device.Name} on the canvas to reopen its workspace; its settings are kept.";
+}
