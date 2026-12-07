@@ -38,6 +38,8 @@ var tests = new (string Name,Action Test)[] {
     ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
     ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
     ("a local sign-in ends the domain session",LocalSignInEndsDomainSession),
+    ("a server sign-in name selects local or domain",ServerLogonChoosesLocalOrDomain),
+    ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -1907,6 +1909,53 @@ static void FailedDomainSignInKeepsTheSession()
     Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);Eq(LocalPcRole.None,a.LocalRole);
     T(new LabShell(office).Run(a,"signin sales1 Wrong-Pass").StartsWith("ERROR:",StringComparison.Ordinal));
     Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);
+}
+static void ServerLogonChoosesLocalOrDomain()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);
+    var bare=ServerLogonName.Parse("Administrator",srv);
+    T(!bare.IsDomain);Eq("Administrator",bare.Account);Eq(srv.Name,bare.SignInTo);
+    var dot=ServerLogonName.Parse(@".\Administrator",srv);
+    T(!dot.IsDomain);Eq("Administrator",dot.Account);Eq(srv.Name,dot.SignInTo);
+    var machine=ServerLogonName.Parse(srv.Name+@"\Administrator",srv);
+    T(!machine.IsDomain);Eq("Administrator",machine.Account);Eq(srv.Name,machine.SignInTo);
+    srv.Network.IPv4="10.1.0.10";
+    new WindowsServices(lab).CreateDomain(srv,"corp.test");
+    var domain=ServerLogonName.Parse("jsmith",srv);
+    T(domain.IsDomain);Eq("jsmith",domain.Account);Eq("CORP",domain.SignInTo);
+    var netbios=ServerLogonName.Parse(@"CORP\jsmith",srv);
+    T(netbios.IsDomain);Eq("jsmith",netbios.Account);Eq("CORP",netbios.SignInTo);
+    var upn=ServerLogonName.Parse("jsmith@corp.test",srv);
+    T(upn.IsDomain);Eq("jsmith",upn.Account);Eq("corp.test",upn.SignInTo);
+    var stillLocal=ServerLogonName.Parse(@".\Administrator",srv);
+    T(!stillLocal.IsDomain);Eq(srv.Name,stillLocal.SignInTo);
+    Eq("CORP",ServerLogonName.Parse("",srv).SignInTo);
+    T(ServerLogonName.Parse("",srv).IsDomain);
+}
+static void ServerConsoleSignsInLocalAndDomain()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";
+    var shell=new LabShell(lab);
+    var svc=new WindowsServices(lab);
+    Eq($@"Signed in as {srv.Name}\administrator.",shell.Run(srv,"signin-local administrator "+WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Administrator,srv.LocalRole);Eq("",srv.SignedIn);
+    Eq(srv.Name+@"\administrator",shell.Run(srv,"whoami"));
+    WorkstationAccounts.SignOut(srv);
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    Eq(LocalPcRole.Administrator,srv.LocalRole);Eq("",srv.SignedIn);
+    svc.CreateDomain(srv,"corp.test");
+    svc.AddUser(srv,"admin1","Users","Admin-123!");
+    svc.AddGroup(srv,WindowsRights.DomainAdmins);
+    svc.AddMember(srv,WindowsRights.DomainAdmins,"admin1");
+    Eq(@"Signed in as CORP\admin1.",shell.Run(srv,@"signin CORP\admin1 Admin-123!"));
+    Eq("admin1",srv.SignedIn);Eq(LocalPcRole.None,srv.LocalRole);Eq("",srv.Domain);
+    Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,srv));
+    Eq(@"CORP\admin1",shell.Run(srv,"whoami"));
+    WorkstationAccounts.SignOut(srv);
+    svc.SignInConsole(srv,"admin1@corp.test","Admin-123!");
+    Eq("admin1",srv.SignedIn);Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,srv));
 }
 static void LocalSignInEndsDomainSession()
 {

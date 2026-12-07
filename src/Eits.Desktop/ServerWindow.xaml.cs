@@ -271,15 +271,64 @@ public partial class ServerWindow : Window
     }
 
     // Host button only. EITS does not register a Ctrl+Alt+Del hook on the real Windows desktop.
-    void SendSecureAttentionClick(object sender,RoutedEventArgs e)=>ServerLock.Visibility=Visibility.Collapsed;
+    void SendSecureAttentionClick(object sender,RoutedEventArgs e)
+    {
+        LockPrompt.Visibility=Visibility.Collapsed;
+        ServerSignIn.Visibility=Visibility.Visible;
+        RefreshSignInHint();
+        ServerUser.Focus();
+    }
+    void ServerUserChanged(object sender,TextChangedEventArgs e)=>RefreshSignInHint();
+    void RefreshSignInHint()
+    {
+        var parsed=ServerLogonName.Parse(ServerUser.Text,server);
+        var target=parsed.SignInTo.Length==0?server.Name:parsed.SignInTo;
+        ServerSignInTo.Text="Sign in to: "+target;
+    }
+    void AdministratorTileClick(object sender,RoutedEventArgs e)
+    {
+        ServerUser.Text=@".\Administrator";
+        ServerPassword.Password="";
+        ServerSignInError.Text="";
+        ServerPassword.Focus();
+    }
+    void OtherUserTileClick(object sender,RoutedEventArgs e)
+    {
+        ServerUser.Text="";
+        ServerPassword.Password="";
+        ServerSignInError.Text="";
+        ServerUser.Focus();
+    }
+    void ServerSignInClick(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            services.SignInConsole(server,ServerUser.Text,ServerPassword.Password);
+            ServerPassword.Password="";
+            ServerLock.Visibility=Visibility.Collapsed;
+            Refresh(true);
+        }
+        catch(InvalidOperationException ex)
+        {
+            ServerSignInError.Text=ex.Message;
+            ServerPassword.Password="";
+        }
+    }
     internal void Smoke()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(ServerLock.Visibility!=Visibility.Visible||SendSecureAttention.Content as string!="Send Ctrl+Alt+Del")
             throw new InvalidOperationException("The server lock screen did not offer Send Ctrl+Alt+Del.");
         Click(SendSecureAttention);
-        if(ServerLock.Visibility!=Visibility.Collapsed)
-            throw new InvalidOperationException("Send Ctrl+Alt+Del did not leave the lock screen.");
+        if(ServerSignIn.Visibility!=Visibility.Visible||LockPrompt.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Send Ctrl+Alt+Del did not open server sign-in.");
+        Click(AdministratorTile);
+        if(ServerUser.Text!=@".\Administrator"||!ServerSignInTo.Text.EndsWith(server.Name,StringComparison.Ordinal))
+            throw new InvalidOperationException("The Administrator tile did not select the local account.");
+        ServerPassword.Password=WorkstationAccounts.PracticePassword;
+        Click(ServerSignInButton);
+        if(ServerLock.Visibility!=Visibility.Collapsed||server.LocalRole!=LocalPcRole.Administrator||server.SignedIn.Length!=0)
+            throw new InvalidOperationException("Local administrator sign-in did not open the server desktop.");
         if(!Overview.Text.Contains(server.Network.IPv4,StringComparison.Ordinal) || !Overview.Text.Contains("Active Directory",StringComparison.Ordinal))
             throw new InvalidOperationException("Server dashboard is missing addressing and roles.");
         if(DesktopSurface.Visibility!=Visibility.Visible || WorkspaceTabs.Visibility!=Visibility.Collapsed)
