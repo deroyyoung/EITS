@@ -83,22 +83,27 @@ public partial class PcWindow
     }
     void PcUacYesClick(object sender,RoutedEventArgs e)
     {
-        var session=pc.DesktopSessionId;
-        var signed=pc.SignedIn;
-        var role=pc.LocalRole;
-        var dns=pc.Network.Dns;
-        if(!WorkstationAccounts.ConfirmsLocalAdministrator(pc,PcUacUser.Text,PcUacPassword.Password))
+        try
+        {
+            WorkstationAccounts.SetDnsElevated(lab,pc,PcUacUser.Text,PcUacPassword.Password,SettingsDns.Text.Trim());
+        }
+        catch(InvalidOperationException ex) when(ex.Message==WindowsServices.IncorrectSignIn)
         {
             PcUacError.Text=WindowsServices.IncorrectSignIn;
             PcUacPassword.Password="";
             return;
         }
+        catch(InvalidOperationException ex)
+        {
+            PcUac.Visibility=Visibility.Collapsed;
+            PcUacPassword.Password="";
+            SettingsFeedback.Text=ex.Message;
+            return;
+        }
         PcUac.Visibility=Visibility.Collapsed;
         PcUacPassword.Password="";
         SettingsDns.Text=pc.Network.Dns;
-        SettingsFeedback.Text="This sign-in cannot change DNS. Nothing was changed.";
-        if(pc.Network.Dns!=dns||pc.DesktopSessionId!=session||pc.SignedIn!=signed||pc.LocalRole!=role)
-            SettingsFeedback.Text="The simulated prompt changed the PC session.";
+        SettingsFeedback.Text="Saved in this simulated PC with administrator approval. You are still signed in as "+WorkstationAccounts.Identity(pc)+".";
     }
 
     void HighlightApp()

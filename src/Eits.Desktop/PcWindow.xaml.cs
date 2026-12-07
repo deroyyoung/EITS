@@ -273,9 +273,11 @@ public partial class PcWindow : Window
             throw new InvalidOperationException("A wrong UAC password changed DNS or left the prompt.");
         PcUacPassword.Password=WorkstationAccounts.PracticePassword;
         Click(PcUacYes);
-        if(pc.Network.Dns!=dns||pc.LocalRole!=LocalPcRole.Standard||pc.DesktopSessionId!=session
-            ||PcUac.Visibility!=Visibility.Collapsed||!SettingsFeedback.Text.Contains("Nothing was changed",StringComparison.Ordinal))
-            throw new InvalidOperationException("An administrator password at UAC changed the standard session or DNS.");
+        if(pc.Network.Dns!="10.9.9.9"||pc.LocalRole!=LocalPcRole.Standard||pc.DesktopSessionId!=session
+            ||PcUac.Visibility!=Visibility.Collapsed||!SettingsFeedback.Text.Contains("administrator approval",StringComparison.Ordinal))
+            throw new InvalidOperationException("The administrator password at UAC did not save DNS, or it changed the standard session.");
+        WorkstationAccounts.SetDnsElevated(lab,pc,@".\Administrator",WorkstationAccounts.PracticePassword,dns);
+        SettingsDns.Text=pc.Network.Dns;
         if(DomainOption.IsEnabled)
             throw new InvalidOperationException("Domain sign-in was offered on a PC that is not joined.");
         Execute("ipconfig /renew");

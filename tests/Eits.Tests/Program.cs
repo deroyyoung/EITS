@@ -38,6 +38,8 @@ var tests = new (string Name,Action Test)[] {
     ("a wrong server password starts no session",ServerWrongPasswordStartsNoSession),
     ("simulated elevation checks an administrator and leaves the session",ServerElevationLeavesTheSession),
     ("a PC UAC password check does not sign the administrator in",PcUacPasswordDoesNotSignIn),
+    ("a UAC approval lasts only for the desktop session that gave it",ElevationGrantEndsWithSession),
+    ("the PC UAC administrator password saves DNS without changing the session",PcUacAdministratorSavesDns),
     ("joined member server console signs in domain users through its controller",MemberServerConsoleSignsInDomainUsers),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
@@ -2029,6 +2031,50 @@ static void ServerElevationLeavesTheSession()
     var text=string.Join("|",lab.Events.Select(e=>e.Message));
     T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));T(!text.Contains(WorkstationAccounts.PracticePassword));
 }
+static void ElevationGrantEndsWithSession()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";
+    var svc=new WindowsServices(lab);
+    var grant=new ElevationGrant();
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    T(!grant.Covers(srv));
+    grant.Grant(srv);T(grant.Covers(srv));
+    // Signing in again, even as the same account, starts a new session that must ask again.
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    T(!grant.Covers(srv));
+    grant.Grant(srv);
+    WorkstationAccounts.SignOut(srv);T(!grant.Covers(srv));
+    svc.CreateDomain(srv,"corp.test");
+    svc.AddUser(srv,"std1","Users","Standard-1!");
+    svc.SignInConsole(srv,@"CORP\std1","Standard-1!");
+    T(!grant.Covers(srv));
+    grant.Grant(srv);T(grant.Covers(srv));
+    grant.Clear();T(!grant.Covers(srv));
+}
+static void PcUacAdministratorSavesDns()
+{
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,0,0);
+    WorkstationAccounts.SignInLocal(pc,"student",WorkstationAccounts.PracticePassword);
+    var session=pc.DesktopSessionId;
+    Reject(()=>WorkstationAccounts.SetDns(lab,pc,"10.9.9.9"));
+    Eq("",pc.Network.Dns);
+    // Wrong password, another account, or a domain realm: nothing changes.
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>WorkstationAccounts.SetDnsElevated(lab,pc,@".\Administrator","Wrong-Pass","10.9.9.9")));
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>WorkstationAccounts.SetDnsElevated(lab,pc,"student",WorkstationAccounts.PracticePassword,"10.9.9.9")));
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>WorkstationAccounts.SetDnsElevated(lab,pc,@"CORP\administrator",WorkstationAccounts.PracticePassword,"10.9.9.9")));
+    Eq("",pc.Network.Dns);
+    // A bad address is refused after the password is accepted.
+    Reject(()=>WorkstationAccounts.SetDnsElevated(lab,pc,@".\Administrator",WorkstationAccounts.PracticePassword,"10.9.9"));
+    Eq("",pc.Network.Dns);
+    WorkstationAccounts.SetDnsElevated(lab,pc,pc.Name+@"\Administrator",WorkstationAccounts.PracticePassword,"10.9.9.9");
+    Eq("10.9.9.9",pc.Network.Dns);
+    Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);Eq(session,pc.DesktopSessionId);
+    var text=string.Join("|",lab.Events.Select(e=>e.Message));
+    T(!text.Contains(WorkstationAccounts.PracticePassword));T(!text.Contains("Wrong-Pass"));
+    T(text.Contains("after UAC approval"));
+}
 static void PcUacPasswordDoesNotSignIn()
 {
     var lab=new LabState();
@@ -2039,6 +2085,8 @@ static void PcUacPasswordDoesNotSignIn()
     T(WorkstationAccounts.ConfirmsLocalAdministrator(pc,@".\Administrator",WorkstationAccounts.PracticePassword));
     T(WorkstationAccounts.ConfirmsLocalAdministrator(pc,pc.Name+@"\administrator",WorkstationAccounts.PracticePassword));
     T(!WorkstationAccounts.ConfirmsLocalAdministrator(pc,"student",WorkstationAccounts.PracticePassword));
+    T(!WorkstationAccounts.ConfirmsLocalAdministrator(pc,@"CORP\administrator",WorkstationAccounts.PracticePassword));
+    T(!WorkstationAccounts.ConfirmsLocalAdministrator(pc,@"OTHERPC\administrator",WorkstationAccounts.PracticePassword));
     Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);Eq(session,pc.DesktopSessionId);
     Eq("",pc.Network.Dns);
 }

@@ -46,10 +46,31 @@ public static class WorkstationAccounts
         if (pc.Kind != DeviceKind.Computer || !pc.Online || !lab.Devices.Contains(pc))
             throw new InvalidOperationException("Power on this simulated PC to change its DNS settings.");
         WindowsRights.RequireClientDns(lab, pc);
+        WriteDns(lab, pc, address, "Updated simulated DNS settings.");
+    }
+
+    /// <summary>
+    /// Saves DNS after a simulated UAC prompt accepted the local administrator password.
+    /// Only the DNS setting changes: the signed-in account and its session stay as they were.
+    /// </summary>
+    public static void SetDnsElevated(LabState lab, Device pc, string? typed, string? password, string address)
+    {
+        if (pc.Kind != DeviceKind.Computer || !pc.Online || !lab.Devices.Contains(pc))
+            throw new InvalidOperationException("Power on this simulated PC to change its DNS settings.");
+        if (!ConfirmsLocalAdministrator(pc, typed, password))
+        {
+            lab.Log(pc.Name,"Rejected simulated UAC credentials.");
+            throw new InvalidOperationException(WindowsServices.IncorrectSignIn);
+        }
+        WriteDns(lab, pc, address, "Updated simulated DNS settings after UAC approval.");
+    }
+
+    static void WriteDns(LabState lab, Device pc, string address, string message)
+    {
         if (address.Length != 0 && !IpMath.Parse(address,out _))
             throw new InvalidOperationException("Enter a valid IP address or leave it blank.");
         pc.Network.Dns = address;
-        lab.Log(pc.Name,"Updated simulated DNS settings.");
+        lab.Log(pc.Name,message);
     }
 
     /// <summary>Local administrator password for a simulated PC UAC prompt. It does not sign anyone in.</summary>
@@ -57,9 +78,15 @@ public static class WorkstationAccounts
     {
         if (pc.Kind != DeviceKind.Computer) return false;
         var name = (typed ?? "").Trim();
-        if (name.StartsWith(@".\", StringComparison.Ordinal)) name = name[2..].Trim();
-        var slash = name.LastIndexOf('\\');
-        if (slash >= 0) name = name[(slash + 1)..].Trim();
+        // Only this PC's own administrator: "administrator", ".\administrator" or "PC01\administrator".
+        // A domain realm such as CORP\administrator names a different account.
+        var slash = name.IndexOf('\\');
+        if (slash >= 0)
+        {
+            var realm = name[..slash].Trim();
+            if (realm != "." && !realm.Equals(pc.Name, StringComparison.OrdinalIgnoreCase)) return false;
+            name = name[(slash + 1)..].Trim();
+        }
         return name.Equals("administrator", StringComparison.OrdinalIgnoreCase) && password == PracticePassword;
     }
 }
