@@ -1,22 +1,40 @@
-name: Windows installer smoke
+name: Windows installer smoke (PR 87 smoke fix candidate)
 
 on:
   workflow_dispatch:
+  push:
+    branches: [qa/windows-pr-87-pc-smoke-fix]
+    paths: ['.github/workflows/windows-smoke.yml']
+
+concurrency:
+  group: eits-win11-disposable-vm
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
   windows-smoke:
-    runs-on: windows-2025
-    timeout-minutes: 15
+    runs-on: [self-hosted, Windows, X64, eits-vm-smoke]
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: powershell -NoLogo -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "{0}"
     steps:
       - name: Check out EITS
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: 8fd9cb76732d05e66a9357d035fbe4f787727ef4
+      - name: Verify exact PR source
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '8fd9cb76732d05e66a9357d035fbe4f787727ef4') { throw 'PR source mismatch' }
+          Write-Host "Verified PR #87 smoke fix candidate source: $actual"
       - name: Set up .NET 8
         uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/eits-dotnet
         with:
           dotnet-version: 8.0.428
       - name: Run acceptance tests and build on Windows
@@ -33,29 +51,114 @@ jobs:
           $manifest = Join-Path $dest 'uninstall.nsh'
           dotnet publish src/Eits.Desktop -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          python scripts/make-uninstall-manifest.py $publish $manifest
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
-          if (-not (Test-Path $nsis)) {
-            choco install nsis --version=3.11 --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $tools = Join-Path $env:RUNNER_TEMP ('eits-packaging-' + $env:GITHUB_RUN_ID + '-' + $env:GITHUB_RUN_ATTEMPT)
+          New-Item -ItemType Directory -Path $tools -Force | Out-Null
+          function Get-Sha256([string]$path) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              $stream = [System.IO.File]::OpenRead($path)
+              try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+              finally { $stream.Dispose() }
+            } finally { $sha.Dispose() }
           }
-          if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found.' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          function Expand-VerifiedZip($uri, $sha256, $name) {
+            $zip = Join-Path $tools "$name.zip"
+            $dir = Join-Path $tools $name
+            if ($name -eq 'nsis') {
+              Add-Type -AssemblyName System.Net.Http
+              $client = [System.Net.Http.HttpClient]::new()
+              try {
+                $client.Timeout = [TimeSpan]::FromMinutes(2)
+                $bytes = $client.GetByteArrayAsync($uri).GetAwaiter().GetResult()
+                [System.IO.File]::WriteAllBytes($zip, $bytes)
+              } finally {
+                $client.Dispose()
+              }
+            } else {
+              Invoke-WebRequest -UseBasicParsing -Uri $uri -OutFile $zip
+            }
+            $actual = Get-Sha256 $zip
+            if ($actual -ne $sha256) {
+              throw "Checksum mismatch for $name ($((Get-Item -LiteralPath $zip).Length) bytes; got $actual)"
+            }
+            Write-Host "Verified SHA-256 for $name"
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($zip, $dir)
+          }
+          Expand-VerifiedZip 'https://www.python.org/ftp/python/3.14.6/python-3.14.6-embed-amd64.zip' 'df901e84a896ff1ee720ad03377e0c8d8c2244fda79808aeeaff6316df1cb75c' 'python'
+          Expand-VerifiedZip 'https://netix.dl.sourceforge.net/project/nsis/NSIS%203/3.11/nsis-3.11.zip' 'c7d27f780ddb6cffb4730138cd1591e841f4b7edb155856901cdf5f214394fa1' 'nsis'
+          & (Join-Path $tools 'python\python.exe') scripts/make-uninstall-manifest.py $publish $manifest
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $nsis = Join-Path $tools 'nsis\nsis-3.11\makensis.exe'
+          if (-not (Test-Path -LiteralPath $nsis)) { throw 'NSIS compiler not found.' }
           & $nsis /V3 "/DPUBLISH_DIR=$publish" "/DSETUP_EXE=$setup" "/DUNINSTALL_FILES=$manifest" installer/EITS.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify install, app launch, and uninstall
         run: |
+          if (-not [Environment]::UserInteractive -or (Get-Process -Id $PID).SessionId -eq 0) { throw 'Smoke requires a signed-in desktop session.' }
+          if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Programs\EITS')) { throw 'Existing EITS install found; use a clean disposable VM.' }
           $setup = Get-Item -LiteralPath './artifacts/EITS-Setup-0.1.0-x64.exe' -ErrorAction Stop
-          $before = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
-          ./scripts/Verify-Windows.ps1 -SetupPath $setup.FullName
-          $after = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
+          function Get-Sha256([string]$path) {
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+              $stream = [System.IO.File]::OpenRead($path)
+              try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+              finally { $stream.Dispose() }
+            } finally { $sha.Dispose() }
+          }
+          $before = Get-Sha256 $setup.FullName
+          $qaLog = Join-Path $env:RUNNER_TEMP ('eits-pr87-diagnostic-' + $env:GITHUB_RUN_ID + '-' + $env:GITHUB_RUN_ATTEMPT)
+          New-Item -ItemType Directory -Path $qaLog -ErrorAction Stop | Out-Null
+          try {
+            & ([scriptblock]::Create(@'
+          param([Parameter(Mandatory=$true)][string]$SetupPath)
+          $ErrorActionPreference = 'Stop'
+          $Root = Join-Path $env:LOCALAPPDATA 'Programs\EITS'
+          if (Test-Path $Root) { throw "Use a clean Windows test account. This check will install and uninstall EITS." }
+          $SetupPath = (Resolve-Path -LiteralPath $SetupPath).Path
+          $process = Start-Process -FilePath $SetupPath -ArgumentList '/S' -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer exit code: $($process.ExitCode)" }
+          try {
+              $exe = Join-Path $Root 'EITS.exe'
+              if (-not (Test-Path $exe)) { throw 'Missing installed executable' }
+              $smoke = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru -RedirectStandardError (Join-Path $qaLog 'stderr.txt') -RedirectStandardOutput (Join-Path $qaLog 'stdout.txt')
+              if (-not $smoke.WaitForExit(30000)) {
+                  $smoke.Refresh()
+                  $windows = @(Get-Process -Id $smoke.Id -ErrorAction SilentlyContinue)
+                  foreach ($window in $windows) { Write-Host ("Timeout: process {0}; session {1}; window '{2}'; responding {3}; CPU {4}s" -f $window.Id,$window.SessionId,$window.MainWindowTitle,$window.Responding,$window.CPU) }
+                  $smoke.Kill()
+                  [void]$smoke.WaitForExit(5000)
+                  throw 'WPF startup smoke test timed out'
+              }
+              if ($smoke.ExitCode -ne 0) { throw "WPF smoke test exit code: $($smoke.ExitCode)" }
+          } finally {
+              $uninstall = Join-Path $Root 'Uninstall.exe'
+              if (Test-Path $uninstall) {
+                  $result = Start-Process -FilePath $uninstall -ArgumentList '/S' -Wait -PassThru
+                  if ($result.ExitCode -ne 0) { throw "Uninstaller exit code: $($result.ExitCode)" }
+              }
+          }
+          if (Test-Path (Join-Path $Root 'EITS.exe')) { throw 'Executable remains after uninstall' }
+          Write-Output 'PASS installer, WPF startup smoke, and uninstall'
+          '@)) -SetupPath $setup.FullName
+          } catch {
+            foreach ($file in @('stderr.txt','stdout.txt')) {
+              $path = Join-Path $qaLog $file
+              if (Test-Path -LiteralPath $path) {
+                Write-Host "WPF $file (diagnostic tail):"
+                Get-Content -LiteralPath $path -Tail 40 | ForEach-Object { Write-Host ('  ' + $_) }
+              }
+            }
+            throw
+          }
+          $after = Get-Sha256 $setup.FullName
           if ($before -ne $after) { throw 'Installer changed during verification.' }
           '{0}  {1}' -f $after.ToLowerInvariant(), $setup.Name |
             Set-Content -LiteralPath './artifacts/SHA256SUMS.txt' -Encoding ascii
       - name: Upload verified installer and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: EITS-windows-x64-${{ github.sha }}-${{ github.run_attempt }}
+          name: EITS-pr87-windows-x64-8fd9cb76732d05e66a9357d035fbe4f787727ef4-${{ github.run_attempt }}
           path: |
             artifacts/EITS-Setup-0.1.0-x64.exe
             artifacts/SHA256SUMS.txt
