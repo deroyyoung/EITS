@@ -9,6 +9,7 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps lab starts unsolved, grades each objective and reaches 4/4 when solved",FirstSteps),
     ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
+    ("First Steps does not credit a reply from 10.77.1.200 as the 10.77.1.20 ping",FirstStepsRejectsPrefixMatch),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
     ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
@@ -2912,6 +2913,26 @@ static void FirstStepsRejectsWrongPing()
     pc3.Network.IPv4="10.77.1.30";pc3.Network.Prefix4=24;
     var toPc3=new LabShell(lab).Run(pc1,"ping 10.77.1.30");
     T(toPc3.StartsWith("PASS",StringComparison.Ordinal),toPc3);
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    T(!Exercises.Grade(lab)[3].Pass);
+    new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc2Ip);
+    Eq(4,Exercises.Grade(lab).Count(x=>x.Pass));
+}
+
+static void FirstStepsRejectsPrefixMatch()
+{
+    // Dot's regression: "replied from 10.77.1.20" is a prefix of "replied from 10.77.1.200".
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var sw=lab.Find("SW01")!;var pc1=lab.Find("PC01")!;
+    var pc2=lab.Add(DeviceKind.Computer,525,142);
+    lab.Connect(pc2,sw);
+    pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=24;
+    var pc3=lab.Add(DeviceKind.Computer,700,142);
+    lab.Connect(pc3,sw);
+    pc3.Network.IPv4="10.77.1.200";pc3.Network.Prefix4=24;
+    var toPc3=new LabShell(lab).Run(pc1,"ping 10.77.1.200");
+    T(toPc3.StartsWith("PASS",StringComparison.Ordinal),toPc3);
+    T(toPc3.Contains("replied from 10.77.1.200.",StringComparison.Ordinal),toPc3);
     Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
     T(!Exercises.Grade(lab)[3].Pass);
     new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc2Ip);
