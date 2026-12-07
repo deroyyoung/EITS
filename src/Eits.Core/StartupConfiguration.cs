@@ -30,13 +30,13 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             throw new InvalidOperationException("Select an online lab router or switch.");
     }
     static List<VlanSubinterface>? CloneSubinterfaces(List<VlanSubinterface>? source) =>
-        source?.Select(s=>new VlanSubinterface {Vlan=s.Vlan,Enabled=s.Enabled,Network=s.Network with {}}).ToList();
+        source?.Select(s=>new VlanSubinterface {Vlan=s.Vlan,Enabled=s.Enabled,Network=s.Network.Copy()}).ToList();
 
     DeviceConfig Capture()
     {
         var ports=Links().Select(l=>{
             var p=l.At(device.Id);
-            return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {},CloneSubinterfaces(p.Subinterfaces),
+            return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network.Copy(),CloneSubinterfaces(p.Subinterfaces),
                 Router?null:p.StpCost,Router?null:p.StpPriority)
                 {ChannelGroup=Router?null:p.ChannelGroup,ChannelMode=Router?null:p.ChannelMode,
                  SecurePort=Router?null:p.SecurePort,SecureMaximum=Router?null:p.SecureMaximum,SecureViolation=Router?null:p.SecureViolation,
@@ -73,7 +73,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         var snapshots=saved.Ports.ToDictionary(p=>p.LinkId);
         var changes=links.Where(l=>snapshots.ContainsKey(l.Id)).Select(l=>{
             var s=snapshots[l.Id];
-            return (Port:l.At(device.Id), Config:s, Tags:s.TaggedVlans.ToList(), Net:s.Network with {}, Subinterfaces:CloneSubinterfaces(s.Subinterfaces));
+            return (Port:l.At(device.Id), Config:s, Tags:s.TaggedVlans.ToList(), Net:s.Network.Copy(), Subinterfaces:CloneSubinterfaces(s.Subinterfaces));
         }).ToArray();
         var routes=Router?saved.Routes.ToList():null;
         // Restored groups must still fit beside new cables configured since saving: one mode per group, at most 8 members.
@@ -155,6 +155,12 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         if(network.Gateway6.Length>0)lines.Add($" ipv6 gateway {network.Gateway6}");
         if(network.Dns.Length>0)lines.Add($" dns server {network.Dns}");
         if(network.DhcpHelper is { } helper)lines.Add($" ip helper-address {helper}");
+        foreach(var g in network.Vrrp??[])
+        {
+            lines.Add($" vrrp {g.Group} ip {g.Address}");
+            if(g.Priority!=100)lines.Add($" vrrp {g.Group} priority {g.Priority}");
+            if(!g.Preempt)lines.Add($" no vrrp {g.Group} preempt");
+        }
     }
     internal static bool Valid(DeviceKind kind,DeviceConfig? cfg)
     {
@@ -164,7 +170,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             (kind==DeviceKind.Router || cfg.Routes.Count==0) &&
             SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
-                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
+                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null && p.Network.Vrrp is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
                 SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&
                 (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null) &&
                 p.TaggedVlans is not null && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,kind==DeviceKind.Switch)) &&
@@ -184,6 +190,6 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         return a is not null && a.Prefix4 is >=0 and <=32 && a.Prefix6 is >=0 and <=128 &&
             Optional(a.IPv4,AddressFamily.InterNetwork) && Optional(a.Gateway4,AddressFamily.InterNetwork) &&
             Optional(a.IPv6,AddressFamily.InterNetworkV6) && Optional(a.Gateway6,AddressFamily.InterNetworkV6) &&
-            a.Dns is not null && (a.Dns.Length==0||IpMath.Parse(a.Dns,out _)) && Addressing.ValidDhcpHelper(a.DhcpHelper);
+            a.Dns is not null && (a.Dns.Length==0||IpMath.Parse(a.Dns,out _)) && Addressing.ValidDhcpHelper(a.DhcpHelper) && Vrrp.Valid(a.Vrrp);
     }
 }

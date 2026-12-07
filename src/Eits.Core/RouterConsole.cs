@@ -30,11 +30,12 @@ public sealed class RouterConsole
     });
     public string Help=>mode switch
     {
-        Mode.User => "enable | show ip interface brief | show ip route | ?",
-        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.User => "enable | show ip interface brief | show ip route | show vrrp | show vrrp brief | ?",
+        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show vrrp | show vrrp brief | show running-config | show startup-config | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | exit | end | ?",
         _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
-             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | shutdown | no shutdown | exit | end | ?"
+             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | " +
+             "vrrp <1-255> ip <IPv4> | vrrp <1-255> priority <1-254> | vrrp <1-255> preempt | no vrrp <1-255> preempt | no vrrp <1-255> | shutdown | no shutdown | exit | end | ?"
     };
 
     VlanSubinterface? Subinterface(PortBinding b) =>
@@ -202,6 +203,68 @@ public sealed class RouterConsole
         return "Static route set.";
     }
 
+    static int Group(string text) =>
+        int.TryParse(text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var g) && g is >=1 and <=255 ? g :
+        throw new InvalidOperationException("Use a VRRP group number from 1 to 255.");
+    string SetVrrp(string groupText,Func<VrrpGroup?,Addressing,VrrpGroup?> change,string done)
+    {
+        RequireOnline();
+        if(!lab.Links.Contains(selected!.Cable))throw new InvalidOperationException("This interface is no longer connected.");
+        var group=Group(groupText);
+        var a=Address(selected!);
+        var list=a.Vrrp??[];
+        var current=list.FirstOrDefault(g=>g.Group==group);
+        var next=change(current,a);
+        var updated=list.Where(g=>g.Group!=group).Concat(next is null?[]:[next]).OrderBy(g=>g.Group).ToList();
+        if(updated.Count>Vrrp.MaxGroupsPerInterface)
+            throw new InvalidOperationException($"An interface can hold up to {Vrrp.MaxGroupsPerInterface} VRRP groups in this lab.");
+        a.Vrrp=updated.Count==0?null:updated;
+        lab.Log(router.Name,$"{selected!.Alias}: {(next is null?$"removed VRRP group {group}":$"VRRP group {group} {next.Address}, priority {next.Priority}, preempt {(next.Preempt?"on":"off")}")}.");
+        return done;
+    }
+    VrrpGroup VrrpAddress(VrrpGroup? current,Addressing a,int group,string text)
+    {
+        var vip=IPv4(text);
+        if(!IpMath.Parse(a.IPv4,out var own))throw new InvalidOperationException("Give the interface an IPv4 address before adding a VRRP group.");
+        var bytes=vip.GetAddressBytes();
+        if(bytes[0] is 0 or >=224 || IPAddress.IsLoopback(vip) || !IpMath.Matches(vip,own,a.Prefix4) ||
+           a.Prefix4<31 && (vip.Equals(IpMath.FirstAddress(own,a.Prefix4)) || vip.ToString()==Broadcast(own,a.Prefix4)))
+            throw new InvalidOperationException($"Use a usable unicast address in this interface's subnet {IpMath.FirstAddress(own,a.Prefix4)}/{a.Prefix4}.");
+        if(a.Vrrp?.FirstOrDefault(g=>g.Group!=group&&g.Address==vip.ToString()) is { } other)
+            throw new InvalidOperationException($"VRRP group {other.Group} already uses {vip} on this interface.");
+        return current is null?new(group,vip.ToString()):current with {Address=vip.ToString()};
+    }
+    static string Broadcast(IPAddress ip,int prefix)
+    {
+        var n=System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(IpMath.FirstAddress(ip,prefix).GetAddressBytes())|(prefix==0?uint.MaxValue:~(uint.MaxValue<<(32-prefix)));
+        return new IPAddress([(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n]).ToString();
+    }
+    static VrrpGroup Existing(VrrpGroup? current,string group) => current ??
+        throw new InvalidOperationException($"Configure vrrp {group} ip <address> on this interface first.");
+    string ShowVrrp(bool brief)
+    {
+        var vrrp=new Vrrp(lab);
+        var rows=CurrentPorts().SelectMany(p=>(Address(p).Vrrp??[]).Select(g=>(Port:p,Member:new Vrrp.Member(router,p.Cable,p.Vlan,Address(p),g)))).ToArray();
+        if(rows.Length==0)return "No VRRP groups are configured on this router.";
+        string MasterAddress(VrrpGroup g)=>vrrp.Master(g.Group,g.Address) is { } m?m.Address.IPv4:"none";
+        if(brief)
+            return $"{"Interface",-12}{"Grp",-5}{"Pri",-5}{"Own",-5}{"Pre",-5}{"State",-8}{"Master addr",-17}Group addr\n"+string.Join("\n",rows.Select(r=>
+                $"{r.Port.Alias,-12}{r.Member.Group.Group,-5}{r.Member.Effective,-5}{(r.Member.Owner?"Y":""),-5}{(r.Member.Group.Preempt?"Y":""),-5}{vrrp.State(r.Member),-8}{MasterAddress(r.Member.Group),-17}{r.Member.Group.Address}"));
+        return string.Join("\n\n",rows.Select(r=>
+        {
+            var g=r.Member.Group;var master=vrrp.Master(g.Group,g.Address);
+            return string.Join("\n",
+                $"{r.Port.Alias} - Group {g.Group}",
+                $"  State is {vrrp.State(r.Member)}",
+                $"  Virtual IP address is {g.Address}",
+                $"  Virtual MAC address is {Vrrp.VirtualMac(g.Group)}",
+                $"  Priority is {r.Member.Effective}{(r.Member.Owner?" (address owner)":"")}",
+                $"  Preemption {(g.Preempt||r.Member.Owner?"enabled":"disabled")}",
+                master is null?"  Master Router is none: no router in this group is up":
+                    $"  Master Router is {master.Address.IPv4}{(master.Key==r.Member.Key?" (local)":$" ({master.Router.Name})")}, priority is {master.Effective}");
+        }));
+    }
+
     public Reply Execute(string line)
     {
         try
@@ -229,6 +292,20 @@ public sealed class RouterConsole
                     result=startup.Reload();mode=Mode.User;selected=null;break;
                 case ["show","running-config"] when mode==Mode.Privileged: result=startup.Show(false);break;
                 case ["show","ip","route"] when mode is Mode.User or Mode.Privileged: result=ShowRoutes();break;
+                case ["show","vrrp"] when mode is Mode.User or Mode.Privileged: result=ShowVrrp(false);break;
+                case ["show","vrrp","brief"] when mode is Mode.User or Mode.Privileged: result=ShowVrrp(true);break;
+                case ["vrrp",var g,"ip",var vip] when mode==Mode.Interface:
+                    result=SetVrrp(g,(c,a)=>VrrpAddress(c,a,Group(g),vip),"VRRP virtual address set.");break;
+                case ["vrrp",var g,"priority",var pri] when mode==Mode.Interface:
+                    if(!int.TryParse(pri,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var priority)||priority is <1 or >254)
+                        throw new InvalidOperationException("Use a VRRP priority from 1 to 254. The address owner always uses 255.");
+                    result=SetVrrp(g,(c,_)=>Existing(c,g) with {Priority=priority},"VRRP priority set.");break;
+                case ["vrrp",var g,"preempt"] when mode==Mode.Interface:
+                    result=SetVrrp(g,(c,_)=>Existing(c,g) with {Preempt=true},"VRRP preemption on.");break;
+                case ["no","vrrp",var g,"preempt"] when mode==Mode.Interface:
+                    result=SetVrrp(g,(c,_)=>Existing(c,g) with {Preempt=false},"VRRP preemption off.");break;
+                case ["no","vrrp",var g] when mode==Mode.Interface:
+                    result=SetVrrp(g,(c,_)=>{Existing(c,g);return null;},"VRRP group removed.");break;
                 case ["interface",var alias] when mode is Mode.Configuration or Mode.Interface:
                     selected=FindPort(alias);mode=Mode.Interface;result="";break;
                 case ["encapsulation","dot1q",var vlan] when mode==Mode.Interface:

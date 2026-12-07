@@ -5,7 +5,7 @@ public sealed record PortEdit(bool Enabled, int AccessVlan, IReadOnlyList<int> T
 
 /// <summary>
 /// Applies the cable inspector's edits in place, so settings the inspector does not show (port security, EtherChannel,
-/// spanning tree, router subinterfaces and DHCP relay) are kept. Both ends are checked before either changes.
+/// spanning tree, router subinterfaces, DHCP relay and VRRP) are kept. Both ends are checked before either changes.
 /// </summary>
 public static class CableSettings
 {
@@ -31,7 +31,7 @@ public static class CableSettings
         port.Enabled = edit.Enabled;
         port.AccessVlan = edit.AccessVlan;
         port.TaggedVlans = [.. edit.TaggedVlans.Distinct()];
-        // The inspector's address editor has no DHCP relay field, so keep the helper the port already has.
-        port.Network = edit.Network with { DhcpHelper = port.Network.DhcpHelper };
+        // The inspector's address editor has no DHCP relay or VRRP fields, so keep what the port already has.
+        port.Network = edit.Network with { DhcpHelper = port.Network.DhcpHelper, Vrrp = port.Network.Vrrp };
     }
 }
