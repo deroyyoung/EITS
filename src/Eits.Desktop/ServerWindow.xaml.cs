@@ -261,8 +261,16 @@ public partial class ServerWindow : Window
     {
         if(!server.Online)return;
         try{action();Feedback.Text=success;Refresh(reloadScope);}
-        catch(Exception e) when(e is InvalidOperationException or ArgumentException){Feedback.Text=e.Message;}
+        catch(Exception e) when(e is InvalidOperationException or ArgumentException)
+        {
+            Feedback.Text=e.Message;
+            if(!WindowsRights.IsRefusal(e.Message))return;
+            AccessDeniedTitle.Text=WindowsRights.AccessDeniedTitle;
+            AccessDeniedDetail.Text=e.Message;
+            AccessDenied.Visibility=Visibility.Visible;
+        }
     }
+    void AccessDeniedCloseClick(object sender,RoutedEventArgs e)=>AccessDenied.Visibility=Visibility.Collapsed;
     void EnableDnsClick(object sender,RoutedEventArgs e)
     {
         if(!server.Server.DnsEnabled)Apply(()=>services.DnsEnable(server),"DNS enabled.");
@@ -554,6 +562,22 @@ public partial class ServerWindow : Window
         if(server.Server.Directory?.Name!="corp.test" || PromoteDomain.IsEnabled ||
             !DirectoryRole.Text.Contains("corp.test",StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Server Manager did not promote the simulated domain controller.");
+        services.AddUser(server,"std1","Users","Standard-1!");
+        var records=server.Server.Records.Count;
+        server.SignedIn="std1";
+        RecordName.Text="denied.corp.test";RecordAddress.Text="10.77.30.50";
+        Click(AddRecord);
+        if(server.Server.Records.Count!=records||Feedback.Text!=WindowsRights.ServerDnsRefusal
+            ||AccessDenied.Visibility!=Visibility.Visible||AccessDeniedTitle.Text!=WindowsRights.AccessDeniedTitle
+            ||AccessDeniedDetail.Text!=WindowsRights.ServerDnsRefusal)
+            throw new InvalidOperationException("A standard sign-in added a DNS record or hid the refusal.");
+        Click(AccessDeniedClose);
+        if(AccessDenied.Visibility!=Visibility.Collapsed||server.Server.Records.Count!=records)
+            throw new InvalidOperationException("Closing Access denied changed the DNS records.");
+        Command.Text="dns add denied-console.corp.test 10.77.30.51";Click(RunButton);
+        if(server.Server.Records.Count!=records||!Transcript.Text.Contains(WindowsRights.ServerDnsRefusal,StringComparison.Ordinal))
+            throw new InvalidOperationException("The server console did not refuse the same DNS change.");
+        server.SignedIn="";
     }
 
     internal void SmokeManagementLinks()

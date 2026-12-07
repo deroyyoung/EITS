@@ -46,6 +46,7 @@ var tests = new (string Name,Action Test)[] {
     ("simulated elevation checks an administrator and leaves the session",ServerElevationLeavesTheSession),
     ("a UAC approval lasts only for the desktop session that gave it",ElevationGrantEndsWithSession),
     ("Server Manager tiers and UAC: administrators allowed, standard users denied, member servers ask their controller",ServerManagerElevationTiers),
+    ("an MMC refusal is the Core message and changes nothing",MmcRefusalIsTheCoreMessage),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -2168,6 +2169,26 @@ static void ServerElevationLeavesTheSession()
     Eq("std1",srv.SignedIn);Eq(standard,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);
     var text=string.Join("|",lab.Events.Select(e=>e.Message));
     T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));T(!text.Contains(WorkstationAccounts.PracticePassword));
+}
+static void MmcRefusalIsTheCoreMessage()
+{
+    T(WindowsRights.IsRefusal(WindowsRights.ServerDnsRefusal));
+    T(WindowsRights.IsRefusal(WindowsRights.DirectoryRefusal));
+    T(!WindowsRights.IsRefusal("Enter a DNS name."));
+    T(WindowsRights.ServerDnsRefusal.Contains("Nothing was changed",StringComparison.Ordinal));
+    T(WindowsRights.DirectoryRefusal.Contains("Nothing was changed",StringComparison.Ordinal));
+    var (lab,dc,_,svc)=RightsLab();
+    dc.SignedIn="std1";
+    var records=RecordList(dc);
+    var users=UserList(dc);
+    try{svc.DnsAdd(dc,"blocked.corp.test","10.1.0.50");throw new Exception("DNS write was accepted.");}
+    catch(InvalidOperationException ex){Eq(WindowsRights.ServerDnsRefusal,ex.Message);}
+    try{svc.AddUser(dc,"blocked","Users","Blocked-1!");throw new Exception("Directory write was accepted.");}
+    catch(InvalidOperationException ex){Eq(WindowsRights.DirectoryRefusal,ex.Message);}
+    Eq(records,RecordList(dc));
+    Eq(users,UserList(dc));
+    Eq("ERROR: "+WindowsRights.ServerDnsRefusal,new LabShell(lab).Run(dc,"dns add blocked.corp.test 10.1.0.50"));
+    Eq(records,RecordList(dc));
 }
 static void LocalSignInEndsDomainSession()
 {
