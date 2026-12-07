@@ -180,7 +180,8 @@ public sealed partial class WindowsServices
         lab.Log(client.Name,$"Joined {d.Name} in {ou}.");
     }
     static void CheckOu(DirectoryDomain d, string ou) => Need(d.Ous.Contains(ou,StringComparer.OrdinalIgnoreCase), "OU not found.");
-    public void SignIn(Device client, string name, string password)
+    public void SignIn(Device client, string name, string password) => DomainSignIn(client, name, password, "Incorrect or disabled lab account.");
+    void DomainSignIn(Device client, string name, string password, string rejected)
     {
         // An unsuccessful credential check leaves the existing session unchanged.
         Need(client.Domain.Length > 0, "Join a domain first.");
@@ -190,7 +191,7 @@ public sealed partial class WindowsServices
         var user = d.Users.FirstOrDefault(u=>Eq(u.Name,name));
         var verified = PasswordMatches(user, password);
         if (!verified) lab.Log(client.Name,"Rejected simulated sign-in.");
-        Need(verified,"Incorrect or disabled lab account.");
+        Need(verified,rejected);
         WorkstationAccounts.SignOut(client);
         client.SignedIn = user!.Name;
         client.DesktopSessionId = Guid.NewGuid();
@@ -198,7 +199,7 @@ public sealed partial class WindowsServices
     }
     /// <summary>Shown when server console credentials are rejected. The session is left unchanged.</summary>
     public const string IncorrectSignIn = "The user name or password is incorrect.";
-    /// <summary>Server console sign-in. A domain controller checks its own directory and does not send traffic. A local name is only the built-in administrator.</summary>
+    /// <summary>Server console sign-in. A domain controller checks its own directory and does not send traffic. A joined member server asks its domain controller, like a workstation. A local name is only the built-in administrator.</summary>
     public void SignInConsole(Device server, string typed, string password)
     {
         Need(server.Kind == DeviceKind.Server && server.Online && lab.Devices.Contains(server), "Power on this simulated server to sign in.");
@@ -218,14 +219,15 @@ public sealed partial class WindowsServices
         }
         if (server.Server.Directory is not { } directory)
         {
-            RejectConsole(server);
+            if (server.Domain.Length == 0 || !name.NamesDomain(typed, server.Domain))
+            {
+                RejectConsole(server);
+                return;
+            }
+            DomainSignIn(server, name.Account, password, IncorrectSignIn);
             return;
         }
-        var typedUpn = typed.Contains('@');
-        var realmOk = typedUpn
-            ? name.SignInTo.Equals(directory.Name, StringComparison.OrdinalIgnoreCase)
-            : name.SignInTo.Equals(ServerLogonName.NetBios(directory), StringComparison.OrdinalIgnoreCase)
-              || name.SignInTo.Equals(directory.Name, StringComparison.OrdinalIgnoreCase);
+        var realmOk = name.NamesDomain(typed, directory.Name);
         var user = directory.Users.FirstOrDefault(u => Eq(u.Name, name.Account));
         if (!realmOk || !PasswordMatches(user, password))
         {
