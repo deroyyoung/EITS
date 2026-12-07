@@ -7,7 +7,7 @@ A firewall is a routed device: each cable end gets an interface address (set by 
 - Anything that matches no rule is **denied** (default deny).
 - Rules are **stateless**: a request and its reply are checked separately, so each needs a rule.
 - A rule has a **Source** and **Destination** (IPv4 or IPv6 CIDR prefix, or `*` for any), a **Protocol** and an **Action** (Allow or Deny).
-- Protocols: `Icmp` (ping), `Dns`, `Dhcp`, `Directory` (domain sign-in), `Smb` (file shares), `Http`, `Smtp`, `Pop3`, or Any.
+- Protocols: `Icmp` (ping), `Dns`, `Dhcp`, `Directory` (domain sign-in), `Smb` (file shares), `Http`, `Smtp`, `Pop3`, `Ntp` (router time sync), or Any.
 - Rules also apply to traffic addressed to the firewall itself.
 
 ## Firewall workspace

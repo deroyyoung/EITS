@@ -67,6 +67,8 @@ var tests = new (string Name,Action Test)[] {
     ("port security restrict, protect, static addresses and maximum behave like IOS",PortSecurityModes),
     ("port security CLI rejects trunks, port-channels and bad addresses without changing the lab",PortSecurityRejects),
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
+    ("lab clock and NTP sync routers through the simulated path, fail closed and save only settings and lab time",NtpChain),
+    ("clock set, NTP commands and malformed NTP or lab time in lab files are rejected",NtpRejects),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
@@ -2764,6 +2766,166 @@ static void PortSecurityPersistence()
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"1\"")));
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"Restrict, Shutdown\"")));
 }
+static (LabState Lab,Device R1,Device R2,Device R3,FakeTime Time) NtpLab()
+{
+    var lab=new LabState();var time=new FakeTime();lab.Clock.Timer=time;
+    var r1=lab.Add(DeviceKind.Router,100,100);var r2=lab.Add(DeviceKind.Router,300,100);var r3=lab.Add(DeviceKind.Router,500,100);
+    lab.Connect(r1,r2);lab.Connect(r2,r3);
+    void Run(Device r,params string[] lines){var cli=new RouterConsole(lab,r);foreach(var l in lines)T(cli.Execute(l).Succeeded,$"{r.Name}: {l}: {cli.Execute(l).Text}");}
+    Run(r1,"enable","configure terminal","interface Gi0/0","ip address 10.0.12.1 255.255.255.0","end","configure terminal","ip route 10.0.23.0 255.255.255.0 10.0.12.2");
+    Run(r2,"enable","configure terminal","interface Gi0/0","ip address 10.0.12.2 255.255.255.0","interface Gi0/1","ip address 10.0.23.2 255.255.255.0");
+    Run(r3,"enable","configure terminal","interface Gi0/0","ip address 10.0.23.3 255.255.255.0");
+    return (lab,r1,r2,r3,time);
+}
+static string Ios(LabState lab,Device r,params string[] lines)
+{
+    var cli=new RouterConsole(lab,r);string last="";
+    T(cli.Execute("enable").Succeeded);
+    foreach(var l in lines.Where(l=>l!="enable")){var reply=cli.Execute(l);T(reply.Succeeded,$"{r.Name}: {l}: {reply.Text}");last=reply.Text;}
+    return last;
+}
+static void NtpChain()
+{
+    var (lab,r1,r2,r3,time)=NtpLab();
+    Eq("*09:00:00.000 UTC Mon Jan 5 2026",Ios(lab,r1,"show clock"));
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r2,"show ntp status"));
+    Eq("No NTP servers are configured.",Ios(lab,r2,"show ntp associations"));
+    // R1 serves its own clock; R2 is one stratum below it; R3 is one stratum below R2.
+    Ios(lab,r1,"enable","clock set 08:30:00 1 March 2026","configure terminal","ntp master 3");
+    Ios(lab,r2,"enable","configure terminal","ntp server 10.0.12.1");
+    Ios(lab,r3,"enable","configure terminal","ntp server 10.0.23.2","ntp server 10.0.12.1");
+    Eq("Clock is synchronized, stratum 3, reference is 127.127.1.1",Ios(lab,r1,"show ntp status"));
+    Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(lab,r2,"show ntp status"));
+    Eq("08:30:00.000 UTC Sun Mar 1 2026",Ios(lab,r2,"show clock"));
+    Eq("Clock is synchronized, stratum 5, reference is 10.0.23.2",Ios(lab,r3,"show ntp status"));
+    var assoc=Ios(lab,r3,"show ntp associations");
+    T(assoc.Contains("*~10.0.23.2") && assoc.Contains(" ~10.0.12.1") && assoc.Contains(".INIT.") && assoc.Contains("EITS: 10.0.12.1:"),assoc);
+    // A route back to R1 gives R3 a lower-stratum server, which it prefers.
+    Ios(lab,r3,"configure terminal","ip route 10.0.12.0 255.255.255.0 10.0.23.2");
+    Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(lab,r3,"show ntp status"));
+    T(Ios(lab,r3,"show ntp associations").Contains("*~10.0.12.1         127.127.1.1       3"));
+    time.Advance(TimeSpan.FromSeconds(90));
+    Eq("08:31:30.000 UTC Sun Mar 1 2026",Ios(lab,r3,"show clock"));
+    Eq("*09:01:30.000 UTC Mon Jan 5 2026",new NetworkTime(lab).ShowClock(lab.Add(DeviceKind.Router,700,100)));
+    // A synchronized router keeps following NTP after clock set.
+    T(Ios(lab,r2,"clock set 23:00:00 1 Jan 2030").Contains("follows 10.0.12.1"));
+    Eq("08:31:30.000 UTC Sun Mar 1 2026",Ios(lab,r2,"show clock"));
+    // Failure: with R2's link to R1 down, R2 and R3 lose their source and show their own clocks again.
+    Ios(lab,r2,"configure terminal","interface Gi0/0","shutdown");
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r2,"show ntp status"));
+    Eq("*23:00:00.000 UTC Tue Jan 1 2030",Ios(lab,r2,"show clock"));
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r3,"show ntp status"));
+    Eq("*09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r3,"show clock"));
+    // Two clients that only poll each other never synchronize.
+    Ios(lab,r2,"configure terminal","ntp server 10.0.23.3");
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r2,"show ntp status"));
+    T(Ios(lab,r2,"show ntp associations").Contains("EITS: 10.0.23.3: RTR03 is not synchronized."));
+    Ios(lab,r2,"configure terminal","no ntp server 10.0.23.3","interface Gi0/0","no shutdown");
+    // A stratum 15 master cannot serve clients, since they would be stratum 16.
+    Ios(lab,r1,"configure terminal","ntp master 15");
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r2,"show ntp status"));
+    T(Ios(lab,r2,"show ntp associations").Contains("stratum 15"));
+    Ios(lab,r1,"configure terminal","ntp master 3");
+    // A firewall between a client and its server must allow NTP, not just ping.
+    {
+        var fl=new LabState();var f1=fl.Add(DeviceKind.Router,100,100);var fw=fl.Add(DeviceKind.Firewall,300,100);var f2=fl.Add(DeviceKind.Router,500,100);
+        var left=fl.Connect(f1,fw);var right=fl.Connect(fw,f2);
+        left.At(fw.Id).Network=new(){IPv4="10.1.1.254",Prefix4=24};right.At(fw.Id).Network=new(){IPv4="10.2.2.254",Prefix4=24};
+        Ios(fl,f1,"configure terminal","interface Gi0/0","ip address 10.1.1.1 255.255.255.0","exit","ip route 10.2.2.0 255.255.255.0 10.1.1.254","ntp master 2");
+        Ios(fl,f2,"configure terminal","interface Gi0/0","ip address 10.2.2.2 255.255.255.0","exit","ip route 10.1.1.0 255.255.255.0 10.2.2.254","ntp server 10.1.1.1");
+        fw.Rules.Add(new FirewallRule("*","*",Traffic.Icmp,true));
+        T(new NetworkEngine(fl).Send(f2,"10.1.1.1").Success);
+        Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(fl,f2,"show ntp status"));
+        T(Ios(fl,f2,"show ntp associations").Contains("EITS: 10.1.1.1: FW01"),Ios(fl,f2,"show ntp associations"));
+        fw.Rules.Add(new FirewallRule("*","*",Traffic.Ntp,true));
+        Eq("Clock is synchronized, stratum 3, reference is 10.1.1.1",Ios(fl,f2,"show ntp status"));
+    }
+
+    var running=Ios(lab,r1,"show running-config");
+    T(running.Contains("ntp master 3"),running);
+    Ios(lab,r1,"configure terminal","ntp master");
+    T(Ios(lab,r1,"show running-config").Contains("ntp master\n"));
+    T(Ios(lab,r3,"show running-config").Contains("ntp server 10.0.23.2\nntp server 10.0.12.1"));
+    // Startup-config keeps NTP settings and a reload clears the router's own clock offset.
+    Ios(lab,r1,"configure terminal","ntp master 3","end","copy running-config startup-config","configure terminal","no ntp master","end");
+    T(r1.Ntp is null);
+    Ios(lab,r1,"reload confirm");
+    Eq(3,r1.Ntp!.Master);
+    Eq("09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r2,"show clock"));
+
+    // Save and reopen: settings and the lab time survive; clocks set by hand do not.
+    Ios(lab,r1,"enable","clock set 07:00:00 2 Feb 2026");
+    time.Advance(TimeSpan.FromMinutes(10));
+    var path=Path.Combine(Path.GetTempPath(),$"eits-ntp-{Guid.NewGuid():N}.json");
+    try
+    {
+        Persistence.Write(path,lab);
+        var text=File.ReadAllText(path);
+        T(text.Contains("\"LabTime\": \"2026-01-05T09:11:30+00:00\""),text[..Math.Min(400,text.Length)]);
+        var reopened=Persistence.Read(path);var fresh=new FakeTime();reopened.Clock.Timer=fresh;
+        var o1=reopened.Get(r1.Id);var o3=reopened.Get(r3.Id);
+        Eq(3,o1.Ntp!.Master);Eq(2,o3.Ntp!.Servers.Count);
+        Eq("09:11:30.000 UTC Mon Jan 5 2026",Ios(reopened,o3,"show clock"));
+        Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(reopened,o3,"show ntp status"));
+        fresh.Advance(TimeSpan.FromSeconds(5));
+        Eq("09:11:35.000 UTC Mon Jan 5 2026",Ios(reopened,o1,"show clock"));
+    }
+    finally{File.Delete(path);}
+    // Labs saved before the lab clock existed start at the fixed lab epoch, not the host time.
+    var legacy=System.Text.RegularExpressions.Regex.Replace(Persistence.Encode(new LabState()),@",\s*""LabTime"": ""[^""]*""","");
+    T(!legacy.Contains("LabTime"));
+    Eq(LabClock.Epoch,Persistence.Decode(legacy).LabTime);
+}
+static void NtpRejects()
+{
+    var (lab,r1,r2,_,_)=NtpLab();
+    var cli=new RouterConsole(lab,r1);
+    T(!cli.Execute("clock set 10:00:00 1 March 2026").Succeeded);
+    T(cli.Execute("enable").Succeeded);
+    foreach(var bad in new[]{"clock set 24:00:00 1 March 2026","clock set 10:00 1 March 2026","clock set 10:00:00 31 February 2026",
+        "clock set 10:00:00 1 March 2036","clock set 10:00:00 1 Ma 2026","clock set 10:00:00 March March 2026","clock set 10:00:00 0 March 2026"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    T(cli.Execute("clock set 10:00:00 March 1 2026").Succeeded);
+    Eq("*10:00:00.000 UTC Sun Mar 1 2026",cli.Execute("show clock").Text);
+    T(!cli.Execute("ntp master").Succeeded);
+    T(cli.Execute("configure terminal").Succeeded);
+    foreach(var bad in new[]{"ntp master 0","ntp master 16","ntp master x","ntp server 224.0.0.1","ntp server 10.0.12.01","ntp server 2001:db8::1","no ntp server 10.0.12.9","no ntp master"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    foreach(var ok in new[]{"ntp server 10.0.12.2","ntp server 10.0.12.3","ntp server 10.0.12.4","ntp server 10.0.12.5","ntp server 10.0.12.5"})
+        T(cli.Execute(ok).Succeeded,ok);
+    T(!cli.Execute("ntp server 10.0.12.6").Succeeded);
+    Eq(4,r1.Ntp!.Servers.Count);
+    foreach(var ip in new[]{"2","3","4","5"})T(cli.Execute($"no ntp server 10.0.12.{ip}").Succeeded);
+    T(r1.Ntp is null);
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r1,"show ntp status"));
+    // A server address of the router itself never counts as a server.
+    Ios(lab,r1,"enable","configure terminal","ntp server 10.0.12.1");
+    T(Ios(lab,r1,"show ntp associations").Contains("own address"));
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r1,"show ntp status"));
+
+    var good=Persistence.Encode(lab);
+    void Bad(Action<LabState> change){var copy=Persistence.Decode(good);change(copy);Reject(()=>Persistence.Decode(Persistence.Encode(copy)));}
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers.Add("10.0.12.1"));
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers[0]="10.0.12.01");
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers[0]="255.255.255.255");
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers[0]=null!);
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers=null!);
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers.AddRange(["10.0.0.2","10.0.0.3","10.0.0.4","10.0.0.5"]));
+    Bad(l=>l.Find("RTR01")!.Ntp=new());
+    Bad(l=>l.Find("RTR01")!.Ntp!.Master=0);
+    Bad(l=>l.Find("RTR01")!.Ntp!.Master=16);
+    Bad(l=>{var sw=l.Add(DeviceKind.Switch,50,50);sw.Ntp=new(){Master=3};});
+    Bad(l=>{var pc=l.Add(DeviceKind.Computer,50,50);pc.Ntp=new(){Servers=["10.0.12.1"]};});
+    Bad(l=>{var r=l.Find("RTR01")!;r.StartupConfig=new(r.Name,[],[],null,new(){Master=99});});
+    Bad(l=>{var r=l.Find("RTR01")!;r.StartupConfig=new(r.Name,[],[],null,new(){Servers=["1.1.1.1","1.1.1.1"]});});
+    var startup=Persistence.Decode(good);var sr=startup.Find("RTR01")!;sr.StartupConfig=new(sr.Name,[],[],null,new(){Master=3});
+    Eq(3,Persistence.Decode(Persistence.Encode(startup)).Find("RTR01")!.StartupConfig!.Ntp!.Master);
+    foreach(var when in new[]{"1999-12-31T23:59:59+00:00","2100-01-01T00:00:00+00:00"})
+        Reject(()=>Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"",$"\"LabTime\": \"{when}\"")));
+    Reject(()=>Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": \"soon\"")));
+    Reject(()=>Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": null")));
+    Eq(new DateTimeOffset(2026,1,5,4,0,0,TimeSpan.Zero),Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": \"2026-01-05T09:00:00+05:00\"")).LabTime);
+}
 static void CableInspectorKeepsSettings()
 {
     var(l,s1,pc1,pc2,srv)=SecureLab();
@@ -3152,4 +3314,12 @@ static void WorkspaceMinimizeStatus()
     T(!device.Contains("where you left it",StringComparison.Ordinal),device);
     pc.Online=false;
     T(!WorkspaceMinimize.Status(pc).Contains("where you left it",StringComparison.Ordinal));
+}
+
+sealed class FakeTime : TimeProvider
+{
+    long ticks;
+    public override long GetTimestamp() => ticks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public void Advance(TimeSpan by) => ticks += by.Ticks;
 }

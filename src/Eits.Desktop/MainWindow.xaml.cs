@@ -127,6 +127,8 @@ public partial class MainWindow : Window
     void Replace(LabState next,string? file)
     {
         pcSessions.Clear();
+        // The lab time runs while the lab is open; only elapsed time is used, never the host's date.
+        next.Clock.Timer=TimeProvider.System;
         lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
