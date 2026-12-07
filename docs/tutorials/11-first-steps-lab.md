@@ -1,13 +1,13 @@
 # Tutorial 11: First Steps — add a PC and ping it
 
-**Open it:** EITS opens this lab the first time you run it, not on later launches. At any time, choose **Labs → First Steps**. The lab is called *First Steps*.
+**Open it:** EITS opens this lab the first time you run it. Later launches open a blank lab. At any time, choose **Help → Start Here** or **Start Here** on the Devices rail (the same command is **Labs → First Steps**). If the current lab has unsaved changes, EITS asks before replacing it. The lab is called *First Steps*.
 **Objectives graded:** 4. **Time:** about 5 minutes. **Who it is for:** anyone who has never used EITS. No networking knowledge needed.
 
 This is the shortest lab in EITS. It teaches the loop you will repeat in every other lab: **add** a device, **cable** it, **configure** it, **test** it from the Console, then click **Grade**.
 
 The required steps and expected results are also in the installed app under **Help → Tutorials → First steps: add a PC and ping it**. Use that window if you do not have this repository.
 
-> If you took the guided tour on first launch, it ends here. If you skipped it, the tour is under **Help → Show tour again**.
+> If you took the guided tour on first launch, it ends here. If you skipped or closed it, **Start Here** is still in **Help** and on the Devices rail. The tour itself is under **Help → Show tour again**.
 
 ## The network
 | Device | Role | Address |
@@ -40,7 +40,7 @@ PC01 and SW01 start cabled together. A *switch* connects devices on one network.
 ## If it does not work
 - **Objective 2 is `TODO`:** the cable is missing, dashed red (a port or cable is off), or you cabled PC02 to PC01. Cable PC02 to **SW01**. EITS endpoints have one network interface, so PCs always connect through a switch.
 - **Objective 3 is `TODO`:** check for a typo and make sure you clicked **Apply device configuration**.
-- **`FAIL  PC01 has no usable IPv4 address or route.`:** PC01's settings were changed. Save your work first, or choose **No** to stay in your lab, then choose **Labs → First Steps** to reload a fresh copy.
+- **`FAIL  PC01 has no usable IPv4 address or route.`:** PC01's settings were changed. Save your work first, or choose **No** to stay in your lab, then choose **Help → Start Here** to reload a fresh copy.
 - **Ping prints `FAIL`:** read the message. It names the first problem, such as a missing address or a cable that is down.
 - **Objective 4 is `TODO` but ping works now:** run the ping again, then click **Grade**.
 

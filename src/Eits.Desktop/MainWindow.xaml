@@ -119,6 +119,9 @@
               <MenuItem Header="_Fit to window" Click="FitClick"/>
             </MenuItem>
             <MenuItem x:Name="HelpMenu" Header="_Help">
+              <MenuItem x:Name="StartHereMenuItem" Header="_Start Here" Click="FirstStepsClick"
+                        ToolTip="Open the five-minute First Steps lab. EITS asks before replacing an unsaved lab."/>
+              <Separator/>
               <MenuItem Header="_Documentation" InputGestureText="F1" Click="StudyDocumentationClick"/>
               <MenuItem Header="_Tutorials" Click="StudyTutorialsClick"/>
               <Separator/>
@@ -150,6 +153,10 @@
                     ToolTip="Collapse the Devices rail (Ctrl+B)" AutomationProperties.Name="Collapse Devices rail"/>
             <TextBlock x:Name="RailTitle" Text="DEVICES" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
           </DockPanel>
+          <Button x:Name="StartHereButton" DockPanel.Dock="Top" Click="FirstStepsClick" Margin="0,0,0,8"
+                  ToolTip="Start Here" AutomationProperties.Name="Start Here">
+            <TextBlock x:Name="StartHereLabel" Text="Start Here" TextAlignment="Center"/>
+          </Button>
           <StackPanel x:Name="RailFooter" DockPanel.Dock="Bottom" Margin="2,8,0,0">
             <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Click a device to add it, or drag it onto the canvas."/>
             <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" Text="Collapse: Ctrl+B"/>

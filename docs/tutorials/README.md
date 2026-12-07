@@ -4,7 +4,7 @@ Each tutorial is a numbered walkthrough with the expected result after every ste
 
 | # | Tutorial | Lab button | You practise | Grade |
 | --- | --- | --- | --- | --- |
-| 11 | [First Steps: add a PC and ping it](11-first-steps-lab.md) | **Labs → First Steps** (first run only) | Add, cable, configure, ping, Grade. **Start here (5 minutes).** | 4 objectives |
+| 11 | [First Steps: add a PC and ping it](11-first-steps-lab.md) | **Help → Start Here** (also the Devices rail and **Labs → First Steps**) | Add, cable, configure, ping, Grade. **Start here (5 minutes).** | 4 objectives |
 | 00 | [Getting started](00-getting-started.md) | **Routing lab** | The whole screen, cables, gateways, Console, PC/router/server windows | 3 objectives |
 | 01 | [Routing lab: repair the branch link](01-routing-lab.md) | **Routing lab** | Cables, IPv4/IPv6 gateways, router CLI | 3 |
 | 02 | [DNS/DHCP lab: restore addressing and DNS](02-dns-dhcp-lab.md) | **DNS/DHCP lab** | DHCP scopes and leases, DNS lookups | 3 |

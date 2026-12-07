@@ -16,7 +16,7 @@ public static class FirstStepsLab
         3. Give it an address. Click PC02, open the Configure tab on the right, set IPv4 address to 10.77.1.20 and IPv4 prefix to 24, leave the gateway blank, and click Apply device configuration.
         4. Test it. Click PC01, open the Console tab, type ping 10.77.1.20 and click Run. Look for PASS.
         5. Click Grade at the top right. All four objectives should say PASS.
-        Stuck? Select a device and read the Configure tab, or open Help → Tutorials > "First steps: add a PC and ping it". Nothing here can harm anything; you can always reopen the lab.
+        Stuck? Select a device and read the Configure tab, or open Help → Tutorials > "First steps: add a PC and ping it". Nothing here can harm anything. Help → Start Here, or Start Here on the Devices rail, reopens this lab and asks first if you have unsaved work.
         Next: try the Routing lab.
         """;
 

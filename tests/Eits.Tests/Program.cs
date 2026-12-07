@@ -13,6 +13,7 @@ var tests = new (string Name,Action Test)[] {
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("minimizing a workspace says how to bring it back, and only a running PC promises its session",WorkspaceMinimizeStatus),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
+    ("Start Here opens First Steps and will not replace an unsaved lab without a yes",StartHereEntry),
     ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
     ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
@@ -2960,6 +2961,28 @@ static void FirstStepsRejectsPrefixMatch()
     T(!Exercises.Grade(lab)[3].Pass);
     new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc2Ip);
     Eq(4,Exercises.Grade(lab).Count(x=>x.Pass));
+}
+
+static void StartHereEntry()
+{
+    Eq(FirstStepsLab.Id,StartHere.LabId);
+    Eq(FirstRunTour.LaunchLabId,StartHere.LabId);
+    var fresh=StartHere.Open();
+    Eq("First Steps",fresh.Name);
+    Eq(StartHere.LabId,fresh.Exercise);
+    Eq(2,fresh.Devices.Count);
+    Eq(0,Exercises.Grade(fresh).Count(x=>x.Pass));
+    T(StartHere.AllowReplace(hasUnsavedChanges:false,userConfirmedDiscard:false));
+    T(StartHere.AllowReplace(hasUnsavedChanges:false,userConfirmedDiscard:true));
+    T(!StartHere.AllowReplace(hasUnsavedChanges:true,userConfirmedDiscard:false));
+    T(StartHere.AllowReplace(hasUnsavedChanges:true,userConfirmedDiscard:true));
+    T(StartHere.AfterTourClosed.Contains("Start Here",StringComparison.Ordinal));
+    T(StartHere.AfterTourClosed.Contains("Show tour again",StringComparison.Ordinal));
+    T(StartHere.ReturningStatus.Contains("Start Here",StringComparison.Ordinal));
+    T(StartHere.FirstRunStatus.Contains("Start Here",StringComparison.Ordinal));
+    Eq("Start",StartHere.CollapsedLabel);
+    T(StartHere.CollapsedLabel.All(char.IsLetter));
+    T(FirstRunTour.Steps.Single(x=>x.Id=="help").Body.Contains("Start Here",StringComparison.Ordinal));
 }
 
 static void FirstLaunchLab()
