@@ -42,7 +42,7 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>` | Set a permission |
 
 ## PC Terminal
-Same client commands, plus `hostname`, `dnsclient <address|->` (local administrator only) and `cls` / `clear`. See [Windows PC](windows-pc.md#terminal).
+Same client commands, plus `hostname`, `dnsclient <address|->` (local administrator or Domain Admins, not Dns Admins) and `cls` / `clear`. See [Windows PC](windows-pc.md#terminal).
 
 ## Router CLI and switch CLI
 See [Routers](routers.md#cli-tab) and [Switches and VLANs](switches-and-vlans.md#cli-tab). Type `?` for the commands in the current mode.
