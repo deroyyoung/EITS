@@ -243,9 +243,18 @@ public partial class PcWindow : Window
         if(!Transcript.Text.Contains(pc.Name+@"\student",StringComparison.Ordinal))
             throw new InvalidOperationException("Local sign-in did not report the standard account.");
         OpenSettingsClick(this,new RoutedEventArgs());
-        if(Apps.SelectedItem!=SettingsTab||!SettingsAddress.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
-            throw new InvalidOperationException("Control Panel did not show this PC's IPv4 address.");
+        Click(Ethernet0);
+        Click(Ipv4Properties);
+        if(Apps.SelectedItem!=SettingsTab||Ipv4Dialog.Visibility!=Visibility.Visible
+            ||!SettingsAddress.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal)
+            ||!SettingsMask.IsReadOnly||!SettingsGateway.IsReadOnly)
+            throw new InvalidOperationException("IPv4 properties did not show this PC's address as read-only.");
         var dns=pc.Network.Dns;
+        SettingsDns.Text="10.1.2.3";
+        Click(CancelIpv4);
+        if(pc.Network.Dns!=dns||Ipv4Dialog.Visibility==Visibility.Visible||SettingsDns.Text!=dns)
+            throw new InvalidOperationException("Cancel on IPv4 properties saved a DNS change.");
+        Click(Ipv4Properties);
         SettingsDns.Text="10.9.9.9";
         ApplyDnsClick(this,new RoutedEventArgs());
         if(pc.Network.Dns!=dns||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
@@ -293,7 +302,12 @@ public partial class PcWindow : Window
         if(!Transcript.Text.Contains("Created in File Explorer.",StringComparison.Ordinal))
             throw new InvalidOperationException("Terminal did not read the file created in File Explorer.");
         OpenSettingsClick(this,new RoutedEventArgs());
-        if(ApplyDns.IsEnabled)throw new InvalidOperationException("A standard local account could change DNS.");
+        Click(Ethernet0);Click(Ipv4Properties);
+        var held=pc.Network.Dns;
+        SettingsDns.Text="10.8.8.8";
+        Click(ApplyDns);
+        if(!ApplyDns.IsEnabled||pc.Network.Dns!=held||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
+            throw new InvalidOperationException("A standard local account changed DNS from IPv4 properties.");
     }
 
     internal void SmokeBrowser(string target)

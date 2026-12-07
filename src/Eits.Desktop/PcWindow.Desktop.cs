@@ -31,8 +31,35 @@ public partial class PcWindow
     {
         if(!Ready)return;
         OpenApp(SettingsTab);
+        ShowNetworkConnections();
         SettingsDns.Text=pc.Network.Dns;
         SettingsFeedback.Text="";
+    }
+    void ShowNetworkConnections()
+    {
+        NetworkConnections.Visibility=Visibility.Visible;
+        EthernetProperties.Visibility=Ipv4Dialog.Visibility=Visibility.Collapsed;
+    }
+    void EthernetPropertiesClick(object sender,RoutedEventArgs e)
+    {
+        NetworkConnections.Visibility=Visibility.Collapsed;
+        EthernetProperties.Visibility=Visibility.Visible;
+        Ipv4Dialog.Visibility=Visibility.Collapsed;
+    }
+    void Ipv4PropertiesClick(object sender,RoutedEventArgs e)
+    {
+        SettingsDns.Text=pc.Network.Dns;
+        SettingsFeedback.Text="";
+        EthernetProperties.Visibility=Visibility.Collapsed;
+        Ipv4Dialog.Visibility=Visibility.Visible;
+    }
+    void CloseEthernetClick(object sender,RoutedEventArgs e)=>ShowNetworkConnections();
+    void CancelIpv4Click(object sender,RoutedEventArgs e)
+    {
+        SettingsDns.Text=pc.Network.Dns;
+        SettingsFeedback.Text="";
+        EthernetProperties.Visibility=Visibility.Visible;
+        Ipv4Dialog.Visibility=Visibility.Collapsed;
     }
     void ApplyDnsClick(object sender,RoutedEventArgs e)
     {

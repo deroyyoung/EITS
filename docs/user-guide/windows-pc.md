@@ -32,13 +32,13 @@ Enter a lab IP or DNS name (`http://10.77.30.10/`, `http://portal.corp.test/`) a
 Enter the mail server (IP or lab DNS name), **To**, **Subject**, **Message**, then **Send lab mail**; **Refresh inbox** shows newest first. A server administrator must assign this PC a mailbox first.
 
 ## Control Panel
-**Control Panel → Network settings** shows **IPv4**, prefix and gateway (read-only; change those on the topology) and **Simulated DNS server**. **Apply** is offered to every signed-in account. A local `administrator` or a **Domain Admins** member can change DNS. **Dns Admins** manage the DNS server, not this PC's adapter, so that sign-in is refused and the address stays as it was. A standard account is refused the same way.
+**Control Panel** opens **Network Connections**. **Ethernet0 → Properties → Internet Protocol Version 4** shows the IPv4 address, mask, and gateway as read-only (they come from DHCP or the topology). **Preferred DNS server** is the field this PC can change. **OK** is offered to every signed-in account. A local `administrator` or a **Domain Admins** member can change DNS. **Dns Admins** manage the DNS server, not this PC's adapter, so that sign-in is refused and the address stays as it was. A standard account is refused the same way. **Cancel** closes the dialog without saving.
 
 ## Compared with real Windows 11
 | EITS | Real Windows 11 |
 | --- | --- |
 | Terminal | **Windows Terminal** / Command Prompt (only listed commands) |
-| Control Panel → Simulated DNS server | **Settings → Network & internet → Ethernet → DNS server assignment → Edit**, or `ncpa.cpl` → IPv4 properties |
+| Control Panel → Ethernet0 → IPv4 → Preferred DNS server | `ncpa.cpl` → Ethernet → IPv4 properties → Preferred DNS server |
 | `join corp.test` | **Settings → System → About → Domain or workgroup**, `Add-Computer -DomainName corp.test` |
 | Mapped network drives | File Explorer → **This PC**, drives from Group Policy Preferences, `net use` |
 | Sign in with Domain account | Sign-in screen → **Other user** → `CORP\user` |
