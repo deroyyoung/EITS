@@ -63,8 +63,42 @@ public partial class PcWindow
     }
     void ApplyDnsClick(object sender,RoutedEventArgs e)
     {
+        if(!WindowsRights.CanChangeClientDns(lab,pc))
+        {
+            PcUacUser.Text=@".\Administrator";
+            PcUacPassword.Password="";
+            PcUacError.Text="";
+            PcUac.Visibility=Visibility.Visible;
+            return;
+        }
         try { WorkstationAccounts.SetDns(lab,pc,SettingsDns.Text.Trim()); SettingsFeedback.Text="Saved in this simulated PC."; }
         catch(InvalidOperationException ex){SettingsFeedback.Text=ex.Message;}
+    }
+    void PcUacNoClick(object sender,RoutedEventArgs e)
+    {
+        PcUac.Visibility=Visibility.Collapsed;
+        PcUacPassword.Password="";
+        SettingsDns.Text=pc.Network.Dns;
+        SettingsFeedback.Text="DNS changes need an administrator. Nothing was changed.";
+    }
+    void PcUacYesClick(object sender,RoutedEventArgs e)
+    {
+        var session=pc.DesktopSessionId;
+        var signed=pc.SignedIn;
+        var role=pc.LocalRole;
+        var dns=pc.Network.Dns;
+        if(!WorkstationAccounts.ConfirmsLocalAdministrator(pc,PcUacUser.Text,PcUacPassword.Password))
+        {
+            PcUacError.Text=WindowsServices.IncorrectSignIn;
+            PcUacPassword.Password="";
+            return;
+        }
+        PcUac.Visibility=Visibility.Collapsed;
+        PcUacPassword.Password="";
+        SettingsDns.Text=pc.Network.Dns;
+        SettingsFeedback.Text="This sign-in cannot change DNS. Nothing was changed.";
+        if(pc.Network.Dns!=dns||pc.DesktopSessionId!=session||pc.SignedIn!=signed||pc.LocalRole!=role)
+            SettingsFeedback.Text="The simulated prompt changed the PC session.";
     }
 
     void HighlightApp()

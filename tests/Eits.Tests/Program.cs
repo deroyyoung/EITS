@@ -37,6 +37,7 @@ var tests = new (string Name,Action Test)[] {
     ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
     ("a wrong server password starts no session",ServerWrongPasswordStartsNoSession),
     ("simulated elevation checks an administrator and leaves the session",ServerElevationLeavesTheSession),
+    ("a PC UAC password check does not sign the administrator in",PcUacPasswordDoesNotSignIn),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -1986,6 +1987,19 @@ static void ServerElevationLeavesTheSession()
     Eq("std1",srv.SignedIn);Eq(standard,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);
     var text=string.Join("|",lab.Events.Select(e=>e.Message));
     T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));T(!text.Contains(WorkstationAccounts.PracticePassword));
+}
+static void PcUacPasswordDoesNotSignIn()
+{
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,0,0);
+    WorkstationAccounts.SignInLocal(pc,"student",WorkstationAccounts.PracticePassword);
+    var session=pc.DesktopSessionId;
+    T(!WorkstationAccounts.ConfirmsLocalAdministrator(pc,"administrator","Wrong-Pass"));
+    T(WorkstationAccounts.ConfirmsLocalAdministrator(pc,@".\Administrator",WorkstationAccounts.PracticePassword));
+    T(WorkstationAccounts.ConfirmsLocalAdministrator(pc,pc.Name+@"\administrator",WorkstationAccounts.PracticePassword));
+    T(!WorkstationAccounts.ConfirmsLocalAdministrator(pc,"student",WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);Eq(session,pc.DesktopSessionId);
+    Eq("",pc.Network.Dns);
 }
 static void LocalSignInEndsDomainSession()
 {

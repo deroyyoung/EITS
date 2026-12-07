@@ -270,5 +270,24 @@
         <Button x:Name="OpenDrives" Click="OpenDrivesClick" ToolTip="File Explorer" AutomationProperties.Name="File Explorer" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#FFCE78" StrokeThickness="2" Data="{StaticResource FolderGlyph}"/></Button>
       </StackPanel>
     </Border>
+    <Border x:Name="PcUac" Grid.RowSpan="3" Visibility="Collapsed" Background="{StaticResource WorkspaceBlue}">
+      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="20"
+              MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel>
+          <TextBlock Text="User Account Control" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock TextWrapping="Wrap" Margin="0,8,0,8" Text="Do you want to allow this app to make changes to this simulated PC?"/>
+          <TextBlock x:Name="PcUacNotice" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,12"
+                     Text="Simulation only. This does not change your real computer. No leaves DNS as it was. A password does not switch the signed-in account."/>
+          <TextBox x:Name="PcUacUser" Margin="0,0,0,6" AutomationProperties.Name="Administrator user name"/>
+          <PasswordBox x:Name="PcUacPassword" Margin="0,0,0,8" Background="{StaticResource Raised}" Foreground="{StaticResource Text}"
+                       BorderBrush="{StaticResource Stroke}" AutomationProperties.Name="Administrator password"/>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="PcUacYes" Content="Yes" Margin="0,0,8,0" Click="PcUacYesClick" AutomationProperties.Name="Submit administrator credentials"/>
+            <Button x:Name="PcUacNo" Content="No" Click="PcUacNoClick" AutomationProperties.Name="Deny DNS change"/>
+          </StackPanel>
+          <TextBlock x:Name="PcUacError" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource Accent}"/>
+        </StackPanel>
+      </Border>
+    </Border>
   </Grid>
 </Window>

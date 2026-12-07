@@ -256,9 +256,26 @@ public partial class PcWindow : Window
             throw new InvalidOperationException("Cancel on IPv4 properties saved a DNS change.");
         Click(Ipv4Properties);
         SettingsDns.Text="10.9.9.9";
+        var session=pc.DesktopSessionId;
         ApplyDnsClick(this,new RoutedEventArgs());
-        if(pc.Network.Dns!=dns||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
-            throw new InvalidOperationException("A standard account changed DNS or hid the refusal.");
+        if(PcUac.Visibility!=Visibility.Visible||!PcUacNotice.Text.StartsWith("Simulation only",StringComparison.Ordinal))
+            throw new InvalidOperationException("A standard account did not get a simulated UAC prompt.");
+        Click(PcUacNo);
+        if(pc.Network.Dns!=dns||PcUac.Visibility!=Visibility.Collapsed||pc.DesktopSessionId!=session
+            ||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal)
+            ||!SettingsFeedback.Text.Contains("Nothing was changed",StringComparison.Ordinal))
+            throw new InvalidOperationException("Declining UAC changed DNS or hid the refusal.");
+        SettingsDns.Text="10.9.9.9";
+        ApplyDnsClick(this,new RoutedEventArgs());
+        PcUacPassword.Password="not-the-password";
+        Click(PcUacYes);
+        if(PcUac.Visibility!=Visibility.Visible||pc.Network.Dns!=dns)
+            throw new InvalidOperationException("A wrong UAC password changed DNS or left the prompt.");
+        PcUacPassword.Password=WorkstationAccounts.PracticePassword;
+        Click(PcUacYes);
+        if(pc.Network.Dns!=dns||pc.LocalRole!=LocalPcRole.Standard||pc.DesktopSessionId!=session
+            ||PcUac.Visibility!=Visibility.Collapsed||!SettingsFeedback.Text.Contains("Nothing was changed",StringComparison.Ordinal))
+            throw new InvalidOperationException("An administrator password at UAC changed the standard session or DNS.");
         if(DomainOption.IsEnabled)
             throw new InvalidOperationException("Domain sign-in was offered on a PC that is not joined.");
         Execute("ipconfig /renew");
@@ -306,7 +323,8 @@ public partial class PcWindow : Window
         var held=pc.Network.Dns;
         SettingsDns.Text="10.8.8.8";
         Click(ApplyDns);
-        if(!ApplyDns.IsEnabled||pc.Network.Dns!=held||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
+        Click(PcUacNo);
+        if(!ApplyDns.IsEnabled||pc.Network.Dns!=held||PcUac.Visibility!=Visibility.Collapsed)
             throw new InvalidOperationException("A standard local account changed DNS from IPv4 properties.");
     }
 

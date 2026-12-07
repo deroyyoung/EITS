@@ -51,6 +51,17 @@ public static class WorkstationAccounts
         pc.Network.Dns = address;
         lab.Log(pc.Name,"Updated simulated DNS settings.");
     }
+
+    /// <summary>Local administrator password for a simulated PC UAC prompt. It does not sign anyone in.</summary>
+    public static bool ConfirmsLocalAdministrator(Device pc, string? typed, string? password)
+    {
+        if (pc.Kind != DeviceKind.Computer) return false;
+        var name = (typed ?? "").Trim();
+        if (name.StartsWith(@".\", StringComparison.Ordinal)) name = name[2..].Trim();
+        var slash = name.LastIndexOf('\\');
+        if (slash >= 0) name = name[(slash + 1)..].Trim();
+        return name.Equals("administrator", StringComparison.OrdinalIgnoreCase) && password == PracticePassword;
+    }
 }
 
 /// <summary>A bounded in-memory disk. It never interprets a path on the host.</summary>
