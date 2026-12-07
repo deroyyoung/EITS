@@ -211,6 +211,7 @@ public partial class ServerWindow : Window
             ??(fields?rows.FirstOrDefault():null);
         refreshingScopeList=false;
         if(fields)LoadScopeFields((ScopeList.SelectedItem as ScopeRow)?.Scope);
+        LeaseList.Text=WindowsServices.LeaseReport(lab,(ScopeList.SelectedItem as ScopeRow)?.Scope);
     }
     void Refresh(bool scopeFields=false)
     {
@@ -498,6 +499,14 @@ public partial class ServerWindow : Window
         if(server.Server.Scope is not {Start:"10.77.30.100",End:"10.77.30.120"} ||
            !Overview.Text.Contains("Configured · 1 scope(s) · 0 lease(s)",StringComparison.Ordinal))
             throw new InvalidOperationException("The new DHCP scope did not appear in the overview.");
+        if(LeaseList.Text!="No address leases in this scope.")
+            throw new InvalidOperationException("A new scope did not open with an empty lease list.");
+        var client=lab.Add(DeviceKind.Computer,10,10);
+        services.ReserveAddress(server,client,"10.77.30.110");
+        Refresh(true);
+        if(!LeaseList.Text.Contains("10.77.30.110",StringComparison.Ordinal)||!LeaseList.Text.Contains(client.Name,StringComparison.Ordinal)
+            ||!LeaseList.Text.Contains("reservation",StringComparison.Ordinal))
+            throw new InvalidOperationException("Address leases did not show the reservation.");
         NewScopeClick(this,new RoutedEventArgs());
         FirstAddress.Text="10.77.31.100";LastAddress.Text="10.77.31.120";ScopePrefix.Text="24";
         ScopeGateway.Text="10.77.31.1";ScopeDns.Text=server.Network.IPv4;

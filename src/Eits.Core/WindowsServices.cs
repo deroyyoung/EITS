@@ -143,6 +143,18 @@ public sealed partial class WindowsServices
     {
         Server(s); GuardDns(s); s.Server.DnsEnabled = true; lab.Log(s.Name,"Enabled DNS.");
     }
+    public static string LeaseReport(LabState lab, DhcpScope? scope)
+    {
+        if (scope is null) return "Select a scope to see its address leases.";
+        var lines = new List<string>();
+        foreach (var lease in scope.Leases.OrderBy(x => x.Value, StringComparer.Ordinal))
+            lines.Add($"{lease.Value}  {ClientName(lab, lease.Key)}  lease");
+        if (scope.Reservations is not null)
+            foreach (var reserved in scope.Reservations.OrderBy(x => x.Value, StringComparer.Ordinal))
+                lines.Add($"{reserved.Value}  {ClientName(lab, reserved.Key)}  reservation");
+        return lines.Count == 0 ? "No address leases in this scope." : string.Join(Environment.NewLine, lines);
+    }
+    static string ClientName(LabState lab, Guid id) => lab.Devices.FirstOrDefault(d => d.Id == id)?.Name ?? "unknown client";
     public static bool HostAddressMatches(string kind, string address)
     {
         if (!IpMath.Parse(address, out var ip)) return false;

@@ -40,6 +40,7 @@ var tests = new (string Name,Action Test)[] {
     ("a PC UAC password check does not sign the administrator in",PcUacPasswordDoesNotSignIn),
     ("an MMC refusal is the Core message and changes nothing",MmcRefusalIsTheCoreMessage),
     ("a host record type has to match the address family",HostRecordTypeMatchesAddress),
+    ("DHCP address leases list the client and the reservation",DhcpLeaseReportNamesTheClient),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -2031,6 +2032,22 @@ static void HostRecordTypeMatchesAddress()
     T(!WindowsServices.HostAddressMatches("AAAA","10.1.0.10"));
     T(!WindowsServices.HostAddressMatches("A","not-an-address"));
     T(!WindowsServices.HostAddressMatches("CNAME","10.1.0.10"));
+}
+static void DhcpLeaseReportNamesTheClient()
+{
+    var lab=new LabState();
+    var server=lab.Add(DeviceKind.Server,0,0);server.Network.IPv4="10.1.0.10";
+    var pc=lab.Add(DeviceKind.Computer,40,0);pc.Network.IPv4="10.1.0.20";
+    Eq("Select a scope to see its address leases.",WindowsServices.LeaseReport(lab,null));
+    var scope=new DhcpScope{Start="10.1.0.100",End="10.1.0.120",Prefix=24};
+    Eq("No address leases in this scope.",WindowsServices.LeaseReport(lab,scope));
+    scope.Leases[pc.Id]="10.1.0.110";
+    scope.Reservations=new(){{pc.Id,"10.1.0.111"}};
+    var report=WindowsServices.LeaseReport(lab,scope);
+    T(report.Contains("10.1.0.110  "+pc.Name+"  lease",StringComparison.Ordinal));
+    T(report.Contains("10.1.0.111  "+pc.Name+"  reservation",StringComparison.Ordinal));
+    scope.Leases[Guid.NewGuid()]="10.1.0.112";
+    T(WindowsServices.LeaseReport(lab,scope).Contains("10.1.0.112  unknown client  lease",StringComparison.Ordinal));
 }
 static void LocalSignInEndsDomainSession()
 {
