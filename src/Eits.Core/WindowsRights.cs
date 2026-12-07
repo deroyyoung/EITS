@@ -47,16 +47,23 @@ public static class WindowsRights
             throw new InvalidOperationException("Only an administrator can change this PC's DNS settings.");
     }
 
+    public const string AccessDeniedTitle = "Access is denied";
+    public const string ServerDnsRefusal = "DNS changes require a Domain Admins or Dns Admins sign-in. Nothing was changed.";
+    public const string DirectoryRefusal = "Directory changes require a Domain Admins sign-in. Nothing was changed.";
+
+    public static bool IsRefusal(string? message) =>
+        message == ServerDnsRefusal || message == DirectoryRefusal;
+
     public static void RequireServerDns(LabState lab, Device actor)
     {
         if (!CanChangeServerDns(lab, actor))
-            throw new InvalidOperationException("DNS changes require a Domain Admins or Dns Admins sign-in. Nothing was changed.");
+            throw new InvalidOperationException(ServerDnsRefusal);
     }
 
     public static void RequireDirectoryAdmin(LabState lab, Device actor)
     {
         if (!CanAdministerDirectory(lab, actor))
-            throw new InvalidOperationException("Directory changes require a Domain Admins sign-in. Nothing was changed.");
+            throw new InvalidOperationException(DirectoryRefusal);
     }
 
     static bool Member(DirectoryDomain domain, string user, string group) =>

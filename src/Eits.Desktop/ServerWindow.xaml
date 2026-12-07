@@ -307,5 +307,18 @@
         </StackPanel>
       </Border>
     </Border>
+    <Border x:Name="AccessDenied" Grid.RowSpan="4" Visibility="Collapsed" Background="{StaticResource WorkspaceBlue}">
+      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="20"
+              MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel>
+          <TextBlock x:Name="AccessDeniedTitle" Text="Access is denied" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock x:Name="AccessDeniedDetail" TextWrapping="Wrap" Margin="0,8,0,8"/>
+          <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,12"
+                     Text="Simulation only. This MMC action was refused, and the lab was not changed. The server console uses the same check."/>
+          <Button x:Name="AccessDeniedClose" Content="OK" HorizontalAlignment="Right" Click="AccessDeniedCloseClick"
+                  AutomationProperties.Name="Close access denied"/>
+        </StackPanel>
+      </Border>
+    </Border>
   </Grid>
 </Window>
