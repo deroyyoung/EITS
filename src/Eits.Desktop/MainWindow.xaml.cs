@@ -969,6 +969,7 @@ public partial class MainWindow : Window
         var offlineDesktop=new PcWindow(clientLab,offline);
         try { offlineDesktop.SmokePoweredOff(); }
         finally { offlineDesktop.Close(); }
+        SmokeDnsRights();
         savedRevision=lab.Revision;
         SmokeServiceDeskLab();
         SmokeServerWorkspace();
@@ -1205,6 +1206,21 @@ public partial class MainWindow : Window
         if(!engine.Send(a,b.Network.IPv4).Success)throw new InvalidOperationException("Switch workspace left the access VLAN changed after the CLI restored it.");
     }
 
+    void SmokeDnsRights()
+    {
+        var rights=new LabState();
+        var dc=rights.Add(DeviceKind.Server,0,0);dc.Network.IPv4="10.1.0.10";
+        var pc=rights.Add(DeviceKind.Computer,80,0);pc.Network.IPv4="10.1.0.20";pc.Network.Dns="";
+        var svc=new WindowsServices(rights);
+        svc.CreateDomain(dc,"corp.test");
+        svc.AddUser(dc,"admin1","Users","Admin-123!");svc.AddUser(dc,"dns1","Users","Dnsadm-1!");svc.AddUser(dc,"std1","Users","Standard-1!");
+        svc.AddGroup(dc,WindowsRights.DomainAdmins);svc.AddGroup(dc,WindowsRights.DnsAdmins);
+        svc.AddMember(dc,WindowsRights.DomainAdmins,"admin1");svc.AddMember(dc,WindowsRights.DnsAdmins,"dns1");
+        pc.Domain="corp.test";
+        var desktop=new PcWindow(rights,pc);
+        try { desktop.SmokeDnsRights("admin1","std1","dns1",dc.Network.IPv4); }
+        finally { desktop.Close(); }
+    }
     void SmokeServiceDeskLab()
     {
         static void Click(Control control)=>control.RaiseEvent(new RoutedEventArgs(control is MenuItem?MenuItem.ClickEvent:Button.ClickEvent));
