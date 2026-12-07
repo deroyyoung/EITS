@@ -17,7 +17,15 @@ public partial class PcWindow
         if(!DomainOption.IsEnabled && AccountType.SelectedIndex==1)AccountType.SelectedIndex=0;
         UpdateLoginHint();
         RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
-        ApplyDns.IsEnabled=Ready&&pc.LocalRole==LocalPcRole.Administrator;
+        ApplyDns.IsEnabled=Ready;
+        if(SettingsAddress is not null)
+        {
+            string Show(string value)=>value.Length>0?value:"not set";
+            SettingsAddress.Text=$"IPv4 {Show(pc.Network.IPv4)}/{pc.Network.Prefix4}    Gateway {Show(pc.Network.Gateway4)}";
+            SettingsRights.Text=WindowsRights.CanChangeClientDns(lab,pc)
+                ? "This sign-in can change the DNS server. IPv4 address and gateway stay on the topology."
+                : "This sign-in can read these settings. DNS changes need an administrator or Dns Admins, and a refused change is not saved.";
+        }
         UpdateDriveSelection();
     }
 

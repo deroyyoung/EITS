@@ -191,7 +191,11 @@ public partial class ServerWindow : Window
         StartDirectory.IsEnabled=server.Online && createDirectory is not null;
         StartGroupPolicy.IsEnabled=server.Online && createGroupPolicy is not null;
         PromoteDomain.IsEnabled=DomainName.IsEnabled=server.Online&&roles.Directory is null;
-        DnsStatus.Text=roles.DnsEnabled?$"DNS configured · {roles.Records.Count} record(s)":"DNS not configured";
+        var dnsRight=server.SignedIn.Length==0?"The unsigned server console is the local administrator.":
+            WindowsRights.CanChangeServerDns(lab,server)?"This sign-in can edit DNS.":
+            "This sign-in cannot edit DNS. A refused change is not saved.";
+        DnsStatus.Text=(roles.DnsEnabled?$"DNS configured · {roles.Records.Count} record(s)":"DNS not configured")+
+            Environment.NewLine+$"IPv4 {server.Network.IPv4}/{server.Network.Prefix4}. {dnsRight}";
         DnsRecords.Text=roles.Records.Count==0?"No DNS records.":string.Join(Environment.NewLine,
             roles.Records.Select(r=>$"{r.Name}   →   {r.Address}"));
         DhcpStatus.Text=scope is null?"No IPv4 scope configured":
@@ -355,6 +359,14 @@ public partial class ServerWindow : Window
         if(server.Server.Directory?.Name!="corp.test" || PromoteDomain.IsEnabled ||
             !DirectoryRole.Text.Contains("corp.test",StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Server Manager did not promote the simulated domain controller.");
+        services.AddUser(server,"std1","Users","Standard-1!");
+        var records=server.Server.Records.Count;
+        server.Domain="corp.test";server.SignedIn="std1";
+        RecordName.Text="denied.corp.test";RecordAddress.Text="10.77.30.50";
+        Click(AddRecord);
+        if(server.Server.Records.Count!=records||!Feedback.Text.Contains("Nothing was changed",StringComparison.Ordinal))
+            throw new InvalidOperationException("A standard sign-in added a DNS record or hid the refusal.");
+        server.SignedIn="";
     }
 
     internal void SmokeManagementLinks()

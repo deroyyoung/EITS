@@ -178,7 +178,8 @@
         <ContentControl Style="{StaticResource DesktopAppFrame}" Tag="Control Panel">
           <StackPanel Margin="20">
             <TextBlock Text="Network settings" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock Text="Only a local lab administrator can change these settings." TextWrapping="Wrap" Margin="0,8"/>
+            <TextBlock x:Name="SettingsAddress" TextWrapping="Wrap" Margin="0,8,0,4"/>
+            <TextBlock x:Name="SettingsRights" TextWrapping="Wrap" Margin="0,0,0,8"/>
             <TextBlock Text="Simulated DNS server"/>
             <TextBox x:Name="SettingsDns" MaxLength="45" AutomationProperties.Name="Simulated DNS server" Width="250" HorizontalAlignment="Left" Margin="0,4"/>
             <Button x:Name="ApplyDns" Click="ApplyDnsClick" Content="Apply" HorizontalAlignment="Left"/>

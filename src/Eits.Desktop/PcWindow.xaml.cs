@@ -242,6 +242,14 @@ public partial class PcWindow : Window
         Execute("whoami");
         if(!Transcript.Text.Contains(pc.Name+@"\student",StringComparison.Ordinal))
             throw new InvalidOperationException("Local sign-in did not report the standard account.");
+        OpenSettingsClick(this,new RoutedEventArgs());
+        if(Apps.SelectedItem!=SettingsTab||!SettingsAddress.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
+            throw new InvalidOperationException("Control Panel did not show this PC's IPv4 address.");
+        var dns=pc.Network.Dns;
+        SettingsDns.Text="10.9.9.9";
+        ApplyDnsClick(this,new RoutedEventArgs());
+        if(pc.Network.Dns!=dns||!SettingsFeedback.Text.Contains("Dns Admins",StringComparison.Ordinal))
+            throw new InvalidOperationException("A standard account changed DNS or hid the refusal.");
         if(DomainOption.IsEnabled)
             throw new InvalidOperationException("Domain sign-in was offered on a PC that is not joined.");
         Execute("ipconfig /renew");
