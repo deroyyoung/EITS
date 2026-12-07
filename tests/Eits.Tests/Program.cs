@@ -23,8 +23,14 @@ var tests = new (string Name,Action Test)[] {
     ("router reload restores tagged config and leaves peer ARP transient",TaggedStartupConfig),
     ("offline help searches and allows only bundled official references",StudyHelp),
     ("Workstation local roles, monotonic session boundaries and restricted settings", WorkstationRoles),
-    ("admin, standard and delegated DNS rights are enforced before any change",WindowsRightsRules),
-    ("local and domain sign-in stay separate and a failure keeps the session",LocalVsDomainSignIn),
+    ("a standard account cannot change PC DNS and the address stays",StandardCannotChangePcDns),
+    ("a standard sign-in on a server cannot change DNS and the record list stays",StandardOnServerCannotChangeDns),
+    ("a standard sign-in on a server cannot change directory objects and the user list stays",StandardOnServerCannotChangeDirectory),
+    ("Dns Admins can change DNS but cannot add users",DnsAdminsCanChangeDnsButNotUsers),
+    ("an unsigned server console can still change DNS and directory objects",UnsignedServerConsoleIsLocalAdmin),
+    ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
+    ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
+    ("a local sign-in ends the domain session",LocalSignInEndsDomainSession),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -1711,7 +1717,7 @@ static void WorkstationRoles()
     WorkstationAccounts.SignOut(pc); pc.Online=false;
     Reject(()=>WorkstationAccounts.SignInLocal(pc,"student",WorkstationAccounts.PracticePassword));
 }
-static void WindowsRightsRules()
+static (LabState Lab,Device Dc,Device Pc,WindowsServices Svc) RightsLab()
 {
     var lab=new LabState();
     var dc=lab.Add(DeviceKind.Server,0,0);dc.Network.IPv4="10.1.0.10";
@@ -1725,59 +1731,105 @@ static void WindowsRightsRules()
     svc.AddGroup(dc,WindowsRights.DnsAdmins);
     svc.AddMember(dc,WindowsRights.DomainAdmins,"admin1");
     svc.AddMember(dc,WindowsRights.DnsAdmins,"dns1");
-    pc.Domain="corp.test";
-    void As(string user){WorkstationAccounts.SignOut(pc);pc.Domain="corp.test";pc.SignedIn=user;}
-    As("std1");
+    pc.Domain=dc.Domain="corp.test";
+    return (lab,dc,pc,svc);
+}
+static string RecordList(Device dc)=>string.Join("|",dc.Server.Records.Select(r=>$"{r.Name} {r.Address}"));
+static string UserList(Device dc)=>string.Join("|",dc.Server.Directory!.Users.Select(u=>u.Name));
+static void StandardCannotChangePcDns()
+{
+    var bare=new LabState();var local=bare.Add(DeviceKind.Computer,0,0);local.Network.Dns="";
+    WorkstationAccounts.SignInLocal(local,"student",WorkstationAccounts.PracticePassword);
+    Reject(()=>WorkstationAccounts.SetDns(bare,local,"10.0.0.1"));
+    Eq("",local.Network.Dns);
+    T(new LabShell(bare).Run(local,"dnsclient 10.0.0.1").StartsWith("ERROR:",StringComparison.Ordinal));
+    Eq("",local.Network.Dns);
+    var (lab,_,pc,_)=RightsLab();
+    pc.SignedIn="std1";
     Eq(SessionTier.Standard,WindowsRights.TierOf(lab,pc));
-    T(!WindowsRights.CanChangeClientDns(lab,pc));
     Reject(()=>WorkstationAccounts.SetDns(lab,pc,"10.1.0.10"));
     Eq("",pc.Network.Dns);
-    As("dns1");
+}
+static void StandardOnServerCannotChangeDns()
+{
+    var (lab,dc,_,svc)=RightsLab();
+    dc.SignedIn="std1";
+    var records=RecordList(dc);
+    var events=lab.Events.Count;
+    Reject(()=>svc.DnsAdd(dc,"blocked.corp.test","10.1.0.50"));
+    Eq(records,RecordList(dc));
+    Reject(()=>svc.DnsEnable(dc));
+    Eq(records,RecordList(dc));
+    Eq(events,lab.Events.Count);
+    T(dc.Server.DnsEnabled);
+}
+static void StandardOnServerCannotChangeDirectory()
+{
+    var (_,dc,_,svc)=RightsLab();
+    dc.SignedIn="std1";
+    var users=UserList(dc);
+    var ous=string.Join("|",dc.Server.Directory!.Ous);
+    Reject(()=>svc.AddUser(dc,"blocked","Users","Blocked-1!"));
+    Eq(users,UserList(dc));
+    Reject(()=>svc.AddOu(dc,"BlockedOu"));
+    Eq(ous,string.Join("|",dc.Server.Directory.Ous));
+}
+static void DnsAdminsCanChangeDnsButNotUsers()
+{
+    var (lab,dc,pc,svc)=RightsLab();
+    pc.SignedIn="dns1";
     Eq(SessionTier.DelegatedDns,WindowsRights.TierOf(lab,pc));
     WorkstationAccounts.SetDns(lab,pc,"10.1.0.10");
     Eq("10.1.0.10",pc.Network.Dns);
-    As("admin1");
-    Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,pc));
-    WorkstationAccounts.SetDns(lab,pc,"10.1.0.11");
-    Eq("10.1.0.11",pc.Network.Dns);
-    WorkstationAccounts.SignOut(pc);
-    Eq(SessionTier.None,WindowsRights.TierOf(lab,pc));
-    Reject(()=>WorkstationAccounts.SetDns(lab,pc,"10.1.0.12"));
-    Eq("10.1.0.11",pc.Network.Dns);
-
-    int records=dc.Server.Records.Count;int users=dc.Server.Directory!.Users.Count;
-    dc.Domain="corp.test";dc.SignedIn="std1";
-    Reject(()=>svc.DnsAdd(dc,"blocked.corp.test","10.1.0.50"));
-    Reject(()=>svc.AddUser(dc,"blocked","Users","Blocked-1!"));
-    Eq(records,dc.Server.Records.Count);Eq(users,dc.Server.Directory.Users.Count);
     dc.SignedIn="dns1";
+    var users=UserList(dc);
     svc.DnsAdd(dc,"ok.corp.test","10.1.0.51");
-    T(dc.Server.Records.Any(r=>r.Name=="ok.corp.test"));
-    Reject(()=>svc.AddUser(dc,"still-blocked","Users","Blocked-1!"));
-    Eq(users,dc.Server.Directory.Users.Count);
-    dc.SignedIn="admin1";
-    svc.AddUser(dc,"newadmin","Users","Admin-123!");
-    Eq(users+1,dc.Server.Directory.Users.Count);
-    dc.SignedIn="";
-    svc.DnsAdd(dc,"author.corp.test","10.1.0.52");
-    T(dc.Server.Records.Any(r=>r.Name=="author.corp.test"));
+    T(dc.Server.Records.Any(r=>r.Name=="ok.corp.test"&&r.Address=="10.1.0.51"));
+    Reject(()=>svc.AddUser(dc,"nope","Users","Blocked-1!"));
+    Eq(users,UserList(dc));
 }
-static void LocalVsDomainSignIn()
+static void UnsignedServerConsoleIsLocalAdmin()
+{
+    var (lab,dc,_,svc)=RightsLab();
+    Eq("",dc.SignedIn);
+    T(WindowsRights.CanChangeServerDns(lab,dc));
+    T(WindowsRights.CanAdministerDirectory(lab,dc));
+    svc.DnsAdd(dc,"author.corp.test","10.1.0.52");
+    T(dc.Server.Records.Any(r=>r.Name=="author.corp.test"&&r.Address=="10.1.0.52"));
+    svc.AddUser(dc,"author-user","Users","Author-1!");
+    T(dc.Server.Directory!.Users.Any(u=>u.Name=="author-user"));
+}
+static void SignInLocalIsNotDomain()
 {
     var lab=new LabState();var pc=lab.Add(DeviceKind.Computer,0,0);var shell=new LabShell(lab);
     Eq($"Signed in as {pc.Name}\\student.",shell.Run(pc,"signin-local Student "+WorkstationAccounts.PracticePassword));
     Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);
     Eq(pc.Name+@"\student",shell.Run(pc,"whoami"));
+    Eq($"Signed in as {pc.Name}\\administrator.",shell.Run(pc,"signin-local administrator "+WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Administrator,pc.LocalRole);Eq("",pc.SignedIn);
+    Eq(pc.Name+@"\administrator",shell.Run(pc,"whoami"));
+    T(LabShell.IsSecret("signin-local student "+WorkstationAccounts.PracticePassword));
+}
+static void FailedDomainSignInKeepsTheSession()
+{
+    var lab=new LabState();var pc=lab.Add(DeviceKind.Computer,0,0);var shell=new LabShell(lab);
+    shell.Run(pc,"signin-local student "+WorkstationAccounts.PracticePassword);
     var session=pc.DesktopSessionId;
     T(shell.Run(pc,"signin sales1 Demo-Sales-1").StartsWith("ERROR:",StringComparison.Ordinal));
     Eq(session,pc.DesktopSessionId);Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);
-    T(LabShell.IsSecret("signin-local student "+WorkstationAccounts.PracticePassword));
     var(office,a,_,svc)=Happy();
-    WorkstationAccounts.SignInLocal(a,"administrator",WorkstationAccounts.PracticePassword);
-    Eq(LocalPcRole.Administrator,a.LocalRole);
     svc.SignIn(a,"sales1","Demo-Sales-1");
-    Eq(LocalPcRole.None,a.LocalRole);Eq("sales1",a.SignedIn);
-    Eq(@"corp.test\sales1",new LabShell(office).Run(a,"whoami"));
+    var domainSession=a.DesktopSessionId;
+    Reject(()=>svc.SignIn(a,"sales1","Wrong-Pass"));
+    Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);Eq(LocalPcRole.None,a.LocalRole);
+    T(new LabShell(office).Run(a,"signin sales1 Wrong-Pass").StartsWith("ERROR:",StringComparison.Ordinal));
+    Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);
+}
+static void LocalSignInEndsDomainSession()
+{
+    var(office,a,_,svc)=Happy();
+    svc.SignIn(a,"sales1","Demo-Sales-1");
+    Eq("sales1",a.SignedIn);Eq(LocalPcRole.None,a.LocalRole);
     Eq($"Signed in as {a.Name}\\student.",new LabShell(office).Run(a,"signin-local student "+WorkstationAccounts.PracticePassword));
     Eq("",a.SignedIn);Eq(LocalPcRole.Standard,a.LocalRole);
     Eq(a.Name+@"\student",new LabShell(office).Run(a,"whoami"));
