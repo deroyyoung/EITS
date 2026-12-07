@@ -133,15 +133,18 @@ public partial class MainWindow : Window
         ResetLabBrief(); Draw();
         Say($"Opened {lab.Name}.");
     }
+    /// <summary>Smoke substitutes the unsaved-lab question. Null shows the real Yes/No dialog.</summary>
+    Func<bool>? confirmDiscard;
     bool CanReplace()
     {
         var unsaved=lab.Revision!=savedRevision;
-        var confirmed=!unsaved||MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
-            "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+        var confirmed=!unsaved||(confirmDiscard??ConfirmDiscard)();
         return StartHere.AllowReplace(unsaved,confirmed);
     }
+    bool ConfirmDiscard()=>MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
+        "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
     void NewClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(new(),null); }
-    void FirstStepsClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(FirstStepsLab.Id),null); }
+    void FirstStepsClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(StartHere.Open(),null); }
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
     void ConnectivityClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ClientConnectivity),null); }
     void ServicesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.ServiceDesk),null); }
@@ -263,7 +266,7 @@ public partial class MainWindow : Window
     void StartBeginnerLab()
     {
         if(!CanReplace())return;
-        Replace(Exercises.Create(FirstRunTour.LaunchLabId),null);
+        Replace(StartHere.Open(),null);
         besideStudy?.Close();
         // Modeless so the learner can follow the steps while using the lab. Keep it on the owner's monitor.
         var study=new StudyWindow(StudySection.Tutorials){Owner=this};
@@ -1048,18 +1051,34 @@ public partial class MainWindow : Window
         if(!HelpMenu.Items.Contains(StartHereMenuItem)||!DevicesPanelRail.IsAncestorOf(StartHereButton))
             throw new InvalidOperationException("Start Here is missing from Help or the Devices rail.");
         savedRevision=lab.Revision;
-        StartHereMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        confirmDiscard=()=>throw new InvalidOperationException("Start Here asked to discard a saved lab.");
+        try
+        {
+            StartHereMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        }
+        finally{confirmDiscard=null;}
         if(lab.Exercise!=StartHere.LabId||lab.Name!="First Steps"||lab.Devices.Count!=2||lab.Find("PC01") is null||lab.Find("SW01") is null)
             throw new InvalidOperationException("Help → Start Here did not open a fresh First Steps lab.");
+        var kept=lab;
         lab.Touch();
-        if(StartHere.AllowReplace(lab.Revision!=savedRevision,false))
-            throw new InvalidOperationException("Start Here would replace an unsaved lab without confirmation.");
+        int asks=0;
+        confirmDiscard=()=>{asks++;return false;};
+        try
+        {
+            StartHereMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            FirstStepsLabItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            StartHereButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        finally{confirmDiscard=null;}
+        if(asks!=3||!ReferenceEquals(lab,kept))
+            throw new InvalidOperationException("Choosing No did not keep the unsaved lab for every Start Here entry.");
         savedRevision=lab.Revision;
         SetRail(false);
-        if(StartHereButton.Visibility!=Visibility.Visible||!StartHereButton.IsEnabled)
-            throw new InvalidOperationException("Start Here disappeared when the Devices rail collapsed.");
+        if(StartHereButton.Visibility!=Visibility.Visible||!StartHereButton.IsEnabled||StartHereLabel.Text!=StartHere.CollapsedLabel
+           ||StartHereButton.ToolTip as string!=StartHere.Label)
+            throw new InvalidOperationException("The collapsed Devices rail did not keep a readable Start Here button.");
         StartHereButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(lab.Exercise!=StartHere.LabId||lab.Revision!=savedRevision)
+        if(ReferenceEquals(lab,kept)||lab.Exercise!=StartHere.LabId||lab.Revision!=savedRevision)
             throw new InvalidOperationException("The Devices rail Start Here button did not open First Steps.");
         SetRail(true);
     }

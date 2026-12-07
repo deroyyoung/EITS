@@ -2855,6 +2855,8 @@ static void StartHereEntry()
     T(StartHere.AfterTourClosed.Contains("Show tour again",StringComparison.Ordinal));
     T(StartHere.ReturningStatus.Contains("Start Here",StringComparison.Ordinal));
     T(StartHere.FirstRunStatus.Contains("Start Here",StringComparison.Ordinal));
+    Eq("Start",StartHere.CollapsedLabel);
+    T(StartHere.CollapsedLabel.All(char.IsLetter));
     T(FirstRunTour.Steps.Single(x=>x.Id=="help").Body.Contains("Start Here",StringComparison.Ordinal));
 }
 

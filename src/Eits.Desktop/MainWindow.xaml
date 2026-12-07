@@ -154,8 +154,7 @@
             <TextBlock x:Name="RailTitle" Text="DEVICES" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
           </DockPanel>
           <Button x:Name="StartHereButton" DockPanel.Dock="Top" Click="FirstStepsClick" Margin="0,0,0,8"
-                  ToolTip="Open the five-minute First Steps lab. EITS asks before replacing an unsaved lab."
-                  AutomationProperties.Name="Start Here">
+                  ToolTip="Start Here" AutomationProperties.Name="Start Here">
             <TextBlock x:Name="StartHereLabel" Text="Start Here" TextAlignment="Center"/>
           </Button>
           <StackPanel x:Name="RailFooter" DockPanel.Dock="Bottom" Margin="2,8,0,0">

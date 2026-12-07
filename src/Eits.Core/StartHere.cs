@@ -7,6 +7,8 @@ namespace Eits.Core;
 public static class StartHere
 {
     public const string Label = "Start Here";
+    /// <summary>Shown on the collapsed Devices rail. A play triangle read as media, so this stays a word in the app font.</summary>
+    public const string CollapsedLabel = "Start";
     /// <summary>Same lab the tour opens. Change <see cref="FirstRunTour.LaunchLabId"/> if the beginner lab changes.</summary>
     public const string LabId = FirstRunTour.LaunchLabId;
 
