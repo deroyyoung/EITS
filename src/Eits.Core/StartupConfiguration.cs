@@ -5,7 +5,8 @@ namespace Eits.Core;
 
 public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<StaticRoute> Routes,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BridgePriority = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NtpSettings? Ntp = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NtpSettings? Ntp = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyslogSettings? Logging = null);
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
@@ -43,7 +44,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                  SecurePort=Router?null:p.SecurePort,SecureMaximum=Router?null:p.SecureMaximum,SecureViolation=Router?null:p.SecureViolation,
                  SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs]};
         }).ToList();
-        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ntp?.Clone():null);
+        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ntp?.Clone():null,Router?device.Logging?.Clone():null);
     }
     DeviceConfig RequireSaved()
     {
@@ -94,7 +95,8 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 change.Port.SecurePort=change.Config.SecurePort;change.Port.SecureMaximum=change.Config.SecureMaximum;
                 change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;}
         }
-        if(routes is not null){device.Routes=routes;device.Ntp=saved.Ntp?.Clone();new NetworkTime(lab).Restart(device);}
+        if(routes is not null){device.Routes=routes;device.Ntp=saved.Ntp?.Clone();device.Logging=saved.Logging?.Clone();
+            new NetworkTime(lab).Restart(device);new Syslog(lab).Restart(device);}
         else device.BridgePriority=saved.BridgePriority;
         lab.LearnedArp.ClearDevice(device.Id);
         // A reload drops learned secure MACs, violation counts and err-disabled ports, as a real reboot does.
@@ -142,6 +144,11 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             if(ntp.Master is { } stratum)lines.Add(stratum==NtpSettings.DefaultMasterStratum?"ntp master":$"ntp master {stratum}");
             lines.AddRange(ntp.Servers.Select(s=>$"ntp server {s}"));
         }
+        if(cfg.Logging is { } logging)
+        {
+            if(logging.Trap is { } trap)lines.Add($"logging trap {Syslog.LevelName(trap)}");
+            lines.AddRange(logging.Hosts.Select(h=>$"logging host {h}"));
+        }
         lines.Add("end");
         return string.Join("\n",lines);
     }
@@ -169,7 +176,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             !cfg.Hostname.Any(char.IsControl) && cfg.Ports is {Count:<=MaxPorts} && cfg.Routes is {Count:<=MaxRoutes} &&
             (kind==DeviceKind.Router || cfg.Routes.Count==0) &&
             SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
-            NetworkTime.Valid(kind,cfg.Ntp) &&
+            NetworkTime.Valid(kind,cfg.Ntp) && Syslog.Valid(kind,cfg.Logging) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
                 p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
                 SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&

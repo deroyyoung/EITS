@@ -38,6 +38,7 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `dhcp reserve <IPv4> <client>` | Reserve a pool address for a device |
 | `dhcp remove <first IPv4>` / `get-dhcpserverv4scope` | Remove / list scopes |
 | `gpo link <name> <ou> <key> <value>` | Create and link a key/value policy |
+| `syslog` | Router Syslog messages this server collected, newest first |
 | `share add <name>` | Create a share |
 | `acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>` | Set a permission |
 

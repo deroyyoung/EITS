@@ -31,8 +31,8 @@ public sealed class RouterConsole
     public string Help=>mode switch
     {
         Mode.User => "enable | show ip interface brief | show ip route | show clock | show ntp status | show ntp associations | ?",
-        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show clock | show ntp status | show ntp associations | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | ntp server <IPv4> | no ntp server <IPv4> | ntp master [1-15] | no ntp master | exit | end | ?",
+        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show clock | show ntp status | show ntp associations | show logging | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | ntp server <IPv4> | no ntp server <IPv4> | ntp master [1-15] | no ntp master | logging host <IPv4> | no logging host <IPv4> | logging trap <0-7|level> | no logging trap | exit | end | ?",
         _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
              "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | shutdown | no shutdown | exit | end | ?"
     };
@@ -128,6 +128,12 @@ public sealed class RouterConsole
             else local.Enabled=enabled.Value;
         }
         lab.Log(router.Name,$"{port.Alias}: {(network.IPv4==""?"no IPv4 address":$"{network.IPv4}/{network.Prefix4}")}; {((enabled??wasEnabled)?"enabled":"administratively down")}.");
+        if(enabled is { } on && on!=wasEnabled)
+        {
+            var name="GigabitEthernet"+port.Alias[2..];
+            if(!on)new Syslog(lab).Emit(router,"LINK",5,"CHANGED",$"Interface {name}, changed state to administratively down");
+            else new Syslog(lab).Emit(router,"LINK",3,"UPDOWN",$"Interface {name}, changed state to {(Describe(port).LinkUp?"up":"down")}");
+        }
     }
     public void ConfigureInterface(string alias,string address,int prefix,bool enabled)
     {
@@ -237,6 +243,40 @@ public sealed class RouterConsole
         return $"NTP master set at stratum {value}.";
     }
 
+    string Logging(string address,bool remove)
+    {
+        var host=NetworkTime.ValidServer(address)??throw new InvalidOperationException("Enter a unicast IPv4 Syslog collector address.");
+        var logging=router.Logging;
+        if(remove)
+        {
+            if(logging is null || !logging.Hosts.Remove(host))throw new InvalidOperationException("That logging host is not configured.");
+            if(logging.Hosts.Count==0 && logging.Trap is null)router.Logging=null;
+            lab.Log(router.Name,$"Removed logging host {host}.");
+            return "Logging host removed.";
+        }
+        if(logging?.Hosts.Contains(host)==true)return "Logging host set.";
+        if(logging?.Hosts.Count>=SyslogSettings.MaxHosts)throw new InvalidOperationException($"A lab router sends to up to {SyslogSettings.MaxHosts} logging hosts.");
+        (router.Logging??=new()).Hosts.Add(host);
+        lab.Log(router.Name,$"Added logging host {host}.");
+        return "Logging host set.";
+    }
+    string Trap(string? level)
+    {
+        if(level is null)
+        {
+            if(router.Logging?.Trap is null)return "Trap level is already informational.";
+            router.Logging.Trap=null;
+            if(router.Logging.Hosts.Count==0)router.Logging=null;
+            lab.Log(router.Name,"Syslog trap level reset to informational.");
+            return "Trap level reset to informational.";
+        }
+        int value=Syslog.ParseLevel(level);
+        (router.Logging??=new()).Trap=value;
+        lab.Log(router.Name,$"Syslog trap level {Syslog.LevelName(value)}.");
+        return $"Trap level set to {Syslog.LevelName(value)}.";
+    }
+    void ConfiguredFromConsole()=>new Syslog(lab).Emit(router,"SYS",5,"CONFIG_I","Configured from console by console");
+
     public Reply Execute(string line)
     {
         try
@@ -252,8 +292,9 @@ public sealed class RouterConsole
                 case ["enable"] when mode==Mode.User: mode=Mode.Privileged;result="";break;
                 case ["disable"] when mode==Mode.Privileged: mode=Mode.User;result="";break;
                 case ["configure", "terminal"] when mode==Mode.Privileged: mode=Mode.Configuration;result="";break;
-                case ["end"] when mode is Mode.Interface or Mode.Configuration: mode=Mode.Privileged;selected=null;result="";break;
+                case ["end"] when mode is Mode.Interface or Mode.Configuration: mode=Mode.Privileged;selected=null;result="";ConfiguredFromConsole();break;
                 case ["exit"] when mode!=Mode.User:
+                    if(mode==Mode.Configuration)ConfiguredFromConsole();
                     mode=mode switch {Mode.Interface=>Mode.Configuration,Mode.Configuration=>Mode.Privileged,_=>Mode.User};selected=null;result="";break;
                 case ["show","ip","interface","brief"] when mode is Mode.User or Mode.Privileged: result=ShowInterfaces();break;
                 case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
@@ -261,14 +302,24 @@ public sealed class RouterConsole
                 case ["reload"] when mode==Mode.Privileged:
                     result="Reload discards unsaved running settings. To restore startup-config, type reload confirm.";break;
                 case ["reload","confirm"] when mode==Mode.Privileged:
-                    result=startup.Reload();mode=Mode.User;selected=null;break;
+                    result=startup.Reload();mode=Mode.User;selected=null;
+                    new Syslog(lab).Emit(router,"SYS",5,"RESTART","System restarted --");break;
                 case ["show","running-config"] when mode==Mode.Privileged: result=startup.Show(false);break;
                 case ["show","ip","route"] when mode is Mode.User or Mode.Privileged: result=ShowRoutes();break;
                 case ["show","clock"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowClock(router);break;
                 case ["show","ntp","status"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowStatus(router);break;
                 case ["show","ntp","associations"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowAssociations(router);break;
                 case ["clock","set",var time,var first,var second,var year] when mode==Mode.Privileged:
-                    result=new NetworkTime(lab).Set(router,NetworkTime.ParseSet(time,first,second,year));break;
+                    var clocks=new NetworkTime(lab);var before=clocks.Clock(router);
+                    result=clocks.Set(router,NetworkTime.ParseSet(time,first,second,year));
+                    static string Short(DateTimeOffset t)=>t.UtcDateTime.ToString("HH:mm:ss 'UTC' ddd MMM d yyyy",System.Globalization.CultureInfo.InvariantCulture);
+                    new Syslog(lab).Emit(router,"SYS",6,"CLOCKUPDATE",$"System clock has been updated from {Short(before)} to {Short(clocks.Clock(router))}, configured from console by console.");
+                    break;
+                case ["show","logging"] when mode==Mode.Privileged: result=new Syslog(lab).Show(router);break;
+                case ["logging","host",var host] when mode==Mode.Configuration: result=Logging(host,false);break;
+                case ["no","logging","host",var host] when mode==Mode.Configuration: result=Logging(host,true);break;
+                case ["logging","trap",var level] when mode==Mode.Configuration: result=Trap(level);break;
+                case ["no","logging","trap"] when mode==Mode.Configuration: result=Trap(null);break;
                 case ["ntp","server",var server] when mode==Mode.Configuration: result=NtpServer(server,false);break;
                 case ["no","ntp","server",var server] when mode==Mode.Configuration: result=NtpServer(server,true);break;
                 case ["ntp","master"] when mode==Mode.Configuration: result=NtpMaster(null,false);break;

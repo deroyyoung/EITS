@@ -172,6 +172,18 @@ public sealed class NetworkEngine(LabState lab)
         steps.Add(new(PacketStage.Delivered,source.Id,null,$"Reply delivered to {source.Name}."));
         return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {ResponderId=outbound.node.Id, Steps=steps.AsReadOnly()};
     }
+    /// <summary>One-way datagram, such as Syslog over UDP: only the forward path has to work, and no ARP is learned.</summary>
+    internal (Device? Node, string Error, string Origin) Deliver(Device source, IPAddress target, Traffic traffic)
+    {
+        if (!source.Online) return (null, $"{source.Name} is offline.", "");
+        bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
+        var initial = Select(source, target, v6);
+        if (initial is null || !IpMath.Parse(initial.Value.output.Address.Ip(v6), out var origin))
+            return (null, $"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.", "");
+        if (origin.Equals(target)) return (source, "", origin.ToString());
+        var (node, error, _) = Walk(source, origin, target, traffic, [], [], false);
+        return (node, error, origin.ToString());
+    }
     // Unlike a client's initial broadcast, helper traffic is routed. The relay's
     // client-facing IP is the modeled giaddr and the return address for the server.
     internal (Device? Server,string Error,IReadOnlyList<string> Trace) DhcpRelay(Interface relay,IPAddress target)
