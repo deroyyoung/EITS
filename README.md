@@ -21,7 +21,7 @@ The full documentation index is [docs/README.md](docs/README.md).
 
 ## What you can practice
 
-- **Networking:** Ethernet cabling, IPv4 and IPv6 addressing, default gateways, access VLANs and 802.1Q trunks, Rapid Spanning Tree, EtherChannel/LACP port-channels between switches, switch port security, router-on-a-stick, connected and static routes, stateless first-match firewall rules, and step-by-step packet traces.
+- **Networking:** Ethernet cabling, IPv4 and IPv6 addressing, default gateways, access VLANs and 802.1Q trunks, Rapid Spanning Tree, EtherChannel/LACP port-channels between switches, switch port security, router-on-a-stick, connected and static routes, router interface access lists, stateless first-match firewall rules, and step-by-step packet traces.
 - **Windows Server 2022 (simulated):** promote a domain controller, manage users, groups and OUs, DNS A/AAAA records, IPv4 DHCP scopes, reservations and relay, file shares with Share and NTFS permissions, and OU-linked mapped-drive policies.
 - **Windows clients (simulated):** sign-in, a command prompt with familiar commands (`ipconfig`, `ping`, `nslookup`, `gpresult`, `net use` and more), File Explorer, a lab-only web browser and email app.
 - **Help desk skills:** seven guided labs with automatic grading, an offline ticket queue, and a Lab Builder for writing your own graded labs.

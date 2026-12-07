@@ -18,6 +18,12 @@ public record Addressing
     public string Dns { get; set; } = "";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DhcpHelper { get; set; }
+    /// <summary>Router only: the named IPv4 access list applied to traffic arriving on this interface.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AclIn { get; set; }
+    /// <summary>Router only: the named IPv4 access list applied to traffic the router forwards out of this interface.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AclOut { get; set; }
     internal static bool ValidDhcpHelper(string? value)=>value is null ||
         IpMath.Parse(value,out var ip) && ip.AddressFamily==AddressFamily.InterNetwork &&
         ip.GetAddressBytes()[0] is >0 and <224 && !IPAddress.IsLoopback(ip);
@@ -41,6 +47,9 @@ public sealed class Device
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BridgePriority { get; set; }
     public List<FirewallRule> Rules { get; set; } = [];
+    /// <summary>Router named IPv4 access lists; null when none are defined.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AccessList>? AccessLists { get; set; }
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
     [JsonIgnore] public string SignedIn { get; set; } = "";
@@ -123,6 +132,8 @@ public sealed class LabState
     [JsonIgnore] internal ArpCache LearnedArp { get; } = new();
     /// <summary>Port-security runtime state (learned MACs, violation counts, err-disabled ports); never saved.</summary>
     [JsonIgnore] internal Dictionary<(Guid Switch, Guid Cable), PortSecurity.State> SecureStates { get; } = [];
+    /// <summary>Runtime ACL match counters, keyed by router, list name (upper case) and sequence number.</summary>
+    [JsonIgnore] internal Dictionary<(Guid Router, string List, int Sequence), long> AclMatches { get; } = [];
     [JsonIgnore] public int Revision { get; private set; }
     public Device? Find(string name) => Devices.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Device Get(Guid id) => Devices.First(d => d.Id == id);

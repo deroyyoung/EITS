@@ -194,11 +194,16 @@ public sealed class NetworkEngine(LabState lab)
         var visited = new HashSet<Guid>();
         bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
         string resolution = v6 ? "Neighbor Discovery" : "ARP";
+        // Router access lists only count matches for committed console traffic, like port security learning.
+        var acl = new RouterAcl(lab);
         for (int hop = 0; hop < 24; hop++)
         {
             if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id);
             var selection = Select(current, target, v6);
             if (selection is not { } route) return (null, $"{current.Name} has no route to {target}.",current.Id);
+            // An outbound list filters traffic the router forwards, not traffic it sends itself.
+            if (hop > 0 && acl.Check(route.output, AdapterName(route.output), false, origin, target, learnArp, trace) is { } outDenied)
+                return (null, outDenied, current.Id);
             steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
             var blocked = new List<string>();
             var candidates = Neighbors(route.output, learnArp, blocked).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next)).Take(2).ToArray();
@@ -217,6 +222,9 @@ public sealed class NetworkEngine(LabState lab)
             // A gateway owns every address on its active ports, not only the one facing the sender.
             bool delivered = route.next.Equals(target) || Interfaces(current).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target));
             if (!delivered && !current.IsGateway) return (null, $"{current.Name} cannot forward packets.",current.Id);
+            // An inbound list filters traffic to the router itself as well as traffic through it.
+            if (acl.Check(next.Interface, AdapterName(next.Interface), true, origin, target, learnArp, trace) is { } inDenied)
+                return (null, inDenied, current.Id);
             // Firewall rules filter traffic to the firewall itself as well as traffic through it.
             if (current.Kind == DeviceKind.Firewall)
             {
