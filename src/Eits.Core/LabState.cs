@@ -40,6 +40,12 @@ public sealed class Device
     /// <summary>Switch spanning-tree bridge priority; null means the default 32768.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BridgePriority { get; set; }
+    /// <summary>Switch global <c>ip dhcp snooping</c>: true when on; null when off.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DhcpSnooping { get; set; }
+    /// <summary>VLANs listed with <c>ip dhcp snooping vlan</c>; null when none. Snooping acts only when it is also on globally.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? SnoopingVlans { get; set; }
     public List<FirewallRule> Rules { get; set; } = [];
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
@@ -89,6 +95,9 @@ public sealed class Port
     /// <summary>Statically configured secure MACs, in the dashed upper-case form ipconfig shows; null when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? SecureMacs { get; set; }
+    /// <summary>Switch port <c>ip dhcp snooping trust</c>: true when trusted; null means untrusted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SnoopingTrust { get; set; }
 }
 public sealed class Link
 {
@@ -123,6 +132,8 @@ public sealed class LabState
     [JsonIgnore] internal ArpCache LearnedArp { get; } = new();
     /// <summary>Port-security runtime state (learned MACs, violation counts, err-disabled ports); never saved.</summary>
     [JsonIgnore] internal Dictionary<(Guid Switch, Guid Cable), PortSecurity.State> SecureStates { get; } = [];
+    /// <summary>DHCP snooping bindings learned from acknowledged leases; never saved, like a switch without a binding database.</summary>
+    [JsonIgnore] internal List<DhcpSnooping.Binding> SnoopingBindings { get; } = [];
     [JsonIgnore] public int Revision { get; private set; }
     public Device? Find(string name) => Devices.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Device Get(Guid id) => Devices.First(d => d.Id == id);

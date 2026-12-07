@@ -4,7 +4,9 @@ using System.Text.Json.Serialization;
 namespace Eits.Core;
 
 public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<StaticRoute> Routes,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BridgePriority = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BridgePriority = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? DhcpSnooping = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<int>? SnoopingVlans = null);
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
@@ -14,7 +16,8 @@ public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SecurePort = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SecureMaximum = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SecurityViolation? SecureViolation = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SecureMacs = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SecureMacs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SnoopingTrust = null);
 
 /// <summary>Lab-only device startup configuration. Copies administrative settings, not live topology or sessions.</summary>
 public sealed class StartupConfiguration(LabState lab,Device device)
@@ -40,9 +43,10 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 Router?null:p.StpCost,Router?null:p.StpPriority)
                 {ChannelGroup=Router?null:p.ChannelGroup,ChannelMode=Router?null:p.ChannelMode,
                  SecurePort=Router?null:p.SecurePort,SecureMaximum=Router?null:p.SecureMaximum,SecureViolation=Router?null:p.SecureViolation,
-                 SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs]};
+                 SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs],SnoopingTrust=Router?null:p.SnoopingTrust};
         }).ToList();
-        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority);
+        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,
+            Router?null:device.DhcpSnooping,Router||device.SnoopingVlans is null?null:[..device.SnoopingVlans]);
     }
     DeviceConfig RequireSaved()
     {
@@ -91,10 +95,18 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             if(!Router){change.Port.StpCost=change.Config.StpCost;change.Port.StpPriority=change.Config.StpPriority;
                 change.Port.ChannelGroup=change.Config.ChannelGroup;change.Port.ChannelMode=change.Config.ChannelMode;
                 change.Port.SecurePort=change.Config.SecurePort;change.Port.SecureMaximum=change.Config.SecureMaximum;
-                change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;}
+                change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;
+                change.Port.SnoopingTrust=change.Config.SnoopingTrust;}
         }
         if(routes is not null)device.Routes=routes;
-        else device.BridgePriority=saved.BridgePriority;
+        else
+        {
+            device.BridgePriority=saved.BridgePriority;
+            device.DhcpSnooping=saved.DhcpSnooping;
+            device.SnoopingVlans=saved.SnoopingVlans is { } vlans?[..vlans]:null;
+            // A reboot starts with an empty binding table; clients rebuild it when they renew.
+            new DhcpSnooping(lab).Clear(device);
+        }
         lab.LearnedArp.ClearDevice(device.Id);
         // A reload drops learned secure MACs, violation counts and err-disabled ports, as a real reboot does.
         foreach(var key in lab.SecureStates.Keys.Where(k=>k.Switch==device.Id).ToArray())lab.SecureStates.Remove(key);
@@ -109,6 +121,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         var aliases=links.Select((l,i)=>(l.Id,Alias:Router?$"Gi0/{i}":$"Gi1/0/{i+1}")).ToDictionary(l=>l.Id,l=>l.Alias);
         var lines=new List<string>{$"hostname {cfg.Hostname}","!"};
         if(cfg.BridgePriority is { } bridge){lines.Add($"spanning-tree priority {bridge}");lines.Add("!");}
+        AddSnooping(lines,cfg.DhcpSnooping,cfg.SnoopingVlans);
         foreach(var p in cfg.Ports)
         {
             lines.Add(aliases.TryGetValue(p.LinkId,out var alias)?$"interface {alias}":$"! Removed cable {p.LinkId}");
@@ -120,6 +133,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 if(p.StpPriority is { } priority)lines.Add($" spanning-tree port-priority {priority}");
                 if(p.ChannelGroup is { } group)lines.Add($" channel-group {group} mode {p.ChannelMode.ToString()!.ToLowerInvariant()}");
                 AddSecurity(lines,p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs);
+                if(p.SnoopingTrust==true)lines.Add(" ip dhcp snooping trust");
             }
             AddAddress(lines,p.Network);
             lines.Add(p.Enabled?" no shutdown":" shutdown");
@@ -147,6 +161,13 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         if(violation is { } mode)lines.Add($" switchport port-security violation {PortSecurity.Name(mode)}");
         foreach(var mac in macs??[])lines.Add($" switchport port-security mac-address {PortSecurity.Dotted(mac)}");
     }
+    /// <summary>Global DHCP snooping lines in IOS order, shared with show running-config.</summary>
+    internal static void AddSnooping(List<string> lines,bool? enabled,List<int>? vlans)
+    {
+        if(vlans is {Count:>0})lines.Add($"ip dhcp snooping vlan {SwitchConsole.Format(vlans)}");
+        if(enabled==true)lines.Add("ip dhcp snooping");
+        if(vlans is {Count:>0}||enabled==true)lines.Add("!");
+    }
     static void AddAddress(List<string> lines,Addressing network)
     {
         if(network.IPv4.Length>0)lines.Add($" ip address {network.IPv4}/{network.Prefix4}");
@@ -163,11 +184,13 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             !cfg.Hostname.Any(char.IsControl) && cfg.Ports is {Count:<=MaxPorts} && cfg.Routes is {Count:<=MaxRoutes} &&
             (kind==DeviceKind.Router || cfg.Routes.Count==0) &&
             SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
+            DhcpSnooping.Valid(cfg.DhcpSnooping,cfg.SnoopingVlans,kind==DeviceKind.Switch) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
                 p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
                 SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&
                 (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null) &&
-                p.TaggedVlans is not null && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,kind==DeviceKind.Switch)) &&
+                p.TaggedVlans is not null && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,kind==DeviceKind.Switch) &&
+                DhcpSnooping.ValidTrust(p.SnoopingTrust,kind==DeviceKind.Switch)) &&
             cfg.Ports.Select(p=>p.LinkId).Distinct().Count()==cfg.Ports.Count &&
             EtherChannel.ValidPorts(cfg.Ports.Select(p=>(p.ChannelGroup,p.ChannelMode)),kind==DeviceKind.Switch) &&
             cfg.Routes.All(r=>r is not null && r.Network is not null && r.NextHop is not null &&

@@ -58,6 +58,9 @@ var tests = new (string Name,Action Test)[] {
     ("port security restrict, protect, static addresses and maximum behave like IOS",PortSecurityModes),
     ("port security CLI rejects trunks, port-channels and bad addresses without changing the lab",PortSecurityRejects),
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
+    ("DHCP snooping drops a rogue server's offers on untrusted ports and learns bindings for trusted leases",DhcpSnoopingBlocksRogueServer),
+    ("DHCP snooping checks relayed replies on the client-side and server-side switches",DhcpSnoopingRelayPaths),
+    ("DHCP snooping saves to running and startup config, survives reload and reopen, and rejects malformed files",DhcpSnoopingConfigAndFiles),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
@@ -116,6 +119,11 @@ static void Eq<TValue>(TValue expected,TValue actual){if(!EqualityComparer<TValu
 static void Reject(Action a)
 {
     try{a();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException or JsonException or ArgumentException){return;}
+    throw new Exception("Expected rejection.");
+}
+static string Rejected(Action a)
+{
+    try{a();}catch(InvalidOperationException e){return e.Message;}
     throw new Exception("Expected rejection.");
 }
 
@@ -2596,6 +2604,164 @@ static void PortSecurityPersistence()
     // Enum values must be one declared name, not a number.
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"1\"")));
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"Restrict, Shutdown\"")));
+}
+// --- DHCP snooping (#54) ---
+static (LabState l,Device sw,Device legit,Device rogue,Device pc) SnoopLab()
+{
+    // SRV01 on Gi1/0/1 is the real DHCP server; SRV02 on Gi1/0/2 is a rogue one; PC01 on Gi1/0/3. All VLAN 1.
+    var l=new LabState();
+    var sw=l.Add(DeviceKind.Switch,0,0);
+    var legit=l.Add(DeviceKind.Server,0,0);legit.Network.IPv4="10.54.1.10";l.Connect(legit,sw);
+    var rogue=l.Add(DeviceKind.Server,0,0);rogue.Network.IPv4="10.54.1.20";l.Connect(rogue,sw);
+    var pc=l.Add(DeviceKind.Computer,0,0);l.Connect(pc,sw);
+    var svc=new WindowsServices(l);
+    svc.SetScope(legit,"10.54.1.100","10.54.1.110",24,"10.54.1.1","10.54.1.10");
+    svc.SetScope(rogue,"10.54.1.200","10.54.1.210",24,"10.54.1.20","10.54.1.20");
+    return(l,sw,legit,rogue,pc);
+}
+static string Bindings(LabState l,Device sw)=>Cli(l,sw,"show ip dhcp snooping binding")[0];
+static void DhcpSnoopingBlocksRogueServer()
+{
+    var(l,sw,legit,rogue,pc)=SnoopLab();
+    var svc=new WindowsServices(l);
+    // Without snooping both servers answer the broadcast.
+    T(Rejected(()=>svc.Renew(pc)).Contains("Multiple DHCP offers"));
+    T(Cli(l,sw,"show ip dhcp snooping")[0].StartsWith("Switch DHCP snooping is disabled"));
+    // Snooping on VLAN 1 with every port untrusted drops both servers' offers.
+    var on=Cli(l,sw,"enable","configure terminal","ip dhcp snooping vlan 1","ip dhcp snooping","end");
+    T(on[3].Contains("on for VLAN 1"),on[3]);
+    var none=Rejected(()=>svc.Renew(pc));
+    T(none.Contains($"dropped the reply from {legit.Name} on untrusted port Gi1/0/1 (VLAN 1)")&&none.Contains("Gi1/0/2"),none);
+    Eq("",pc.Network.IPv4);
+    // Trusting the real server's port lets only its offer through.
+    Cli(l,sw,"enable","configure terminal","interface Gi1/0/1","ip dhcp snooping trust","end");
+    var lease=svc.AcquireLease(pc);
+    Eq("10.54.1.100",lease.Address);
+    T(lease.Trace.Any(t=>t.Contains($"dropped the reply from {rogue.Name} on untrusted port Gi1/0/2")),string.Join("\n",lease.Trace));
+    Eq(0,rogue.Server.DhcpScopes.Single().Leases.Count);
+    var show=Cli(l,sw,"show ip dhcp snooping")[0];
+    T(show.Contains("operational on following VLANs:\n1")&&show.Contains("Gi1/0/1                    yes")&&!show.Contains("Gi1/0/2"),show);
+    // The lease is learned as a binding on the client's port, with the adapter MAC.
+    var table=Bindings(l,sw);
+    T(table.Contains(Mac(pc).Replace('-',':'))&&table.Contains("10.54.1.100")&&table.Contains("infinite")&&
+      table.Contains("Gi1/0/3")&&table.Contains("Total number of bindings: 1"),table);
+    // The shell reports the drop too, and a second renew keeps one binding.
+    T(new LabShell(l).Run(pc,"ipconfig /renew").StartsWith("DHCP lease: 10.54.1.100",StringComparison.Ordinal));
+    T(Bindings(l,sw).Contains("Total number of bindings: 1"));
+    // A binding the client no longer holds is pruned.
+    pc.Network.IPv4="";
+    T(Bindings(l,sw).Contains("Total number of bindings: 0"),Bindings(l,sw));
+    Eq("10.54.1.100",svc.Renew(pc));
+    // A VLAN that is not listed is not checked.
+    Cli(l,sw,"enable","configure terminal","ip dhcp snooping vlan 20","no ip dhcp snooping vlan 1","end");
+    T(Bindings(l,sw).Contains("Total number of bindings: 0"));
+    T(Rejected(()=>svc.Renew(pc)).Contains("Multiple DHCP offers"));
+    Cli(l,sw,"enable","configure terminal","ip dhcp snooping vlan 1","end");
+    Eq("10.54.1.100",svc.Renew(pc));
+    // Turning snooping off clears the table, keeps VLAN and trust settings, and both servers answer again.
+    var off=Cli(l,sw,"enable","configure terminal","no ip dhcp snooping","end");
+    T(off[2].Contains("binding table was cleared"),off[2]);
+    T(Bindings(l,sw).Contains("Total number of bindings: 0"));
+    T(Rejected(()=>svc.Renew(pc)).Contains("Multiple DHCP offers"));
+    Eq(true,l.Links[0].At(sw.Id).SnoopingTrust);
+    // Untrusting the port blocks the real server again.
+    Cli(l,sw,"enable","configure terminal","ip dhcp snooping","interface Gi1/0/1","no ip dhcp snooping trust","end");
+    Eq(null,l.Links[0].At(sw.Id).SnoopingTrust);
+    T(Rejected(()=>svc.Renew(pc)).Contains("untrusted port Gi1/0/1"));
+}
+static void DhcpSnoopingRelayPaths()
+{
+    // PC01 -- SW01 -- R01 (helper) -- SW02 -- SRV01: snooping on either switch checks the port the reply enters by.
+    var l=new LabState();
+    var pc=l.Add(DeviceKind.Computer,0,0);var sw1=l.Add(DeviceKind.Switch,0,0);var r=l.Add(DeviceKind.Router,0,0);
+    var sw2=l.Add(DeviceKind.Switch,0,0);var srv=l.Add(DeviceKind.Server,0,0);
+    l.Connect(sw1,r);l.Connect(pc,sw1);l.Connect(r,sw2);l.Connect(sw2,srv);
+    var rc=new RouterConsole(l,r);
+    foreach(var cmd in new[]{"enable","configure terminal","interface Gi0/0","ip address 10.54.10.1 /24","ip helper-address 10.54.30.10",
+        "interface Gi0/1","ip address 10.54.30.1 /24","end"})T(rc.Execute(cmd).Succeeded,cmd);
+    srv.Network.IPv4="10.54.30.10";srv.Network.Gateway4="10.54.30.1";
+    var svc=new WindowsServices(l);
+    svc.SetScope(srv,"10.54.10.100","10.54.10.110",24,"10.54.10.1","");
+    // Client side: the relay's reply enters SW01 on the router-facing port Gi1/0/1.
+    Cli(l,sw1,"enable","configure terminal","ip dhcp snooping vlan 1","ip dhcp snooping","end");
+    var drop=Rejected(()=>svc.Renew(pc));
+    T(drop.Contains($"{sw1.Name}: DHCP snooping dropped the reply from {r.Name} on untrusted port Gi1/0/1 (VLAN 1)"),drop);
+    Cli(l,sw1,"enable","configure terminal","interface Gi1/0/1","ip dhcp snooping trust","end");
+    var lease=svc.AcquireLease(pc);
+    T(lease.Relayed);Eq("10.54.10.100",lease.Address);
+    T(Bindings(l,sw1).Contains("Gi1/0/2")&&Bindings(l,sw1).Contains("Total number of bindings: 1"),Bindings(l,sw1));
+    // Server side: SW02 sees the server's reply on its server port Gi1/0/2 and drops it until trusted.
+    Cli(l,sw2,"enable","configure terminal","ip dhcp snooping vlan 1","ip dhcp snooping","end");
+    drop=Rejected(()=>svc.Renew(pc));
+    T(drop.Contains($"{sw2.Name}: DHCP snooping dropped the reply from {srv.Name} on untrusted port Gi1/0/2 (VLAN 1)"),drop);
+    Cli(l,sw2,"enable","configure terminal","interface Gi1/0/2","ip dhcp snooping trust","end");
+    Eq("10.54.10.100",svc.Renew(pc));
+    // The relayed lease is learned on SW01 only; SW02 never sees the client's frames.
+    T(Bindings(l,sw2).Contains("Total number of bindings: 0"),Bindings(l,sw2));
+}
+static void DhcpSnoopingConfigAndFiles()
+{
+    var(l,sw,legit,rogue,pc)=SnoopLab();
+    var cli=Cli(l,sw,"enable","configure terminal","ip dhcp snooping vlan 1,10-12","ip dhcp snooping","interface Gi1/0/1","ip dhcp snooping trust","end",
+        "show running-config");
+    var running=cli[^1];
+    T(running.Contains("ip dhcp snooping vlan 1,10-12\nip dhcp snooping\n!")&&running.Contains("interface Gi1/0/1\n")&&
+      running.Contains(" ip dhcp snooping trust"),running);
+    Eq("10.54.1.100",new WindowsServices(l).Renew(pc));
+    // Startup-config saves it; reload restores it and starts with an empty binding table.
+    var saved=Cli(l,sw,"enable","copy running-config startup-config","show startup-config")[2];
+    T(saved.Contains("ip dhcp snooping vlan 1,10-12")&&saved.Contains("ip dhcp snooping\n")&&saved.Contains(" ip dhcp snooping trust"),saved);
+    Cli(l,sw,"enable","configure terminal","no ip dhcp snooping","no ip dhcp snooping vlan 1-12","interface Gi1/0/1","no ip dhcp snooping trust","end");
+    T(!Cli(l,sw,"enable","show running-config")[1].Contains("snooping"));
+    T(Rejected(()=>new WindowsServices(l).Renew(pc)).Contains("Multiple DHCP offers"));
+    T(Cli(l,sw,"enable","reload confirm")[1].Contains("Restored"));
+    Eq(true,sw.DhcpSnooping);T(sw.SnoopingVlans!.SequenceEqual([1,10,11,12]));Eq(true,l.Links[0].At(sw.Id).SnoopingTrust);
+    T(Bindings(l,sw).Contains("Total number of bindings: 0"));
+    Eq("10.54.1.100",new WindowsServices(l).Renew(pc));
+    T(Bindings(l,sw).Contains("Total number of bindings: 1"));
+    Cli(l,sw,"enable","reload confirm");
+    T(Bindings(l,sw).Contains("Total number of bindings: 0"),Bindings(l,sw));
+    Eq("10.54.1.100",new WindowsServices(l).Renew(pc));
+    // Save and reopen keeps the settings; bindings are runtime state and are not saved.
+    var text=Persistence.Encode(l);
+    T(text.Contains("\"DhcpSnooping\": true")&&text.Contains("\"SnoopingTrust\": true")&&!text.Contains("SnoopingBindings"),text);
+    var copy=Persistence.Decode(text);var csw=copy.Get(sw.Id);
+    Eq(true,csw.DhcpSnooping);T(csw.SnoopingVlans!.SequenceEqual([1,10,11,12]));Eq(true,copy.Links[0].At(sw.Id).SnoopingTrust);
+    T(Bindings(copy,csw).Contains("Total number of bindings: 0"));
+    Eq("10.54.1.100",new WindowsServices(copy).Renew(copy.Get(pc.Id)));
+    T(Bindings(copy,csw).Contains("Total number of bindings: 1"));
+    // A lab that never used snooping writes none of the new fields.
+    var plain=Persistence.Encode(SnoopLab().l);
+    T(!plain.Contains("Snooping"),plain);
+    // CLI errors.
+    var c=new SwitchConsole(l,sw);
+    foreach(var line in new[]{"enable","configure terminal"})T(c.Execute(line).Succeeded);
+    T(!c.Execute("ip dhcp snooping vlan 0").Succeeded);T(!c.Execute("ip dhcp snooping vlan 4095").Succeeded);
+    T(!c.Execute("ip dhcp snooping trust").Succeeded);
+    T(c.Execute("no ip dhcp snooping").Succeeded);T(!c.Execute("no ip dhcp snooping").Succeeded);
+    T(c.Execute("no ip dhcp snooping vlan 1-12").Succeeded);T(!c.Execute("no ip dhcp snooping vlan 1").Succeeded);
+    Eq(null,sw.SnoopingVlans);
+    T(c.Execute("ip dhcp snooping").Text.Contains("no VLANs are listed"));
+    // Bad lab files are rejected when opened.
+    void Bad(Action<LabState,Device> edit)
+    {
+        var(lab,s,_,_,_)=SnoopLab();
+        Cli(lab,s,"enable","configure terminal","ip dhcp snooping vlan 1","ip dhcp snooping","interface Gi1/0/1","ip dhcp snooping trust","end");
+        Persistence.Decode(Persistence.Encode(lab));
+        edit(lab,s);
+        Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    }
+    Bad((_,s)=>s.DhcpSnooping=false);
+    Bad((_,s)=>s.SnoopingVlans=[]);
+    Bad((_,s)=>s.SnoopingVlans=[0]);Bad((_,s)=>s.SnoopingVlans=[4095]);Bad((_,s)=>s.SnoopingVlans=[1,1]);
+    Bad((_,s)=>s.SnoopingVlans=Enumerable.Range(1,DhcpSnooping.MaxVlans+1).ToList());
+    Bad((lab,s)=>lab.Links[0].At(s.Id).SnoopingTrust=false);
+    Bad((lab,_)=>{var srv=lab.Devices.First(d=>d.Kind==DeviceKind.Server);lab.Links.First(k=>k.Has(srv.Id)).At(srv.Id).SnoopingTrust=true;});
+    Bad((lab,_)=>{var srv=lab.Devices.First(d=>d.Kind==DeviceKind.Server);srv.DhcpSnooping=true;});
+    Bad((lab,_)=>{var srv=lab.Devices.First(d=>d.Kind==DeviceKind.Server);srv.SnoopingVlans=[1];});
+    Bad((lab,s)=>s.StartupConfig=new(s.Name,[],[],null,false));
+    Bad((lab,s)=>s.StartupConfig=new(s.Name,[],[],null,true,[0]));
+    Bad((lab,s)=>s.StartupConfig=new(s.Name,[new(lab.Links[0].Id,true,1,[],new()){SnoopingTrust=false}],[]));
 }
 static void CableInspectorKeepsSettings()
 {

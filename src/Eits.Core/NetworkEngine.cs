@@ -4,7 +4,7 @@ using System.Net.Sockets;
 namespace Eits.Core;
 
 public enum PacketStage { Origin, Resolution, Switch, Receive, Forward, Reply, Delivered, Failed }
-public record PacketStep(PacketStage Stage, Guid? DeviceId, Guid? CableId, string Description);
+public record PacketStep(PacketStage Stage, Guid? DeviceId, Guid? CableId, string Description, int? Vlan = null);
 public record PacketResult(bool Success, string Message, IReadOnlyList<string> Trace)
 {
     public Guid? ResponderId { get; init; }
@@ -14,7 +14,8 @@ public record PacketResult(bool Success, string Message, IReadOnlyList<string> T
 public sealed class NetworkEngine(LabState lab)
 {
     public record Interface(Device Device, Link? Cable, Addressing Address, int? Vlan = null);
-    public record FrameStep(Guid DeviceId, Guid CableId, string Label);
+    /// <param name="Vlan">For a switch: the VLAN the frame is in there. Null for the end device.</param>
+    public record FrameStep(Guid DeviceId, Guid CableId, string Label, int? Vlan = null);
     public record L2Hop(Interface Interface, IReadOnlyList<FrameStep> Path);
     public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
         d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).SelectMany(l => PortInterfaces(d,l))
@@ -115,7 +116,7 @@ public sealed class NetworkEngine(LabState lab)
             }
             if (!seen.Add((next.Id, vlan))) continue;
             var label = port.ChannelGroup is int group ? $"{next.Name} [VLAN {vlan}, Po{group}]" : $"{next.Name} [VLAN {vlan}]";
-            var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,label)).ToArray();
+            var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,label,vlan)).ToArray();
             foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l)))
             {
                 // A cable with an err-disabled switch port at either end is down; say why rather than dropping the frame silently.
@@ -184,9 +185,19 @@ public sealed class NetworkEngine(LabState lab)
         if(peer.Kind!=DeviceKind.Server || peer.Network.IPv4!=target.ToString())
             return (null,"Helper destination is not a simulated DHCP server.",trace);
         trace.Add($"DHCP reply from {peer.Name} to relay {giaddr}.");
-        var (reply,replyError,_)=Walk(peer,target,giaddr,Traffic.Dhcp,trace,[],false);
-        return reply==relay.Device ? (peer,"",trace) :
-            (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
+        var replySteps=new List<PacketStep>();
+        var (reply,replyError,_)=Walk(peer,target,giaddr,Traffic.Dhcp,trace,replySteps,false);
+        if(reply!=relay.Device)
+            return (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
+        // Each switch step records the port the server's reply entered by, so snooping can check it is trusted.
+        var snooping=new DhcpSnooping(lab);
+        foreach(var step in replySteps.Where(s=>s.Stage==PacketStage.Switch&&s.DeviceId is not null&&s.CableId is not null&&s.Vlan is not null))
+            if(snooping.Drop(lab.Get(step.DeviceId!.Value),step.CableId!.Value,step.Vlan!.Value,peer.Name) is { } dropped)
+            {
+                trace.Add(dropped);
+                return (null,dropped,trace);
+            }
+        return (peer,"",trace);
     }
     (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp)
     {
@@ -213,7 +224,7 @@ public sealed class NetworkEngine(LabState lab)
             trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path.Select(h=>h.Label))}");
             current = next.Interface.Device;
             foreach (var stage in next.Path)
-                steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label));
+                steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label,stage.Vlan));
             // A gateway owns every address on its active ports, not only the one facing the sender.
             bool delivered = route.next.Equals(target) || Interfaces(current).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target));
             if (!delivered && !current.IsGateway) return (null, $"{current.Name} cannot forward packets.",current.Id);
