@@ -49,9 +49,10 @@ public static class FirstStepsLab
             new NetworkEngine(lab).Send(first,Pc2Ip) is {Success:true} p&&p.ResponderId==second!.Id;
         // A ping typed in the Console or sent from Packet trace is logged under the source's name.
         // Only a successful reply from PC02's address counts; a PASS to another host must not complete the lab.
+        // Match the whole "replied from <address>." suffix so 10.77.1.200 (or .201...) is not read as 10.77.1.20.
         bool Pinged=first is not null&&lab.Events.Any(e=>e.Source==first.Name&&
             e.Message.StartsWith("PASS",StringComparison.Ordinal)&&
-            e.Message.Contains($"replied from {Pc2Ip}",StringComparison.Ordinal));
+            e.Message.Contains($"replied from {Pc2Ip}.",StringComparison.Ordinal));
         return [
             new("A second computer, PC02, is on the canvas",Pc(second)),
             new("PC02 is cabled to the switch SW01",Cabled(second)&&Cabled(first)),
