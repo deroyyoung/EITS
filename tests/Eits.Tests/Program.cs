@@ -11,6 +11,7 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps does not credit a reply from 10.77.1.200 as the 10.77.1.20 ping",FirstStepsRejectsPrefixMatch),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
+    ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
     ("canvas shortcuts fire only with canvas focus and no modifier",CanvasShortcutGating),
@@ -1566,6 +1567,100 @@ static void FirstRunTourSettings()
     }
     finally { if(Directory.Exists(folder)) Directory.Delete(folder,true); }
 }
+static void WindowPlacementFits()
+{
+    // Main window design size from MainWindow.xaml. CenterScreen uses
+    // left = workLeft + (workWidth - windowWidth) / 2 and does not shrink, so these origins are what WPF opens with.
+    const double designW=1440, designH=900, minW=1000, minH=650;
+    var fullHd=new PlacementRect(0,0,1920,1040);
+    var at125=new PlacementRect(0,0,1536,824);
+    var at150=new PlacementRect(0,0,1280,680);
+    var small150=new PlacementRect(0,0,910,472);
+    PlacementRect CenteredOn(PlacementRect area)=>new(area.Left+(area.Width-designW)/2,area.Top+(area.Height-designH)/2,designW,designH);
+    void Inside(PlacementRect window,params PlacementRect[] areas)=>
+        T(WindowPlacement.IsInsideAny(window,areas),$"{window} is outside {string.Join(" | ",areas)}.");
+    void Near(PlacementRect expected,PlacementRect actual)=>
+        T(Math.Abs(expected.Left-actual.Left)<0.01&&Math.Abs(expected.Top-actual.Top)<0.01
+          &&Math.Abs(expected.Width-actual.Width)<0.01&&Math.Abs(expected.Height-actual.Height)<0.01,
+          $"Expected {expected}; got {actual}.");
+
+    // 100%: 1440×900 already fits a 1080p work area, centered with the same inset on every side.
+    var firstOpen=WindowPlacement.Fit(new(double.NaN,double.NaN,designW,designH),minW,minH,[fullHd]);
+    Near(new(240,70,designW,designH),firstOpen);
+    Inside(firstOpen,fullHd);
+
+    // 125% on 1920×1080: width still fits, height does not. The unclamped center puts the title bar above the work area.
+    var centered125=CenteredOn(at125);
+    T(!WindowPlacement.IsInsideAny(centered125,[at125]),"125% CenterScreen rect should be the off-screen case this fixes.");
+    var fitted125=WindowPlacement.Fit(centered125,minW,minH,[at125]);
+    Near(new(48,8,1440,808),fitted125);
+    Inside(fitted125,at125);
+    T(fitted125.Top>=at125.Top&&fitted125.Height<designH);
+
+    // 150% on 1920×1080: both axes stick out. The fitted window is inset inside the work area.
+    var centered150=CenteredOn(at150);
+    T(!WindowPlacement.IsInsideAny(centered150,[at150]));
+    var fitted150=WindowPlacement.Fit(centered150,minW,minH,[at150]);
+    Near(new(8,8,1264,664),fitted150);
+    Inside(fitted150,at150);
+    T(fitted150.Width>=minW&&fitted150.Width<=at150.Width-16&&fitted150.Height<=at150.Height-16);
+
+    // 150% on 1366×768: the work area is smaller than the 1000×650 design minimum. The screen wins.
+    var fittedSmall=WindowPlacement.Fit(CenteredOn(small150),minW,minH,[small150]);
+    Near(new(8,8,894,456),fittedSmall);
+    Inside(fittedSmall,small150);
+    T(fittedSmall.Width<minW&&fittedSmall.Height<minH);
+
+    // A restored window that still fits is not moved or resized, on the primary or on a monitor to its right.
+    var kept=new PlacementRect(100,80,1100,700);
+    Near(kept,WindowPlacement.Fit(kept,minW,minH,[fullHd]));
+    var second=new PlacementRect(1920,0,1600,900);
+    var onSecond=new PlacementRect(2100,80,1100,700);
+    Near(onSecond,WindowPlacement.Fit(onSecond,minW,minH,[fullHd,second]));
+    Near(second,WindowPlacement.HostArea(onSecond,[fullHd,second]));
+    // No origin yet: the first work area (the monitor under the cursor) is the host.
+    Near(second,WindowPlacement.HostArea(new(double.NaN,double.NaN,designW,designH),[second,fullHd]));
+
+    // Hanging off the right of the primary, mostly on the second monitor: stay on that monitor, fully inside it.
+    var straddling=WindowPlacement.Fit(new(1800,80,1100,700),minW,minH,[fullHd,second]);
+    Near(new(1928,80,1100,700),straddling);
+    Inside(straddling,second);
+
+    // Partly past the primary's right edge, with no other monitor: slide left, keep the size.
+    Near(new(812,100,1100,700),WindowPlacement.Fit(new(1500,100,1100,700),minW,minH,[fullHd]));
+
+    // A monitor to the left of the primary uses negative coordinates. A window that fits there stays there.
+    var leftMonitor=new PlacementRect(-1280,0,1280,1040);
+    var onLeft=new PlacementRect(-1100,40,1100,700);
+    Near(onLeft,WindowPlacement.Fit(onLeft,minW,minH,[fullHd,leftMonitor]));
+
+    // Restored onto a monitor that is gone: center on the nearest remaining work area and honor the minimum.
+    Near(new(2220,100,1000,700),WindowPlacement.Fit(new(8000,100,900,700),minW,minH,[fullHd,second]));
+
+    // Tutorial window pinned to the right of a short work area (the tour's last step). Its bottom would otherwise hang off.
+    var shortDesk=new PlacementRect(0,0,1000,480);
+    var tutorial=WindowPlacement.Fit(new(1000-8-790,8,790,540),470,330,[shortDesk]);
+    Inside(tutorial,shortDesk);
+    T(tutorial.Bottom<=shortDesk.Bottom+0.01&&tutorial.Right<=shortDesk.Right+0.01);
+    T(tutorial.Height<=shortDesk.Height-16);
+
+    // A window already inside a screen that cannot hold the design minimum grows only up to that screen.
+    var cramped=WindowPlacement.Fit(new(8,8,800,400),minW,minH,[small150]);
+    Inside(cramped,small150);
+    T(cramped.Width<minW&&cramped.Height<minH);
+
+    // The margin must not consume a tiny work area.
+    var tiny=new PlacementRect(0,0,10,10);
+    var fittedTiny=WindowPlacement.Fit(new(double.NaN,double.NaN,1440,900),minW,minH,[tiny]);
+    Near(new(0,0,10,10),fittedTiny);
+    Inside(fittedTiny,tiny);
+
+    // Empty or unusable areas keep a finite rectangle instead of a NaN origin.
+    Near(new(0,0,designW,designH),WindowPlacement.Fit(new(double.NaN,double.NaN,designW,designH),minW,minH,[]));
+    Near(new(12,34,designW,designH),WindowPlacement.Fit(new(12,34,designW,designH),minW,minH,null));
+    Near(new(240,70,designW,designH),WindowPlacement.Fit(new(double.NaN,double.NaN,designW,designH),minW,minH,[new(0,0,0,0),fullHd]));
+}
+
 static void StudyHelp()
 {
     var docs=StudyCatalog.Search(StudySection.Documentation,"");
