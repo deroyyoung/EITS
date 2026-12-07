@@ -7,6 +7,17 @@ public static class Exercises
     public const string StartupLab = FirstStepsLab.Id;
     /// <summary>The practice lab suggested after First Steps.</summary>
     public const string NextAfterFirstSteps = Routing;
+
+    /// <summary>
+    /// Sales onboarding accepts either the original key/value policy (DriveMap = S)
+    /// or a Drive Policy / Group Policy Management mapping of S: on the same policy and OU.
+    /// </summary>
+    public static bool SalesDriveObjective(Policy policy) =>
+        policy.Name.Equals("SalesDrive",StringComparison.OrdinalIgnoreCase) &&
+        policy.Ou.Equals("Sales",StringComparison.OrdinalIgnoreCase) &&
+        (policy.Key.Equals("DriveMap",StringComparison.OrdinalIgnoreCase) && policy.Value.Equals("S",StringComparison.OrdinalIgnoreCase) ||
+         policy.Key.Equals("MappedDrive",StringComparison.OrdinalIgnoreCase) &&
+         MappedDrive.TryParse(policy.Value,out var drive) && drive.Letter=='S');
     /// <summary>First run opens StartupLab; later launches open a blank lab. First Steps is not reopened automatically.</summary>
     public static LabState OpenAtLaunch(bool firstRun)=>firstRun?Create(StartupLab):new LabState();
     public const string Office = "office-01";
@@ -228,7 +239,7 @@ public static class Exercises
             new("Sales OU, user and group membership",d?.Ous.Contains("Sales")==true && d.Users.Any(u=>u.Name=="sales1"&&u.Ou=="Sales") && d.Groups.Any(g=>g.Name=="SalesStaff"&&g.Users.Contains("sales1"))),
             new("PC01 received the expected DHCP scope",pc is not null && scope is { Start:"10.77.10.100",End:"10.77.10.119",Prefix:24,Dns:"10.77.10.10",Gateway:"" } && pc.Network.IPv4!="" && scope.Leases.GetValueOrDefault(pc.Id)==pc.Network.IPv4 && pc.Network.Dns==scope.Dns),
             new("PC01 joined corp.test and signed in as sales1",pc?.Domain=="corp.test"&&pc.SignedIn=="sales1"&&d?.Computers.Any(c=>c.Id==pc.Id)==true),
-            new("SalesDrive policy applies from Sales",pc is not null && Check(()=>svc.AppliedPolicies(pc).Any(p=>p is {Name:"SalesDrive",Ou:"Sales",Key:"DriveMap",Value:"S"}))),
+            new("SalesDrive policy applies from Sales",pc is not null && Check(()=>svc.AppliedPolicies(pc).Any(SalesDriveObjective))),
             new("SalesStaff has effective read access to Sales",pc is not null&&srv is not null&&srv.Server.Shares.Any(sh=>sh.Name=="Sales"&&sh.ShareAcl.Any(a=>a is {Principal:"SalesStaff",Right:Access.Read,Allow:true})&&sh.NtfsAcl.Any(a=>a is {Principal:"SalesStaff",Right:Access.Read,Allow:true}))&&Check(()=>svc.AccessShare(pc,srv,"Sales",Access.Read,record:false)))
         ];
     }

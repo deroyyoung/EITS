@@ -67,6 +67,7 @@ var tests = new (string Name,Action Test)[] {
     ("DNS/DHCP lab grades repair stages and save/reopen",ClientConnectivity),
     ("Sales mapped drive workflow, policy scope, and share ACLs",SalesDriveWorkflow),
     ("Mapped drive policy validates paths, links and saved conflicts",MappedDrivePolicy),
+    ("Sales onboarding accepts DriveMap S and a mapped S: drive",SalesOnboardingAcceptsMappedDrive),
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
     ("DNS A/AAAA and unreachable DNS",Dns),
     ("simulated browser resolves lab DNS and distinguishes service and path failures",Web),
@@ -514,6 +515,27 @@ static void SalesDriveWorkflow()
     Eq("",reopenedPc.SignedIn);
     reopenedWin.SignIn(reopenedPc,SalesDriveLab.SalesUser,SalesDriveLab.LabPassword);
     T(Exercises.Grade(reopened).All(i=>i.Pass));
+}
+static void SalesOnboardingAcceptsMappedDrive()
+{
+    var lab=Exercises.Create(Exercises.Office,solved:true);
+    var rev=lab.Revision;
+    T(Exercises.Grade(lab).Single(i=>i.Label.Contains("SalesDrive")).Pass);
+    Eq(rev,lab.Revision);
+    var policies=lab.Find("SRV01")!.Server.Directory!.Policies;
+    policies.Clear();
+    policies.Add(new("SalesDrive","Sales","MappedDrive",@"S: \\SRV01\Sales"));
+    T(Exercises.SalesDriveObjective(policies[0]));
+    T(Exercises.Grade(lab).Single(i=>i.Label.Contains("SalesDrive")).Pass);
+    Eq(rev,lab.Revision);
+    policies[0]=new("SalesDrive","Sales","drivemap","s");
+    T(Exercises.Grade(lab).Single(i=>i.Label.Contains("SalesDrive")).Pass);
+    policies[0]=new("SalesDrive","Sales","MappedDrive",@"T: \\SRV01\Sales");
+    T(!Exercises.Grade(lab).Single(i=>i.Label.Contains("SalesDrive")).Pass);
+    policies[0]=new("Other","Sales","DriveMap","S");
+    T(!Exercises.Grade(lab).Single(i=>i.Label.Contains("SalesDrive")).Pass);
+    policies[0]=new("SalesDrive","Sales","MappedDrive","S");
+    T(!Exercises.SalesDriveObjective(policies[0]));
 }
 static void MappedDrivePolicy()
 {
