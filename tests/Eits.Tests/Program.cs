@@ -2990,6 +2990,9 @@ static void SyslogDelivery()
     var cli=new RouterConsole(lab,r2);cli.Execute("enable");
     for(int i=0;i<310;i++){cli.Execute("configure terminal");cli.Execute("end");}
     Eq(Syslog.MaxCollected,lab.Syslog!.Count);
+    // The 300-message limit is shared by the lab: a busy collector pushes out another collector's older messages.
+    Eq(0,log.Collected(srv).Count(m=>m.Host=="RTR03"));
+    Eq(Syslog.MaxCollected,log.Collected(srv).Count);
     Eq(Syslog.BufferLines,Ios(lab,r2,"show logging").Split('\n').Count(l=>l.Contains("%SYS-5-CONFIG_I")));
 }
 static void SyslogPersistence()
@@ -3013,6 +3016,31 @@ static void SyslogPersistence()
     var orphan=Persistence.Decode(Persistence.Encode(lab));orphan.Devices.RemoveAll(d=>d.Id==srv.Id);orphan.Links.RemoveAll(l=>l.Has(srv.Id));
     Eq(count,Persistence.Decode(Persistence.Encode(orphan)).Syslog!.Count);
 
+    // A second collector keeps its own messages within the shared limit.
+    {
+        var (two,t1,t2,_,s1)=SyslogLab();
+        var s2=two.Add(DeviceKind.Server,300,300);two.Connect(t1,s2);s2.Network=new(){IPv4="10.0.4.10",Prefix4=24};
+        Ios(two,t1,"configure terminal","interface Gi0/2","ip address 10.0.4.1 255.255.255.0");
+        Ios(two,t2,"configure terminal","ip route 10.0.4.0 255.255.255.0 10.0.12.1","logging host 10.0.1.10","logging host 10.0.4.10","end");
+        var both=new Syslog(two);
+        Eq(1,both.Collected(s1).Count);Eq(1,both.Collected(s2).Count);
+        Eq(both.Collected(s1)[0] with {Collector=s2.Id},both.Collected(s2)[0]);
+        var t2cli=new RouterConsole(two,t2);t2cli.Execute("enable");
+        for(int i=0;i<200;i++){t2cli.Execute("configure terminal");t2cli.Execute("end");}
+        Eq(Syslog.MaxCollected,two.Syslog!.Count);Eq(150,both.Collected(s1).Count);Eq(150,both.Collected(s2).Count);
+        var reopenedTwo=Persistence.Decode(Persistence.Encode(two));
+        Eq(150,new Syslog(reopenedTwo).Collected(reopenedTwo.Get(s2.Id)).Count);
+    }
+    // A legacy router name with a control character opens, logs, saves and reopens; the message shows it as '?'.
+    {
+        var (legacy,_,l2,_,ls)=SyslogLab();
+        var text=Persistence.Encode(legacy).Replace("\"Name\": \"RTR02\"","\"Name\": \"RTR\\u000702\"");
+        var opened=Persistence.Decode(text);var o2=opened.Get(l2.Id);
+        Eq("RTR\u000702",o2.Name);
+        Ios(opened,o2,"configure terminal","logging host 10.0.1.10","end");
+        var again=Persistence.Decode(Persistence.Encode(opened));
+        Eq("RTR?02",new Syslog(again).Collected(again.Get(ls.Id)).Single().Host);
+    }
     var cli=new RouterConsole(lab,r1);cli.Execute("enable");cli.Execute("configure terminal");
     foreach(var bad in new[]{"logging host 224.0.0.5","logging host 10.0.1.010","logging host x","logging trap 8","logging trap loud","no logging host 10.0.1.10"})
         T(!cli.Execute(bad).Succeeded,bad);

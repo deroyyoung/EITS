@@ -32,6 +32,7 @@ public sealed record SyslogMessage(DateTimeOffset Time, bool Synchronized, Guid 
 /// </summary>
 public sealed class Syslog(LabState lab)
 {
+    /// <summary>Messages kept across all collectors in a lab, oldest dropped first, to bound the lab file size.</summary>
     public const int MaxCollected = 300;
     public const int BufferLines = 50;
     static readonly string[] Levels = ["emergencies", "alerts", "critical", "errors", "warnings", "notifications", "informational", "debugging"];
@@ -77,7 +78,9 @@ public sealed class Syslog(LabState lab)
         if (!router.Online) return;
         var time = new NetworkTime(lab);
         bool synchronized = time.Describe(router).Synchronized;
-        var message = new SyslogMessage(time.Clock(router), synchronized, Guid.Empty, router.Name, "", severity, facility, mnemonic, text);
+        // Older labs may hold device names with control characters; a saved message must stay valid, so they become '?'.
+        var sender = new string(router.Name.Select(c => char.IsControl(c) ? '?' : c).ToArray());
+        var message = new SyslogMessage(time.Clock(router), synchronized, Guid.Empty, sender, "", severity, facility, mnemonic, text);
         var state = State(router);
         state.Buffer.Add($"{Stamp(message.Time, synchronized)}: {Body(message)}");
         if (state.Buffer.Count > BufferLines) state.Buffer.RemoveRange(0, state.Buffer.Count - BufferLines);
