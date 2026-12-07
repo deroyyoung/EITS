@@ -60,6 +60,7 @@ var tests = new (string Name,Action Test)[] {
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
     ("tracert shows per-hop time exceeded, unreachable reports and timeouts",TracertHops),
     ("tracert handles firewalls and routing loops",TracertFirewallAndLoop),
+    ("tracert probes stop where their TTL runs out and reach past 24 hops",TracertTtlLimits),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
@@ -2691,6 +2692,49 @@ static void TracertFirewallAndLoop()
     var loop=new Traceroute(lp).Run(pc,"203.0.113.9",6);
     T(Hops(loop).SequenceEqual(new[]{"  1"+Ok+"10.1.1.1","  2"+Ok+"192.0.2.2","  3"+Ok+"192.0.2.1","  4"+Ok+"192.0.2.2","  5"+Ok+"192.0.2.1","  6"+Ok+"192.0.2.2"}),string.Join("\n",loop));
     T(loop.Any(x=>x.Contains($"Routing loop: {r.Name} → {s.Name} keep forwarding")),string.Join("\n",loop));
+}
+static void TracertTtlLimits()
+{
+    const string Ok="    <1 ms    <1 ms    <1 ms  ";
+    // PC01 -- R01 -- SW01 -- R02 -- SRV01. SW01's port to R01 learns addresses under port security.
+    var l=new LabState();var pc=l.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.10.1.10";pc.Network.Gateway4="10.10.1.1";
+    var srv=l.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.10.3.10";srv.Network.Gateway4="10.10.3.1";
+    var r=l.Add(DeviceKind.Router,0,0);var s=l.Add(DeviceKind.Router,0,0);var sw=l.Add(DeviceKind.Switch,0,0);
+    l.Connect(pc,r).At(r.Id).Network.IPv4="10.10.1.1";
+    l.Connect(srv,s).At(s.Id).Network.IPv4="10.10.3.1";
+    var up=l.Connect(r,sw);up.At(r.Id).Network.IPv4="10.10.2.1";
+    l.Connect(sw,s).At(s.Id).Network.IPv4="10.10.2.2";
+    up.At(sw.Id).SecurePort=true;up.At(sw.Id).SecureMaximum=4;
+    s.Routes.Add(new("10.10.1.0/24","10.10.2.1"));r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
+    var net=new NetworkEngine(l);var security=new PortSecurity(l);
+    // -h 1: the probe's TTL runs out at R01, so R01 neither ARPs for R02 nor sends a frame into SW01.
+    var one=new LabShell(l).Run(pc,"tracert -h 1 10.10.3.10");
+    T(one.Contains("  1"+Ok+"10.10.1.1")&&!one.Contains("  2 "),one);
+    T(net.ArpEntries(r).All(a=>a.Address!="10.10.2.2"),string.Join(",",net.ArpEntries(r).Select(a=>a.Address)));
+    T(net.ArpEntries(s).All(a=>a.Address!="10.10.3.10"));
+    T(security.Get(sw,up).Learned.Count==0,string.Join(",",security.Get(sw,up).Learned));
+    // A full trace reaches the server, and only then do R01, R02 and SW01 learn from it.
+    T(new LabShell(l).Run(pc,"tracert 10.10.3.10").Contains("  3"+Ok+"10.10.3.10"));
+    T(net.ArpEntries(r).Any(a=>a.Address=="10.10.2.2")&&net.ArpEntries(s).Any(a=>a.Address=="10.10.3.10"));
+    T(security.Get(sw,up).Learned.Count==1);
+    // A path longer than ping's 24 routed hops: 27 routers in a row, then the server, inside tracert's 30-hop default.
+    var c=new LabState();var host=c.Add(DeviceKind.Computer,0,0);host.Network.IPv4="10.1.0.10";host.Network.Gateway4="10.1.0.1";
+    var routers=Enumerable.Range(0,27).Select(_=>c.Add(DeviceKind.Router,0,0)).ToArray();
+    var far=c.Add(DeviceKind.Server,0,0);far.Network.IPv4="10.200.0.10";far.Network.Gateway4="10.200.0.1";
+    c.Connect(host,routers[0]).At(routers[0].Id).Network.IPv4="10.1.0.1";
+    c.Connect(far,routers[26]).At(routers[26].Id).Network.IPv4="10.200.0.1";
+    for(int i=0;i<26;i++)
+    {
+        var w=c.Connect(routers[i],routers[i+1]);w.At(routers[i].Id).Network.IPv4=$"10.100.{i}.1";w.At(routers[i+1].Id).Network.IPv4=$"10.100.{i}.2";
+        routers[i].Routes.Add(new("10.200.0.0/24",$"10.100.{i}.2"));routers[i+1].Routes.Add(new("10.1.0.0/24",$"10.100.{i}.1"));
+    }
+    var longTrace=new Traceroute(c).Run(host,"10.200.0.10");
+    var hops=Hops(longTrace);
+    Eq(28,hops.Length);
+    T(hops[0]=="  1"+Ok+"10.1.0.1"&&hops[26]==" 27"+Ok+"10.100.25.2"&&hops[27]==" 28"+Ok+"10.200.0.10",string.Join("\n",longTrace));
+    // With -h 25 the trace stops at router 25 without a timeout or unreachable report.
+    var capped=Hops(new Traceroute(c).Run(host,"10.200.0.10",25));
+    T(capped.Length==25&&capped[24]==" 25"+Ok+"10.100.23.2",string.Join("\n",capped));
 }
 static void CableInspectorKeepsSettings()
 {

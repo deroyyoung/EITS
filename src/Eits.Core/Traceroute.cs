@@ -15,6 +15,8 @@ namespace Eits.Core;
 public sealed class Traceroute(LabState lab)
 {
     public const int DefaultMaxHops = 30;
+    // Routers send ICMP answers with a full TTL, so a reply is not cut short where a probe would be.
+    const int ReplyTtl = 255;
     const string Answered = "    <1 ms    <1 ms    <1 ms  ";
     const string TimedOut = "     *        *        *     Request timed out.";
 
@@ -49,7 +51,7 @@ public sealed class Traceroute(LabState lab)
         // The answer from `from` (sourced from `address`) must route back to the source to be shown.
         string? Back(Device from, IPAddress address)
         {
-            var (node, error, _) = net.Walk(from, address, origin, Traffic.Icmp, [], [], true);
+            var (node, error, _) = net.Walk(from, address, origin, Traffic.Icmp, [], [], true, hopLimit: ReplyTtl);
             return node == source ? null : string.IsNullOrEmpty(error) ? "the reply reached a different device." : error;
         }
         void Line(string text) { hop++; lines.Add($"{hop,3}{text}"); }
@@ -67,7 +69,9 @@ public sealed class Traceroute(LabState lab)
         }
 
         var arrivals = new List<NetworkEngine.Interface>();
-        var (reached, failure, failedAt) = net.Walk(source, origin, destination, Traffic.Icmp, [], [], true, arrivals);
+        // The last probe has a TTL of maxHops, so the walk stops where that probe would expire: nothing past it learns ARP
+        // entries or port security addresses from the trace.
+        var (reached, failure, failedAt) = net.Walk(source, origin, destination, Traffic.Icmp, [], [], true, arrivals, maxHops);
         var looping = reached is null && failure.StartsWith("Routing loop at ", StringComparison.Ordinal) && arrivals.Count > 0;
         // A router that keeps a packet circling is reached again: the hops after its first visit repeat until the TTL runs out.
         var path = looping ? arrivals.Take(arrivals.Count - 1).ToList() : arrivals;

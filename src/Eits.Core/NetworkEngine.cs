@@ -189,13 +189,14 @@ public sealed class NetworkEngine(LabState lab)
             (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
     }
     /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
-    internal (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null)
+    /// <param name="hopLimit">The packet's TTL: how many layer 3 hops it may take. It stops where the TTL runs out, so nothing past that point learns from it.</param>
+    internal (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24)
     {
         var current = start;
         var visited = new HashSet<Guid>();
         bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
         string resolution = v6 ? "Neighbor Discovery" : "ARP";
-        for (int hop = 0; hop < 24; hop++)
+        for (int hop = 0; hop < hopLimit; hop++)
         {
             if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id);
             var selection = Select(current, target, v6);

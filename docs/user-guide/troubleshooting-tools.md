@@ -29,6 +29,7 @@ Trace complete.
 ```
 
 - **Hop address:** each router answers from the interface the probe arrived on.
+- **TTL limit:** a probe stops where its TTL runs out, so `tracert -h 1` teaches nothing past the first router, neither ARP entries nor port security addresses. Paths up to the hop limit (up to 255) are traced; `ping` still gives up after 24 routed hops.
 - **Answers must get back:** a hop shows an address only if its answer can route back to the source. Otherwise it shows `Request timed out.`, even though the probe went on. For example, a router missing the return route shows a timeout but still forwards.
 - **Unreachable reports:** a router with no route to the destination reports `Destination net unreachable`. A router that gets no ARP reply for the destination reports `Destination host unreachable`. Either report ends the trace. If the PC cannot reach its own gateway, its own address reports `Destination host unreachable`.
 - **Silent drops:** a firewall that denies the probe, or a device that does not route, drops it without answering. Every later hop times out up to the hop limit (`-h`, default 30). The same happens when the destination's echo reply cannot get back.
