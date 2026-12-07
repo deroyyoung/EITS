@@ -1,0 +1,91 @@
+# Routers
+
+Open a router by double-clicking it (with **Connect cable** off) or with **Configure → Open router workspace**. The **Router workspace** has three tabs.
+
+## Port names
+Ports are named `Gi0/0`, `Gi0/1`, … in the order the router's cables appear in the lab. Removing a cable can renumber later ports the next time the workspace opens. **Cable the router first**, then configure it.
+
+## Interfaces tab
+Select a port to edit **IPv4 address**, **IPv4 prefix or mask** and **Administratively enabled**, then **Apply interface**. This is the same setting as the CLI and the cable inspector. IPv6 interface addresses are set in the cable inspector.
+
+## CLI tab
+A small IOS-style CLI. Type `?` at any prompt for the commands available in that mode.
+
+| Mode (prompt) | Commands |
+| --- | --- |
+| User `RTR01>` | `enable`, `show ip interface brief`, `show ip route` |
+| Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm` |
+| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `exit`, `end` |
+| Interface `RTR01(config-if)#` | `ip address <IPv4> <mask>`, `no ip address`, `shutdown`, `no shutdown`, `ip helper-address <IPv4>`, `no ip helper-address <IPv4>`, `encapsulation dot1q <VLAN>` (subinterfaces), `exit`, `end` |
+
+Example:
+```text
+enable
+configure terminal
+interface Gi0/0
+ip address 10.77.10.1 255.255.255.0
+no shutdown
+end
+show ip interface brief
+```
+CLI mode and command history are not saved. Settings are saved when you save the lab.
+
+## Routing table tab
+IPv4 and IPv6 connected, static and gateway routes, with type, destination, next hop, port and status. *Eligible* means the next hop is on an active connected subnet; it does not prove the next hop answers.
+
+## Static routes
+- CLI: `ip route 10.66.20.0 255.255.255.0 172.20.10.2`.
+- Inspector: **Configure → STATIC ROUTES → Destination prefix** (CIDR such as `10.66.20.0/24` or an IPv6 prefix) and **Next-hop IP** → **Add static route**. Existing routes have **Remove … via …** buttons.
+- The next hop must be on a directly connected subnet. The most specific matching route wins. Remember the return route.
+
+## OSPF
+
+Routers can learn routes from each other with single-area OSPFv2 for IPv4. Turn it on and choose interfaces with `network` statements, which use a wildcard mask:
+
+```text
+configure terminal
+router ospf 1
+network 10.0.0.0 0.255.255.255 area 0
+passive-interface Gi0/2
+router-id 1.1.1.1
+interface Gi0/1
+ip ospf cost 10
+end
+show ip ospf
+show ip ospf neighbor
+show ip ospf interface brief
+show ip route
+```
+
+- An interface runs OSPF when its IPv4 address matches a `network` statement: the address bits where the wildcard has 0s must match. `0.0.0.255` covers a /24. A subnet mask typed in place of a wildcard is accepted, as on IOS, with a hint. Only `area 0` is accepted. One OSPF process per router; `no router ospf <id>` removes it.
+- Two routers become **FULL** neighbors when both interfaces run OSPF, neither is passive, simulated frames reach each other in both directions, and their subnet and mask, hello interval and dead interval match and their router IDs differ. VLANs, spanning tree, port-channels and port security on the switches between them all matter. `show ip ospf interface` explains a mismatch it can see, such as different timers, masks or duplicate router IDs.
+- `passive-interface <Gi0/n[.VLAN]>` still advertises the interface's network but forms no neighbors on it, which suits a LAN. `router-id` sets the router ID; otherwise it is the highest IPv4 address on an interface that is up.
+- `ip ospf cost <1-65535>` sets the interface cost (default 1, for the 1 Gb/s ports every simulated router has). `ip ospf hello-interval` and `ip ospf dead-interval` (defaults 10 and four times the hello) must match on both ends. The `no` forms return to the defaults.
+- Each router computes shortest paths over its neighbors, adding up the cost of each outgoing interface, and installs `O` routes with administrative distance 110: `O 10.3.0.0/24 [110/2] via 10.0.13.2, Gi0/1`. A connected or static route for the same prefix wins; a longer prefix always wins. Changes take effect at once: shut a link or change a cost and the next ping follows the new path.
+
+OSPF settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before. Checks and graders read the same computed state, so they never change the lab.
+
+Modeled on [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328):
+
+- Neighbor checks follow §10.5, Receiving Hello Packets: the network mask, HelloInterval and RouterDeadInterval must match. A duplicate router ID, which §10.5 does not check, is also refused here, because it breaks the link-state database.
+- Each router advertises a stub link for every OSPF interface that is up, as in a router-LSA (§12.4.1.1). A passive interface still advertises its stub link but sends no hellos. An interface whose cable or far switch port is down, including err-disabled, advertises nothing (§9.3, interface state Down).
+- Routes come from the shortest-path tree (§16.1), with link costs taken from the outgoing interfaces (§12.4.1). Stub networks are then added (§16.1, second stage). Changes are recalculated at once, which matches the eventual result of §13's flooding and §16's recalculation.
+- Administrative distance 110, the `O` code and the CLI syntax follow Cisco IOS, not the RFC.
+
+Simplifications:
+
+- Neighbors and routes are computed from the current lab. Hello packets, timers counting down, neighbor states other than FULL, DR/BDR election, LSA types and flooding, and `clear ip ospf process` are not simulated. A router-ID change applies immediately.
+- Single area only: no area types, summarization, virtual links, authentication, default-route origination or redistribution.
+- When two paths cost the same, one is chosen in router-ID order; equal-cost load sharing is not simulated. OSPF is IPv4 only (no OSPFv3).
+
+## Router-on-a-stick (802.1Q subinterfaces)
+Use one cable to a switch port that is a trunk for the VLANs. On the router: `interface Gi0/0.10`, `encapsulation dot1q 10`, `ip address …`. The subinterface suffix must equal the VLAN tag. `no interface Gi0/0.10` removes one. No native VLAN is simulated. Walkthrough: [free build C](../tutorials/08-free-build.md#c-router-on-a-stick-routing-between-vlans-15-minutes).
+
+## DHCP relay
+Under the client-facing interface or subinterface: `ip helper-address <DHCP server IPv4>`. One helper per interface. The interface's address (giaddr) chooses the DHCP scope, and the server needs a route back. Walkthrough: [free build D](../tutorials/08-free-build.md#d-dhcp-relay-across-vlans-15-minutes).
+
+## Startup configuration
+`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
+
+## Real Cisco IOS differences
+EITS accepts only the commands above, abbreviations are not supported, and dynamic routing is single-area OSPF only (see [OSPF](#ospf)), and there is no NAT or ACL on routers (use a firewall device).

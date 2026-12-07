@@ -3,6 +3,12 @@ namespace Eits.Core;
 public record GradeItem(string Label,bool Pass);
 public static class Exercises
 {
+    /// <summary>The lab that opens on a first run (new users). Change only this line to change that lab.</summary>
+    public const string StartupLab = FirstStepsLab.Id;
+    /// <summary>The practice lab suggested after First Steps.</summary>
+    public const string NextAfterFirstSteps = Routing;
+    /// <summary>First run opens StartupLab; later launches open a blank lab. First Steps is not reopened automatically.</summary>
+    public static LabState OpenAtLaunch(bool firstRun)=>firstRun?Create(StartupLab):new LabState();
     public const string Office = "office-01";
     public const string Routing = "routing-01";
     public const string ClientConnectivity = "connectivity-01";
@@ -64,11 +70,12 @@ public static class Exercises
         BranchOutage.Id => BranchOutage.Brief,
         DnsOutage.First or DnsOutage.Alternate => DnsOutage.Brief,
         SalesDriveLab.Id => SalesDriveLab.Brief,
+        FirstStepsLab.Id => FirstStepsLab.Brief,
         _ => "Free build. Load a practice lab from the toolbar to get objectives and automated grading."
     };
     public static LabState Create(string id,bool solved=false) => id switch
     {
-        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), ServiceDesk=>ServiceDeskLab(solved), BranchOutage.Id=>BranchOutage.Create(solved), SalesDriveLab.Id=>SalesDriveLab.Create(solved), DnsOutage.First or DnsOutage.Alternate=>DnsOutage.Create(id,solved), _=>new LabState()
+        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), ServiceDesk=>ServiceDeskLab(solved), BranchOutage.Id=>BranchOutage.Create(solved), SalesDriveLab.Id=>SalesDriveLab.Create(solved), FirstStepsLab.Id=>FirstStepsLab.Create(solved), DnsOutage.First or DnsOutage.Alternate=>DnsOutage.Create(id,solved), _=>new LabState()
     };
     static LabState OfficeLab(bool solved)
     {
@@ -188,6 +195,7 @@ public static class Exercises
         if(l.Exercise==BranchOutage.Id)return BranchOutage.Grade(l);
         if(DnsOutage.IsVariant(l.Exercise))return DnsOutage.Grade(l);
         if(l.Exercise==SalesDriveLab.Id)return SalesDriveLab.Grade(l);
+        if(l.Exercise==FirstStepsLab.Id)return FirstStepsLab.Grade(l);
         if(l.Exercise==ServiceDesk)return GradeServiceDesk(l);
         var pc=l.Find("PC01"); var srv=l.Find("SRV01"); var n=new NetworkEngine(l); var svc=new WindowsServices(l);
         bool Check(Func<bool> f) { try {return f();} catch (InvalidOperationException) {return false;} }

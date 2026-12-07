@@ -1,12 +1,22 @@
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml.Linq;
 using Eits.Core;
 using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
+    ("First Steps lab starts unsolved, grades each objective and reaches 4/4 when solved",FirstSteps),
+    ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
+    ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
+    ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
+    ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
+    ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
+    ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
+    ("canvas shortcuts fire only with canvas focus and no modifier",CanvasShortcutGating),
+    ("grade report keeps the pane text and summarizes pass or fail",GradeReportSummary),
     ("Legacy DHCP scopes reopen with their original gateway settings",DhcpLegacyGateway),
     ("Editing a selected DHCP scope replaces only that scope",DhcpScopeEdits),
     ("DHCP relay obeys the forward and return firewall policies",DhcpRelayFirewall),
@@ -1503,16 +1513,173 @@ static void DnsOutageVariants()
     blocked.Find("PC01")!.Network.Dns=DnsOutage.PortalIp;
     Eq(2,Exercises.Grade(blocked).Count(x=>x.Pass));
 }
+static void FirstRunTourSettings()
+{
+    var steps=FirstRunTour.Steps;
+    T(steps.Count>=8 && steps[0].Target is null && steps[^1].Target is null);
+    T(steps.Select(x=>x.Id).Distinct().Count()==steps.Count);
+    T(steps.All(x=>x.Title.Length is >0 and <=40 && x.Body.Length is >0 and <=200));
+    T(steps.All(x=>x.Body.Count(c=>c=='.'||c=='?'||c=='!')<=2),"Coach marks are at most two sentences.");
+    // Steps whose control may move into a menu or collapsed panel carry a stand-in target and its own wording.
+    var movable=steps.Where(x=>x.MenuTargets is not null).ToArray();
+    // Labs and Grade stay visible (menu bar and top-right Grade). Palette, cable and Inspector can hide (collapsed rail or Address Plan drawer).
+    T(movable.Select(x=>x.Id).Intersect(["palette","cable","inspector"]).Count()==3);
+    T(!steps.First(x=>x.Id=="labs").Target!.Equals("LabToolbar") && steps.First(x=>x.Id=="labs").Target=="LabsMenu");
+    T(steps.First(x=>x.Id=="grade").Target=="GradeButton");
+    T(movable.All(x=>x.Target is not null&&x.MenuTargets!.Length>0&&x.MenuTargets.All(n=>n.Length>0&&n!=x.Target)));
+    T(movable.All(x=>x.MenuBody is {Length:>0 and <=200} m&&m!=x.Body&&m.Count(c=>c=='.'||c=='?'||c=='!')<=2));
+    T(steps.Where(x=>x.MenuTargets is null).All(x=>x.MenuBody is null));
+    // The last step opens First Steps; that lab and its tutorial must exist and Routing stays next.
+    Eq(FirstStepsLab.Id,FirstRunTour.LaunchLabId);
+    Eq(FirstRunTour.LaunchLabName,Exercises.Create(FirstRunTour.LaunchLabId).Name);
+    T(steps[^1].Body.Contains(FirstRunTour.LaunchLabName,StringComparison.Ordinal));
+    Eq(FirstRunTour.LaunchLabTitle,StudyCatalog.Search(StudySection.Tutorials,"beginner").Single().Title);
+    Eq(Exercises.Routing,Exercises.NextAfterFirstSteps);
+    var folder=Path.Combine(Path.GetTempPath(),"eits-settings-"+Guid.NewGuid().ToString("N"));
+    try
+    {
+        var file=Path.Combine(folder,"settings.json");
+        T(AppSettings.Load(file).ShouldShowTour);
+        new AppSettings{TourVersionCompleted=FirstRunTour.Version}.Save(file);
+        T(!AppSettings.Load(file).ShouldShowTour);
+        T(Directory.GetFiles(folder).Length==1);
+        File.WriteAllText(file,"{ not json");
+        T(AppSettings.Load(file).ShouldShowTour);
+        File.WriteAllText(file,"{\"TourVersionCompleted\":-5}");
+        T(AppSettings.Load(file).ShouldShowTour);
+        File.WriteAllText(file,new string(' ',20000)+"{}");
+        T(AppSettings.Load(file).ShouldShowTour);
+        new AppSettings{TourVersionCompleted=FirstRunTour.Version-1}.Save(file);
+        T(AppSettings.Load(file).ShouldShowTour);
+        // --smoke must not consult the real profile: an isolated empty path is always first-run.
+        var profile=Path.Combine(folder,"profile","settings.json");
+        new AppSettings{TourVersionCompleted=FirstRunTour.Version}.Save(profile);
+        T(!AppSettings.Load(profile).ShouldShowTour);
+        Eq("",Exercises.OpenAtLaunch(AppSettings.Load(profile).ShouldShowTour).Exercise);
+        var isolated=AppSettings.IsolatedSmokePath();
+        try
+        {
+            T(AppSettings.Load(isolated).ShouldShowTour);
+            Eq(FirstStepsLab.Id,Exercises.OpenAtLaunch(AppSettings.Load(isolated).ShouldShowTour).Exercise);
+            T(!string.Equals(Path.GetFullPath(isolated),Path.GetFullPath(AppSettings.DefaultPath()),StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            var isolatedFolder=Path.GetDirectoryName(isolated);
+            if(isolatedFolder is not null&&Directory.Exists(isolatedFolder)) Directory.Delete(isolatedFolder,true);
+        }
+    }
+    finally { if(Directory.Exists(folder)) Directory.Delete(folder,true); }
+}
+static void WindowPlacementFits()
+{
+    // Main window design size from MainWindow.xaml. CenterScreen uses
+    // left = workLeft + (workWidth - windowWidth) / 2 and does not shrink, so these origins are what WPF opens with.
+    const double designW=1440, designH=900, minW=1000, minH=650;
+    var fullHd=new PlacementRect(0,0,1920,1040);
+    var at125=new PlacementRect(0,0,1536,824);
+    var at150=new PlacementRect(0,0,1280,680);
+    var small150=new PlacementRect(0,0,910,472);
+    PlacementRect CenteredOn(PlacementRect area)=>new(area.Left+(area.Width-designW)/2,area.Top+(area.Height-designH)/2,designW,designH);
+    void Inside(PlacementRect window,params PlacementRect[] areas)=>
+        T(WindowPlacement.IsInsideAny(window,areas),$"{window} is outside {string.Join(" | ",areas)}.");
+    void Near(PlacementRect expected,PlacementRect actual)=>
+        T(Math.Abs(expected.Left-actual.Left)<0.01&&Math.Abs(expected.Top-actual.Top)<0.01
+          &&Math.Abs(expected.Width-actual.Width)<0.01&&Math.Abs(expected.Height-actual.Height)<0.01,
+          $"Expected {expected}; got {actual}.");
+
+    // 100%: 1440×900 already fits a 1080p work area, centered with the same inset on every side.
+    var firstOpen=WindowPlacement.Fit(new(double.NaN,double.NaN,designW,designH),minW,minH,[fullHd]);
+    Near(new(240,70,designW,designH),firstOpen);
+    Inside(firstOpen,fullHd);
+
+    // 125% on 1920×1080: width still fits, height does not. The unclamped center puts the title bar above the work area.
+    var centered125=CenteredOn(at125);
+    T(!WindowPlacement.IsInsideAny(centered125,[at125]),"125% CenterScreen rect should be the off-screen case this fixes.");
+    var fitted125=WindowPlacement.Fit(centered125,minW,minH,[at125]);
+    Near(new(48,8,1440,808),fitted125);
+    Inside(fitted125,at125);
+    T(fitted125.Top>=at125.Top&&fitted125.Height<designH);
+
+    // 150% on 1920×1080: both axes stick out. The fitted window is inset inside the work area.
+    var centered150=CenteredOn(at150);
+    T(!WindowPlacement.IsInsideAny(centered150,[at150]));
+    var fitted150=WindowPlacement.Fit(centered150,minW,minH,[at150]);
+    Near(new(8,8,1264,664),fitted150);
+    Inside(fitted150,at150);
+    T(fitted150.Width>=minW&&fitted150.Width<=at150.Width-16&&fitted150.Height<=at150.Height-16);
+
+    // 150% on 1366×768: the work area is smaller than the 1000×650 design minimum. The screen wins.
+    var fittedSmall=WindowPlacement.Fit(CenteredOn(small150),minW,minH,[small150]);
+    Near(new(8,8,894,456),fittedSmall);
+    Inside(fittedSmall,small150);
+    T(fittedSmall.Width<minW&&fittedSmall.Height<minH);
+
+    // A restored window that still fits is not moved or resized, on the primary or on a monitor to its right.
+    var kept=new PlacementRect(100,80,1100,700);
+    Near(kept,WindowPlacement.Fit(kept,minW,minH,[fullHd]));
+    var second=new PlacementRect(1920,0,1600,900);
+    var onSecond=new PlacementRect(2100,80,1100,700);
+    Near(onSecond,WindowPlacement.Fit(onSecond,minW,minH,[fullHd,second]));
+    Near(second,WindowPlacement.HostArea(onSecond,[fullHd,second]));
+    // No origin yet: the first work area (the monitor under the cursor) is the host.
+    Near(second,WindowPlacement.HostArea(new(double.NaN,double.NaN,designW,designH),[second,fullHd]));
+
+    // Hanging off the right of the primary, mostly on the second monitor: stay on that monitor, fully inside it.
+    var straddling=WindowPlacement.Fit(new(1800,80,1100,700),minW,minH,[fullHd,second]);
+    Near(new(1928,80,1100,700),straddling);
+    Inside(straddling,second);
+
+    // Partly past the primary's right edge, with no other monitor: slide left, keep the size.
+    Near(new(812,100,1100,700),WindowPlacement.Fit(new(1500,100,1100,700),minW,minH,[fullHd]));
+
+    // A monitor to the left of the primary uses negative coordinates. A window that fits there stays there.
+    var leftMonitor=new PlacementRect(-1280,0,1280,1040);
+    var onLeft=new PlacementRect(-1100,40,1100,700);
+    Near(onLeft,WindowPlacement.Fit(onLeft,minW,minH,[fullHd,leftMonitor]));
+
+    // Restored onto a monitor that is gone: center on the nearest remaining work area and honor the minimum.
+    Near(new(2220,100,1000,700),WindowPlacement.Fit(new(8000,100,900,700),minW,minH,[fullHd,second]));
+
+    // Tutorial window pinned to the right of a short work area (the tour's last step). Its bottom would otherwise hang off.
+    var shortDesk=new PlacementRect(0,0,1000,480);
+    var tutorial=WindowPlacement.Fit(new(1000-8-790,8,790,540),470,330,[shortDesk]);
+    Inside(tutorial,shortDesk);
+    T(tutorial.Bottom<=shortDesk.Bottom+0.01&&tutorial.Right<=shortDesk.Right+0.01);
+    T(tutorial.Height<=shortDesk.Height-16);
+
+    // A window already inside a screen that cannot hold the design minimum grows only up to that screen.
+    var cramped=WindowPlacement.Fit(new(8,8,800,400),minW,minH,[small150]);
+    Inside(cramped,small150);
+    T(cramped.Width<minW&&cramped.Height<minH);
+
+    // The margin must not consume a tiny work area.
+    var tiny=new PlacementRect(0,0,10,10);
+    var fittedTiny=WindowPlacement.Fit(new(double.NaN,double.NaN,1440,900),minW,minH,[tiny]);
+    Near(new(0,0,10,10),fittedTiny);
+    Inside(fittedTiny,tiny);
+
+    // Empty or unusable areas keep a finite rectangle instead of a NaN origin.
+    Near(new(0,0,designW,designH),WindowPlacement.Fit(new(double.NaN,double.NaN,designW,designH),minW,minH,[]));
+    Near(new(12,34,designW,designH),WindowPlacement.Fit(new(12,34,designW,designH),minW,minH,null));
+    Near(new(240,70,designW,designH),WindowPlacement.Fit(new(double.NaN,double.NaN,designW,designH),minW,minH,[new(0,0,0,0),fullHd]));
+}
+
 static void StudyHelp()
 {
     var docs=StudyCatalog.Search(StudySection.Documentation,"");
     var tutorials=StudyCatalog.Search(StudySection.Tutorials,"");
-    T(docs.Count>=10 && tutorials.Count==7);
+    T(docs.Count>=10 && tutorials.Count==15);
+    Eq("First steps: add a PC and ping it",tutorials[0].Title);
+    Eq("Routing lab: repair the branch link",tutorials[1].Title);
+    Eq(FirstRunTour.LaunchLabTitle,tutorials[0].Title);
+    T(tutorials.All(x=>!x.Body.Contains("docs/",StringComparison.OrdinalIgnoreCase)),"In-app tutorials must not point at repo-only documentation paths.");
     T(docs.All(x=>x.Reference is {} r && StudyCatalog.IsBundledReference(r.Address)));
     T(tutorials.All(x=>x.Reference is null && x.Body.Contains("Expected:",StringComparison.Ordinal)));
     Eq("IPv4 subnets and CIDR",StudyCatalog.Search(StudySection.Documentation,"CIDR gateway").First().Title);
     Eq("Save a lab and reopen it",StudyCatalog.Search(StudySection.Tutorials,"save REOPEN").Single().Title);
     Eq("Troubleshoot DHCP relay across VLANs",StudyCatalog.Search(StudySection.Tutorials,"giaddr").Single().Title);
+    Eq("First steps: add a PC and ping it",StudyCatalog.Search(StudySection.Tutorials,"beginner").Single().Title);
     Eq(0,StudyCatalog.Search(StudySection.Tutorials,"BGP").Count);
     T(StudyCatalog.Search(StudySection.Documentation,"BGP").Single().Support.StartsWith("Study only:",StringComparison.Ordinal));
     foreach(var bad in new[]{"file:///tmp/doc", "https://learn.microsoft.com.evil.test/", "https://attacker@learn.microsoft.com/",
@@ -1696,6 +1863,45 @@ static void AddressPlanInventory()
     T(result.Warnings.Any(w=>w.Contains("gateway 10.9.1.1")));
     Eq("10.12.0.0–10.12.0.1",result.Subnets.Single(x=>x.Network=="10.12.0.0/31").UsableRange);
     Eq("10.12.0.9",result.Subnets.Single(x=>x.Network=="10.12.0.9/32").UsableRange);
+    T(local.DeviceIds.Contains(srv.Id)&&local.DeviceIds.Contains(pc.Id)&&local.DeviceIds.Contains(leased.Id)&&!local.DeviceIds.Contains(ptp.Id));
+    Eq(local.DeviceIds.Count,local.DeviceIds.Distinct().Count());
+    Eq(before,Persistence.Encode(lab));Eq(revision,lab.Revision);
+}
+
+static void CanvasShortcutGating()
+{
+    Eq(CanvasCommand.Select,CanvasShortcuts.Resolve("V",true,false));
+    Eq(CanvasCommand.ConnectCable,CanvasShortcuts.Resolve("C",true,false));
+    Eq(CanvasCommand.AddressPlan,CanvasShortcuts.Resolve("A",true,false));
+    Eq(CanvasCommand.DeleteSelection,CanvasShortcuts.Resolve("Delete",true,false));
+    Eq(CanvasCommand.Cancel,CanvasShortcuts.Resolve("Escape",true,false));
+    foreach(var key in new[]{"V","C","A","Delete","Escape"})
+    {
+        // Typing in the Inspector or console: the canvas does not have focus.
+        Eq(CanvasCommand.None,CanvasShortcuts.Resolve(key,false,false));
+        // Ctrl+C, Ctrl+A and friends belong to text fields and menus.
+        Eq(CanvasCommand.None,CanvasShortcuts.Resolve(key,true,true));
+    }
+    Eq(CanvasCommand.None,CanvasShortcuts.Resolve("Back",true,false));
+    Eq(CanvasCommand.None,CanvasShortcuts.Resolve("v",true,false));
+}
+
+static void GradeReportSummary()
+{
+    var free=GradeReport.Of(new LabState());
+    T(!free.HasGrade);Eq("Free build has no grade. Open a practice lab.",free.PaneText);Eq("Nothing to grade",free.Headline);
+    var lab=Exercises.Create(Exercises.Routing);
+    var revision=lab.Revision;var before=Persistence.Encode(lab);
+    var items=Exercises.Grade(lab);
+    var report=GradeReport.Of(lab);
+    // The pane text is byte-for-byte what MainWindow.GradeClick printed before the redesign.
+    Eq($"{items.Count(x=>x.Pass)} / {items.Count} objectives met\n"+string.Join("\n",items.Select(x=>$"{(x.Pass?"PASS":"TODO")}  {x.Label}")),report.PaneText);
+    Eq($"{report.Passed}/{report.Total}",report.Score);
+    Eq(report.Passed==report.Total?"Passed":"Not passed yet",report.Headline);
+    var pass=new GradeReport([new("a",true),new("b",true)]);
+    T(pass.AllPassed);Eq("Passed",pass.Headline);Eq("2/2",pass.Score);
+    var partial=new GradeReport([new("a",true),new("b",false)]);
+    T(!partial.AllPassed);Eq("Not passed yet",partial.Headline);T(partial.PaneText.EndsWith("TODO  b",StringComparison.Ordinal));
     Eq(before,Persistence.Encode(lab));Eq(revision,lab.Revision);
 }
 
@@ -2832,4 +3038,164 @@ static void LacpSpanningTree()
     // Everything still saves and reopens.
     var copy=Persistence.Decode(Persistence.Encode(l));
     Eq("Po1",new SpanningTree(copy).Bridge(copy.Get(s2.Id))!.RootPort!.Alias);
+}
+
+static void WorkspaceThemeContrast()
+{
+    var theme=ThemeBrushes();
+    // Text, Muted (captions) and Accent (CLI prompt) on the dark surfaces those windows actually use.
+    foreach(var fg in new[]{"Text","Muted","Accent"})
+        foreach(var bg in new[]{"WorkspaceBlue","Bg","Panel"})
+            T(ColorContrast.Ratio(theme[fg],theme[bg])>=ColorContrast.MinimumText,$"{fg} on {bg}: {ColorContrast.Ratio(theme[fg],theme[bg]):0.00}");
+    // The old bug: the same light text on the default white window.
+    T(ColorContrast.Ratio(theme["Text"],"#FFFFFF")<1.5);
+    T(ColorContrast.Ratio(theme["Muted"],"#FFFFFF")<ColorContrast.MinimumText);
+    // Read each window's own Background and Foreground. A missing Background fails here, before the ratio check.
+    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow"})
+    {
+        var (background,foreground)=WindowChrome(window,theme);
+        Eq(theme["WorkspaceBlue"],background);
+        Eq(theme["Text"],foreground);
+        T(ColorContrast.Ratio(theme["Text"],background)>=ColorContrast.MinimumText,$"{window} heading on its background");
+        T(ColorContrast.Ratio(theme["Muted"],background)>=ColorContrast.MinimumText,$"{window} caption on its background");
+    }
+    Eq(21.0,Math.Round(ColorContrast.Ratio("#000000","#FFFFFF"),2));
+    Eq(1.0,ColorContrast.Ratio("#123456","#123456"));
+    try{ColorContrast.Ratio("white","#000000");T(false,"Expected a format error.");}catch(FormatException){}
+}
+
+static Dictionary<string,string> ThemeBrushes()
+{
+    XNamespace xaml="http://schemas.microsoft.com/winfx/2006/xaml";
+    var brushes=new Dictionary<string,string>(StringComparer.Ordinal);
+    foreach(var brush in XDocument.Load(Path.Combine(DesktopDir(),"App.xaml")).Descendants())
+    {
+        if(brush.Name.LocalName!="SolidColorBrush")continue;
+        var key=(string?)brush.Attribute(xaml+"Key");
+        var color=(string?)brush.Attribute("Color");
+        if(key is {Length:>0} && color is {Length:>0})brushes[key]=color;
+    }
+    foreach(var name in new[]{"Text","Muted","Accent","WorkspaceBlue","Bg","Panel"})
+        if(!brushes.ContainsKey(name))throw new InvalidOperationException("App.xaml is missing "+name);
+    return brushes;
+}
+
+static (string Background,string Foreground) WindowChrome(string window,IReadOnlyDictionary<string,string> theme)
+{
+    var root=XDocument.Load(Path.Combine(DesktopDir(),window+".xaml")).Root
+        ?? throw new InvalidOperationException(window+" has no root element.");
+    if(root.Name.LocalName!="Window")throw new InvalidOperationException(window+" root is not a Window.");
+    var background=(string?)root.Attribute("Background")
+        ?? throw new InvalidOperationException(window+" declares no Background.");
+    var foreground=(string?)root.Attribute("Foreground")
+        ?? throw new InvalidOperationException(window+" declares no Foreground.");
+    return (ResolveBrush(window,"Background",background,theme),ResolveBrush(window,"Foreground",foreground,theme));
+}
+
+static string ResolveBrush(string window,string property,string declared,IReadOnlyDictionary<string,string> theme)
+{
+    const string mark="{StaticResource ";
+    if(declared.StartsWith(mark,StringComparison.Ordinal)&&declared.EndsWith('}'))
+    {
+        var key=declared[mark.Length..^1].Trim();
+        if(!theme.TryGetValue(key,out var color))
+            throw new InvalidOperationException($"{window} {property} uses unknown brush {key}.");
+        return color;
+    }
+    if(declared.StartsWith('#'))return declared;
+    throw new InvalidOperationException($"{window} {property} is '{declared}'.");
+}
+
+static string DesktopDir()
+{
+    foreach(var start in new[]{AppContext.BaseDirectory,Directory.GetCurrentDirectory()})
+    {
+        for(var dir=new DirectoryInfo(start);dir is not null;dir=dir.Parent)
+        {
+            var desktop=Path.Combine(dir.FullName,"src","Eits.Desktop");
+            if(File.Exists(Path.Combine(desktop,"App.xaml")))return desktop;
+        }
+    }
+    throw new InvalidOperationException("Desktop XAML was not found above the test output directory.");
+}
+
+static void FirstSteps()
+{
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    Eq(FirstStepsLab.Id,lab.Exercise);Eq(2,lab.Devices.Count);Eq(1,lab.Links.Count);
+    T(Exercises.Brief(FirstStepsLab.Id).StartsWith("FIRST STEPS 01",StringComparison.Ordinal));
+    var start=Exercises.Grade(lab);
+    Eq(4,start.Count);Eq(0,start.Count(x=>x.Pass));
+    // Walk the beginner steps through the real engine and console.
+    var pc2=lab.Add(DeviceKind.Computer,525,142);Eq("PC02",pc2.Name);
+    Eq(1,Exercises.Grade(lab).Count(x=>x.Pass));
+    lab.Connect(pc2,lab.Find("SW01")!);
+    Eq(2,Exercises.Grade(lab).Count(x=>x.Pass));
+    pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=24;
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    var output=new LabShell(lab).Run(lab.Find("PC01")!,"ping "+FirstStepsLab.Pc2Ip);
+    T(output.StartsWith("PASS",StringComparison.Ordinal),output);
+    var done=Exercises.Grade(lab);
+    Eq(4,done.Count(x=>x.Pass));
+    var solved=Exercises.Create(FirstStepsLab.Id,solved:true);
+    Eq(4,Exercises.Grade(solved).Count(x=>x.Pass));
+}
+
+static void FirstStepsGrading()
+{
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var sw=lab.Find("SW01")!;var pc1=lab.Find("PC01")!;
+    var pc2=lab.Add(DeviceKind.Computer,525,142);var link=lab.Connect(pc2,sw);
+    pc2.Network.IPv4="10.77.1.21";
+    Eq(2,Exercises.Grade(lab).Count(x=>x.Pass));                 // wrong address: no address or ping credit
+    pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=16;
+    T(!Exercises.Grade(lab)[2].Pass);                            // wrong prefix
+    pc2.Network.Prefix4=24;
+    // Reachability without a ping run does not complete the lab.
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    new LabShell(lab).Run(pc1,"ping 10.77.1.99");                  // FAIL is not evidence
+    new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc1Ip);        // local destination is not evidence
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    link.Enabled=false;
+    T(!Exercises.Grade(lab)[1].Pass);
+    link.Enabled=true;
+    new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc2Ip);
+    Eq(4,Exercises.Grade(lab).Count(x=>x.Pass));
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    Eq(FirstStepsLab.Id,reopened.Exercise);
+    Eq(4,Exercises.Grade(reopened).Count(x=>x.Pass));
+    // A gateway-free /24 is all that is needed; a cabled but powered-off PC02 is not enough.
+    pc2.Online=false;
+    T(!Exercises.Grade(lab)[3].Pass);
+}
+
+static void FirstStepsRejectsWrongPing()
+{
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var sw=lab.Find("SW01")!;var pc1=lab.Find("PC01")!;
+    var pc2=lab.Add(DeviceKind.Computer,525,142);
+    lab.Connect(pc2,sw);
+    pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=24;
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    var pc3=lab.Add(DeviceKind.Computer,700,142);
+    lab.Connect(pc3,sw);
+    pc3.Network.IPv4="10.77.1.30";pc3.Network.Prefix4=24;
+    var toPc3=new LabShell(lab).Run(pc1,"ping 10.77.1.30");
+    T(toPc3.StartsWith("PASS",StringComparison.Ordinal),toPc3);
+    Eq(3,Exercises.Grade(lab).Count(x=>x.Pass));
+    T(!Exercises.Grade(lab)[3].Pass);
+    new LabShell(lab).Run(pc1,"ping "+FirstStepsLab.Pc2Ip);
+    Eq(4,Exercises.Grade(lab).Count(x=>x.Pass));
+}
+
+static void FirstLaunchLab()
+{
+    Eq(FirstStepsLab.Id,Exercises.StartupLab);
+    Eq(Exercises.Routing,Exercises.NextAfterFirstSteps);
+    Eq("First Steps",Exercises.Create(Exercises.StartupLab).Name);
+    Eq(FirstStepsLab.Id,Exercises.OpenAtLaunch(true).Exercise);
+    Eq("",Exercises.OpenAtLaunch(false).Exercise);
+    Eq(0,Exercises.OpenAtLaunch(false).Devices.Count);
+    T(Exercises.Create(Exercises.Office).Devices.Count==3&&Exercises.Brief(Exercises.Office).StartsWith("OFFICE 01",StringComparison.Ordinal));
+    T(Exercises.Brief(FirstStepsLab.Id).Contains("Routing lab",StringComparison.Ordinal));
 }
