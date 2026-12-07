@@ -61,6 +61,7 @@ var tests = new (string Name,Action Test)[] {
     ("VRRP elects a master, fails over with the same gateway and virtual MAC, honors preemption and the address owner, and fails clearly",VrrpGatewayFailover),
     ("VRRP elects per LAN, so separate LANs can reuse a group, and decides preemption per backup",VrrpSegmentsAndPreemption),
     ("VRRP saves to running and startup config, survives reload, the cable inspector and reopen, works on subinterfaces and rejects bad input",VrrpConfigAndFiles),
+    ("VRRP ARP entries and one-way segments",VrrpArpAndOneWaySegments),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
@@ -2814,6 +2815,35 @@ static void VrrpConfigAndFiles()
     Bad((x,_,h)=>x.Links.First(k=>k.Has(h.Id)).At(h.Id).Network.Vrrp=[new(1,"10.50.10.1")]);
     Bad((x,a,_)=>a.StartupConfig=new(a.Name,[new(x.Links[0].Id,true,1,[],new(){Vrrp=[new(1,"10.50.10.1",300)]})],[]));
     Bad((x,a,_)=>{var sw=x.Devices.First(d=>d.Kind==DeviceKind.Switch);sw.StartupConfig=new(sw.Name,[new(x.Links[0].Id,true,1,[],new(){Vrrp=[new(1,"10.50.10.1")]})],[]);});
+}
+static void VrrpArpAndOneWaySegments()
+{
+    // The PC learns both the virtual gateway and the master's own address; neither entry hides the other.
+    var(l,r1,r2,pc,srv)=VrrpLab();
+    var net=new NetworkEngine(l);
+    T(net.Send(pc,"10.50.20.10",learnArp:true).Success);
+    T(net.Send(pc,"10.50.10.2",learnArp:true).Success);
+    var arp=net.ArpEntries(pc);
+    var r1Mac=AdapterMac.Of(net.Adapters(r1).First(a=>a.Address.IPv4=="10.50.10.2"&&a.Vrid is null));
+    T(arp.Any(a=>a.Address=="10.50.10.1"&&a.PhysicalAddress=="00-00-5E-00-01-01"),string.Join(",",arp.Select(a=>a.Address+" "+a.PhysicalAddress)));
+    T(arp.Any(a=>a.Address=="10.50.10.2"&&a.PhysicalAddress==r1Mac),string.Join(",",arp.Select(a=>a.Address+" "+a.PhysicalAddress)));
+    var shown=new LabShell(l).Run(pc,"arp -a");
+    T(shown.Contains("10.50.10.1         00-00-5E-00-01-01")&&shown.Contains("10.50.10.2         "+r1Mac),shown);
+    // One-way layer 2: SW01 drops every frame R02 sends (port security protect with another MAC secured), but R01's frames
+    // still reach R02. R01 never hears R02, and R02 does not count as R01's peer either, so both act as master, as real routers
+    // that miss each other's advertisements do. They agree on this whichever one is asked first.
+    var sw1=l.Devices.First(d=>d.Kind==DeviceKind.Switch);
+    var wire=l.Links.First(k=>k.Has(r2.Id)&&k.Has(sw1.Id));
+    var port=wire.At(sw1.Id);
+    port.SecurePort=true;port.SecureMaximum=1;port.SecureViolation=SecurityViolation.Protect;port.SecureMacs=["02-00-00-00-00-99"];
+    Vcli(l,r2,"enable","configure terminal","interface Gi0/0","vrrp 1 priority 120","end");
+    T(Brief(l,r1).Contains("Gi0/0       1    110       Y    Master"),Brief(l,r1));
+    T(Brief(l,r2).Contains("Gi0/0       1    120       Y    Master"),Brief(l,r2));
+    T(Brief(l,r1).Contains("Gi0/0       1    110       Y    Master"),Brief(l,r1));
+    // With both directions open again they form one segment, and the higher priority preempts.
+    port.SecurePort=null;port.SecureMaximum=null;port.SecureViolation=null;port.SecureMacs=null;
+    T(Brief(l,r2).Contains("Gi0/0       1    120       Y    Master"),Brief(l,r2));
+    T(Brief(l,r1).Contains("Gi0/0       1    110       Y    Backup"),Brief(l,r1));
 }
 static void CableInspectorKeepsSettings()
 {

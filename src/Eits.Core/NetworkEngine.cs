@@ -37,9 +37,11 @@ public sealed class NetworkEngine(LabState lab)
                         yield return new(d,wire,new Addressing {IPv4=g.Address,Prefix4=sub.Network.Prefix4},sub.Vlan,g.Group);
             }
     }
-    // A VRRP owner answers for its own address with the virtual MAC, so prefer the virtual interface when both match.
+    // A VRRP owner answers for its own address with the virtual MAC, so prefer the virtual interface when both share an address.
+    // A master's physical address differs from the virtual one, so both stay: each answers ARP for its own address.
     static IEnumerable<L2Hop> OnePerPort(IEnumerable<L2Hop> hops) =>
-        hops.GroupBy(h => (h.Interface.Device.Id, h.Interface.Cable?.Id, h.Interface.Vlan)).Select(g => g.OrderBy(h => h.Interface.Vrid is null).First());
+        hops.GroupBy(h => (h.Interface.Device.Id, h.Interface.Cable?.Id, h.Interface.Vlan, h.Interface.Address.IPv4, h.Interface.Address.IPv6))
+            .Select(g => g.OrderBy(h => h.Interface.Vrid is null).First());
     public IEnumerable<Interface> Adapters(Device d) => d.Kind == DeviceKind.Switch ? [] :
         d.IsGateway ? lab.Links.Where(l=>l.Has(d.Id)).SelectMany(l=>PortInterfaces(d,l,true)) :
         Interfaces(d);

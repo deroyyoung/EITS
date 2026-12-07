@@ -86,13 +86,24 @@ public sealed class Vrrp(LabState lab)
     static IEnumerable<Member> Best(IEnumerable<Member> members) =>
         members.OrderByDescending(m => m.Effective).ThenByDescending(m => Number(m.Address.IPv4));
 
-    /// <summary>The up members of <paramref name="member"/>'s group that share its layer 2 segment, itself included.</summary>
+    /// <summary>
+    /// The up members of <paramref name="member"/>'s group that share its layer 2 segment, itself included. Two routers share it
+    /// only when frames pass both ways, since each must hear the other's advertisements; the segment is the closure of that
+    /// relation, so every member of it computes the same segment and agrees on one election.
+    /// </summary>
     IReadOnlyList<Member> Segment(Member member)
     {
-        var up = Members(member.Group.Group, member.Group.Address).Where(Up).ToDictionary(m => m.Key);
-        var reached = new NetworkEngine(lab).Neighbors(member.Interface, virtualToo: false)
-            .Select(h => (h.Interface.Device.Id, h.Interface.Cable!.Id, h.Interface.Vlan)).ToHashSet();
-        return up.Values.Where(m => m.Key == member.Key || reached.Contains(m.Key)).ToArray();
+        var up = Members(member.Group.Group, member.Group.Address).Where(Up).ToList();
+        if (!up.Any(m => m.Key == member.Key)) up.Add(member);
+        var net = new NetworkEngine(lab);
+        var reached = up.ToDictionary(m => m.Key, m => net.Neighbors(m.Interface, virtualToo: false)
+            .Select(h => (h.Interface.Device.Id, h.Interface.Cable!.Id, h.Interface.Vlan)).ToHashSet());
+        var found = new List<Member> { member };
+        for (var i = 0; i < found.Count; i++)
+            foreach (var m in up)
+                if (!found.Any(f => f.Key == m.Key) && reached[found[i].Key].Contains(m.Key) && reached[m.Key].Contains(found[i].Key))
+                    found.Add(m);
+        return found;
     }
 
     /// <summary>
