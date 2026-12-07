@@ -5,7 +5,11 @@ using System.Net.Sockets;
 namespace Eits.Core;
 
 public sealed record PlannedSubnet(string Network, string Mask, string UsableRange,
-    string VlanHints, string Gateways, string Pools, string Devices);
+    string VlanHints, string Gateways, string Pools, string Devices)
+{
+    /// <summary>Devices with an adapter in this subnet, so the canvas can highlight them. Display only.</summary>
+    public IReadOnlyList<Guid> DeviceIds { get; init; } = [];
+}
 public sealed record AddressPlanReport(IReadOnlyList<PlannedSubnet> Subnets, IReadOnlyList<string> Warnings);
 
 /// <summary>Read-only IPv4 inventory of explicit adapter and DHCP configuration.</summary>
@@ -27,6 +31,7 @@ public static class AddressPlan
         public SortedSet<string> Gateways { get; } = new(StringComparer.Ordinal);
         public SortedSet<string> Pools { get; } = new(StringComparer.Ordinal);
         public SortedSet<string> Devices { get; } = new(StringComparer.Ordinal);
+        public List<Guid> DeviceIds { get; } = [];
     }
 
     static bool IPv4(string? value, out uint address)
@@ -109,6 +114,7 @@ public static class AddressPlan
                 var subnet = Network(ip,address.Prefix4);
                 var entry = Get(subnet);
                 entry.Devices.Add($"{label}: {address.IPv4}");
+                if (!entry.DeviceIds.Contains(device.Id)) entry.DeviceIds.Add(device.Id);
                 if (!subnet.Usable(ip)) Warn($"{label}: {address.IPv4} is a network or broadcast address in {subnet.Cidr}.");
                 var peerPort = adapter.Cable is { } wire && lab.Get(wire.Other(device.Id)).Kind == DeviceKind.Switch
                     ? wire.At(wire.Other(device.Id)) : null;
@@ -134,7 +140,7 @@ public static class AddressPlan
             var first = s.Prefix < 31 ? s.First + 1 : s.First;
             var last = s.Prefix < 31 ? s.Last - 1 : s.Last;
             return new PlannedSubnet(s.Cidr,Dotted(s.Mask),first == last ? Dotted(first) : $"{Dotted(first)}–{Dotted(last)}",
-                Join(e.Vlans),Join(e.Gateways),Join(e.Pools),Join(e.Devices));
+                Join(e.Vlans),Join(e.Gateways),Join(e.Pools),Join(e.Devices)) { DeviceIds = e.DeviceIds.ToArray() };
         }).ToArray(),warnings);
     }
 }
