@@ -216,8 +216,26 @@ public partial class FirewallWindow : Window
         Check(TraceProtocol,Traffic.Icmp,"Icmp");
     }
 
+    // The App.xaml Window style does not reach Window subclasses, so without its own Background this window was
+    // white while the heading, status and footer text kept the light theme colors. Same fix as SwitchWindow.
+    void SmokeContrast()
+    {
+        MainWindow.SmokeWorkspaceContrast(this);
+        var background=((SolidColorBrush)Background).Color;
+        Feedback.Text="Contrast check";
+        foreach(var text in new[]{Heading,Power,Feedback})
+        {
+            if(text.Foreground is not SolidColorBrush {Color:var c})
+                throw new InvalidOperationException($"Firewall {text.Name} text has no solid color.");
+            var ratio=ColorContrast.Ratio(c.R,c.G,c.B,background.R,background.G,background.B);
+            if(ratio<ColorContrast.MinimumText)
+                throw new InvalidOperationException($"Firewall {text.Name} text contrast is {ratio:0.0}:1, below {ColorContrast.MinimumText}:1.");
+        }
+        Feedback.Text="";
+    }
     internal void Smoke()
     {
+        SmokeContrast();
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         void TraceExpect(string expected)
         {

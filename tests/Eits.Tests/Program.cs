@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml.Linq;
 using Eits.Core;
 using NetAccess = Eits.Core.Access;
 
@@ -10,6 +11,7 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
+    ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
     ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
@@ -2766,6 +2768,85 @@ static void LacpSpanningTree()
     // Everything still saves and reopens.
     var copy=Persistence.Decode(Persistence.Encode(l));
     Eq("Po1",new SpanningTree(copy).Bridge(copy.Get(s2.Id))!.RootPort!.Alias);
+}
+
+static void WorkspaceThemeContrast()
+{
+    var theme=ThemeBrushes();
+    // Text, Muted (captions) and Accent (CLI prompt) on the dark surfaces those windows actually use.
+    foreach(var fg in new[]{"Text","Muted","Accent"})
+        foreach(var bg in new[]{"WorkspaceBlue","Bg","Panel"})
+            T(ColorContrast.Ratio(theme[fg],theme[bg])>=ColorContrast.MinimumText,$"{fg} on {bg}: {ColorContrast.Ratio(theme[fg],theme[bg]):0.00}");
+    // The old bug: the same light text on the default white window.
+    T(ColorContrast.Ratio(theme["Text"],"#FFFFFF")<1.5);
+    T(ColorContrast.Ratio(theme["Muted"],"#FFFFFF")<ColorContrast.MinimumText);
+    // Read each window's own Background and Foreground. A missing Background fails here, before the ratio check.
+    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow"})
+    {
+        var (background,foreground)=WindowChrome(window,theme);
+        Eq(theme["WorkspaceBlue"],background);
+        Eq(theme["Text"],foreground);
+        T(ColorContrast.Ratio(theme["Text"],background)>=ColorContrast.MinimumText,$"{window} heading on its background");
+        T(ColorContrast.Ratio(theme["Muted"],background)>=ColorContrast.MinimumText,$"{window} caption on its background");
+    }
+    Eq(21.0,Math.Round(ColorContrast.Ratio("#000000","#FFFFFF"),2));
+    Eq(1.0,ColorContrast.Ratio("#123456","#123456"));
+    try{ColorContrast.Ratio("white","#000000");T(false,"Expected a format error.");}catch(FormatException){}
+}
+
+static Dictionary<string,string> ThemeBrushes()
+{
+    XNamespace xaml="http://schemas.microsoft.com/winfx/2006/xaml";
+    var brushes=new Dictionary<string,string>(StringComparer.Ordinal);
+    foreach(var brush in XDocument.Load(Path.Combine(DesktopDir(),"App.xaml")).Descendants())
+    {
+        if(brush.Name.LocalName!="SolidColorBrush")continue;
+        var key=(string?)brush.Attribute(xaml+"Key");
+        var color=(string?)brush.Attribute("Color");
+        if(key is {Length:>0} && color is {Length:>0})brushes[key]=color;
+    }
+    foreach(var name in new[]{"Text","Muted","Accent","WorkspaceBlue","Bg","Panel"})
+        if(!brushes.ContainsKey(name))throw new InvalidOperationException("App.xaml is missing "+name);
+    return brushes;
+}
+
+static (string Background,string Foreground) WindowChrome(string window,IReadOnlyDictionary<string,string> theme)
+{
+    var root=XDocument.Load(Path.Combine(DesktopDir(),window+".xaml")).Root
+        ?? throw new InvalidOperationException(window+" has no root element.");
+    if(root.Name.LocalName!="Window")throw new InvalidOperationException(window+" root is not a Window.");
+    var background=(string?)root.Attribute("Background")
+        ?? throw new InvalidOperationException(window+" declares no Background.");
+    var foreground=(string?)root.Attribute("Foreground")
+        ?? throw new InvalidOperationException(window+" declares no Foreground.");
+    return (ResolveBrush(window,"Background",background,theme),ResolveBrush(window,"Foreground",foreground,theme));
+}
+
+static string ResolveBrush(string window,string property,string declared,IReadOnlyDictionary<string,string> theme)
+{
+    const string mark="{StaticResource ";
+    if(declared.StartsWith(mark,StringComparison.Ordinal)&&declared.EndsWith('}'))
+    {
+        var key=declared[mark.Length..^1].Trim();
+        if(!theme.TryGetValue(key,out var color))
+            throw new InvalidOperationException($"{window} {property} uses unknown brush {key}.");
+        return color;
+    }
+    if(declared.StartsWith('#'))return declared;
+    throw new InvalidOperationException($"{window} {property} is '{declared}'.");
+}
+
+static string DesktopDir()
+{
+    foreach(var start in new[]{AppContext.BaseDirectory,Directory.GetCurrentDirectory()})
+    {
+        for(var dir=new DirectoryInfo(start);dir is not null;dir=dir.Parent)
+        {
+            var desktop=Path.Combine(dir.FullName,"src","Eits.Desktop");
+            if(File.Exists(Path.Combine(desktop,"App.xaml")))return desktop;
+        }
+    }
+    throw new InvalidOperationException("Desktop XAML was not found above the test output directory.");
 }
 
 static void FirstSteps()

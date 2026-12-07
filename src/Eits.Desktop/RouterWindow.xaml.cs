@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Eits.Core;
 
 namespace Eits.Desktop;
@@ -96,8 +97,26 @@ public partial class RouterWindow : Window
         if(lab.Revision!=before)RefreshInterfaces();
         Command.Focus();
     }
+    // The App.xaml Window style does not reach Window subclasses, so without its own Background this window was
+    // white while the heading, status and footer text kept the light theme colors. Same fix as SwitchWindow.
+    void SmokeContrast()
+    {
+        MainWindow.SmokeWorkspaceContrast(this);
+        var background=((SolidColorBrush)Background).Color;
+        Feedback.Text="Contrast check";
+        foreach(var text in new[]{DeviceHeading,DeviceStatus,Feedback})
+        {
+            if(text.Foreground is not SolidColorBrush {Color:var c})
+                throw new InvalidOperationException($"Router {text.Name} text has no solid color.");
+            var ratio=ColorContrast.Ratio(c.R,c.G,c.B,background.R,background.G,background.B);
+            if(ratio<ColorContrast.MinimumText)
+                throw new InvalidOperationException($"Router {text.Name} text contrast is {ratio:0.0}:1, below {ColorContrast.MinimumText}:1.");
+        }
+        Feedback.Text="";
+    }
     internal void Smoke()
     {
+        SmokeContrast();
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(PortList.Items.Count!=2)throw new InvalidOperationException("Router window did not list the two lab interfaces.");
         WorkspaceTabs.SelectedItem=RoutesTab;
