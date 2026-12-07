@@ -61,6 +61,7 @@ var tests = new (string Name,Action Test)[] {
     ("DHCP snooping drops a rogue server's offers on untrusted ports and learns bindings for trusted leases",DhcpSnoopingBlocksRogueServer),
     ("DHCP snooping checks relayed replies on the client-side and server-side switches",DhcpSnoopingRelayPaths),
     ("DHCP snooping checks the reply's own EtherChannel member, which can differ from the discover's",DhcpSnoopingEtherChannelReply),
+    ("a DHCP reply that cannot reach the client leases nothing and learns no snooping binding",DhcpSnoopingUnreachableReply),
     ("DHCP snooping saves to running and startup config, survives reload and reopen, and rejects malformed files",DhcpSnoopingConfigAndFiles),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -2736,6 +2737,32 @@ static void DhcpSnoopingEtherChannelReply()
     Eq(true,m1.At(s1.Id).SnoopingTrust);Eq(true,m2.At(s1.Id).SnoopingTrust);
     Eq("10.40.0.150",svc.Renew(pc));
     T(Bindings(l,s1).Contains("Total number of bindings: 1"));
+}
+static void DhcpSnoopingUnreachableReply()
+{
+    // SRV01's port admits only another MAC (violation protect), so PC01's discover reaches SRV01 but the reply cannot leave it.
+    var(l,sw,legit,rogue,pc)=SnoopLab();
+    rogue.Online=false;
+    var svc=new WindowsServices(l);
+    Cli(l,sw,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security violation protect",
+        $"switchport port-security mac-address {PortSecurity.Dotted(Mac(rogue))}","end");
+    void Unchanged(string why)
+    {
+        var error=Rejected(()=>svc.Renew(pc));
+        T(error.Contains($"{legit.Name}: the DHCP reply cannot reach {pc.Name} on the local segment."),$"{why}: {error}");
+        Eq("",pc.Network.IPv4);
+        Eq(0,legit.Server.DhcpScopes.Single().Leases.Count);
+        T(Bindings(l,sw).Contains("Total number of bindings: 0"),Bindings(l,sw));
+    }
+    Unchanged("without snooping");
+    // With snooping on and the server's port trusted, the unreachable reply still leases nothing and learns no binding.
+    Cli(l,sw,"enable","configure terminal","ip dhcp snooping vlan 1","ip dhcp snooping","interface Gi1/0/1","ip dhcp snooping trust","end");
+    Unchanged("with snooping");
+    // Admitting the server's MAC restores the lease.
+    Cli(l,sw,"enable","configure terminal","interface Gi1/0/1","switchport port-security maximum 2",
+        $"switchport port-security mac-address {PortSecurity.Dotted(Mac(legit))}","end");
+    Eq("10.54.1.100",svc.Renew(pc));
+    T(Bindings(l,sw).Contains("Total number of bindings: 1"));
 }
 static void DhcpSnoopingConfigAndFiles()
 {

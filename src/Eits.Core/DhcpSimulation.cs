@@ -142,10 +142,17 @@ public sealed partial class WindowsServices
         var snooping=new DhcpSnooping(lab);
         // A snooping switch drops a server's offer that enters it on an untrusted port, so that server never offers.
         // The reply's own path is used: an EtherChannel picks its member from the sender's MAC, not the client's.
+        // A reply that cannot reach the client at all is no offer either, so nothing is leased or learned.
         bool Snooped(NetworkEngine.Interface sender)
         {
             var reply=net.Neighbors(sender).FirstOrDefault(n=>n.Interface.Device==client&&n.Interface.Cable==node.Cable);
-            if(reply is null || snooping.DropOnReply(sender.Device,reply.Path) is not { } dropped)return false;
+            if(reply is null)
+            {
+                var lost=$"{sender.Device.Name}: the DHCP reply cannot reach {client.Name} on the local segment.";
+                trace.Add(lost);errors.Add(lost);
+                return true;
+            }
+            if(snooping.DropOnReply(sender.Device,reply.Path) is not { } dropped)return false;
             trace.Add(dropped);errors.Add(dropped);
             return true;
         }
