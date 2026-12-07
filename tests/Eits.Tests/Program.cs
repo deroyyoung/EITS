@@ -41,6 +41,7 @@ var tests = new (string Name,Action Test)[] {
     ("an MMC refusal is the Core message and changes nothing",MmcRefusalIsTheCoreMessage),
     ("a host record type has to match the address family",HostRecordTypeMatchesAddress),
     ("DHCP address leases list the client and the reservation",DhcpLeaseReportNamesTheClient),
+    ("joined member server console signs in domain users through its controller",MemberServerConsoleSignsInDomainUsers),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -128,6 +129,11 @@ return failed>0?1:0;
 
 static void T(bool ok,string? message=null){if(!ok) throw new Exception(message??"Expected true.");}
 static void Eq<TValue>(TValue expected,TValue actual){if(!EqualityComparer<TValue>.Default.Equals(expected,actual)) throw new Exception($"Expected {expected}; got {actual}.");}
+static string Rejected(Action a)
+{
+    try{a();}catch(InvalidOperationException e){return e.Message;}
+    throw new Exception("Expected rejection.");
+}
 static void Reject(Action a)
 {
     try{a();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException or JsonException or ArgumentException){return;}
@@ -1911,6 +1917,41 @@ static void ServerLogonChoosesLocalOrDomain()
     T(!stillLocal.IsDomain);Eq(srv.Name,stillLocal.SignInTo);
     Eq("CORP",ServerLogonName.Parse("",srv).SignInTo);
     T(ServerLogonName.Parse("",srv).IsDomain);
+}
+static void MemberServerConsoleSignsInDomainUsers()
+{
+    var(l,a,b,svc)=Happy();
+    var m=l.Add(DeviceKind.Server,0,0);l.Connect(m,l.Find("SW01")!);
+    m.Network.IPv4="10.77.10.41";m.Network.Dns=b.Network.IPv4;
+    var shell=new LabShell(l);
+    // Before joining, a bare name is the local administrator only.
+    T(!ServerLogonName.Parse("sales1",m).IsDomain);
+    T(shell.Run(m,"signin sales1 Demo-Sales-1").StartsWith("ERROR:",StringComparison.Ordinal));
+    svc.Join(m,"corp.test");
+    var bare=ServerLogonName.Parse("sales1",m);
+    T(bare.IsDomain);Eq("CORP",bare.SignInTo);
+    Eq("CORP",ServerLogonName.Parse("",m).SignInTo);T(ServerLogonName.Parse("",m).IsDomain);
+    shell.Run(m,"signin sales1 Demo-Sales-1");
+    Eq("sales1",m.SignedIn);Eq(LocalPcRole.None,m.LocalRole);
+    var session=m.DesktopSessionId;
+    WorkstationAccounts.SignOut(m);
+    svc.SignInConsole(m,@"CORP\sales1","Demo-Sales-1");Eq("sales1",m.SignedIn);
+    WorkstationAccounts.SignOut(m);
+    svc.SignInConsole(m,"sales1@corp.test","Demo-Sales-1");Eq("sales1",m.SignedIn);
+    session=m.DesktopSessionId;
+    // Wrong password or wrong realm: the console message, and the session is unchanged.
+    var bad=Rejected(()=>svc.SignInConsole(m,"sales1","Wrong-Pass"));
+    Eq(WindowsServices.IncorrectSignIn,bad);Eq("sales1",m.SignedIn);Eq(session,m.DesktopSessionId);
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(m,@"OTHER\sales1","Demo-Sales-1")));
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(m,"sales1@other.test","Demo-Sales-1")));
+    Eq("sales1",m.SignedIn);Eq(session,m.DesktopSessionId);
+    // The local administrator still works on a joined member server.
+    Eq($@"Signed in as {m.Name}\administrator.",shell.Run(m,"signin-local administrator "+WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Administrator,m.LocalRole);Eq("",m.SignedIn);
+    // Unreachable controller: the reason is reported, not a password error.
+    l.Find("SW01")!.Online=false;
+    var down=Rejected(()=>svc.SignInConsole(m,"sales1","Demo-Sales-1"));
+    T(down!=WindowsServices.IncorrectSignIn);Eq(LocalPcRole.Administrator,m.LocalRole);
 }
 static void ServerConsoleSignsInLocalAndDomain()
 {
