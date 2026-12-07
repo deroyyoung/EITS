@@ -24,6 +24,7 @@ var tests = new (string Name,Action Test)[] {
     ("offline help searches and allows only bundled official references",StudyHelp),
     ("Workstation local roles, monotonic session boundaries and restricted settings", WorkstationRoles),
     ("admin, standard and delegated DNS rights are enforced before any change",WindowsRightsRules),
+    ("local and domain sign-in stay separate and a failure keeps the session",LocalVsDomainSignIn),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -1760,6 +1761,26 @@ static void WindowsRightsRules()
     dc.SignedIn="";
     svc.DnsAdd(dc,"author.corp.test","10.1.0.52");
     T(dc.Server.Records.Any(r=>r.Name=="author.corp.test"));
+}
+static void LocalVsDomainSignIn()
+{
+    var lab=new LabState();var pc=lab.Add(DeviceKind.Computer,0,0);var shell=new LabShell(lab);
+    Eq($"Signed in as {pc.Name}\\student.",shell.Run(pc,"signin-local Student "+WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);
+    Eq(pc.Name+@"\student",shell.Run(pc,"whoami"));
+    var session=pc.DesktopSessionId;
+    T(shell.Run(pc,"signin sales1 Demo-Sales-1").StartsWith("ERROR:",StringComparison.Ordinal));
+    Eq(session,pc.DesktopSessionId);Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);
+    T(LabShell.IsSecret("signin-local student "+WorkstationAccounts.PracticePassword));
+    var(office,a,_,svc)=Happy();
+    WorkstationAccounts.SignInLocal(a,"administrator",WorkstationAccounts.PracticePassword);
+    Eq(LocalPcRole.Administrator,a.LocalRole);
+    svc.SignIn(a,"sales1","Demo-Sales-1");
+    Eq(LocalPcRole.None,a.LocalRole);Eq("sales1",a.SignedIn);
+    Eq(@"corp.test\sales1",new LabShell(office).Run(a,"whoami"));
+    Eq($"Signed in as {a.Name}\\student.",new LabShell(office).Run(a,"signin-local student "+WorkstationAccounts.PracticePassword));
+    Eq("",a.SignedIn);Eq(LocalPcRole.Standard,a.LocalRole);
+    Eq(a.Name+@"\student",new LabShell(office).Run(a,"whoami"));
 }
 static void WorkstationDisk()
 {
