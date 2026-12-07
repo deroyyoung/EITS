@@ -329,6 +329,12 @@ public partial class ServerWindow : Window
         Click(AdministratorTile);
         if(ServerUser.Text!=@".\Administrator"||!ServerSignInTo.Text.EndsWith(server.Name,StringComparison.Ordinal))
             throw new InvalidOperationException("The Administrator tile did not select the local account.");
+        ServerPassword.Password="not-the-password";
+        Click(ServerSignInButton);
+        if(ServerLock.Visibility!=Visibility.Visible||ServerSignIn.Visibility!=Visibility.Visible
+            ||ServerSignInError.Text!=WindowsServices.IncorrectSignIn||ServerPassword.Password.Length!=0
+            ||server.LocalRole!=LocalPcRole.None||server.SignedIn.Length!=0||server.DesktopSessionId!=Guid.Empty)
+            throw new InvalidOperationException("A wrong server password changed the session or left the sign-in screen.");
         ServerPassword.Password=WorkstationAccounts.PracticePassword;
         Click(ServerSignInButton);
         if(ServerLock.Visibility!=Visibility.Collapsed||server.LocalRole!=LocalPcRole.Administrator||server.SignedIn.Length!=0)
