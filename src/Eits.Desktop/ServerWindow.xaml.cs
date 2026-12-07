@@ -54,7 +54,9 @@ public partial class ServerWindow : Window
         StartMenu.PlacementTarget=StartButton;
         StartMenu.IsOpen=true;
     }
-    bool toolConsent;
+    // A UAC approval lasts for the desktop session that gave it; a new sign-in asks again.
+    readonly ElevationGrant toolConsent=new();
+    Guid pendingSession;
     Action? pendingPrivileged;
     void ServerManagerClick(object sender,RoutedEventArgs e)=>OpenTool(OverviewTab);
     void ConfigureDnsRoleClick(object sender,RoutedEventArgs e)=>OpenTool(DnsTab);
@@ -94,8 +96,9 @@ public partial class ServerWindow : Window
     }
     void RequireConsent(string program, Action open)
     {
-        if(toolConsent){open();return;}
+        if(toolConsent.Covers(server)){open();return;}
         pendingPrivileged=open;
+        pendingSession=server.DesktopSessionId;
         UacProgram.Text=program;
         UacError.Text="";
         UacUser.Text="";
@@ -107,10 +110,12 @@ public partial class ServerWindow : Window
     }
     void UacYesClick(object sender,RoutedEventArgs e)
     {
-        toolConsent=true;
         UacPrompt.Visibility=Visibility.Collapsed;
         var open=pendingPrivileged;
         pendingPrivileged=null;
+        // The prompt belongs to the session that opened it. If someone signed in or out meanwhile, do nothing.
+        if(server.DesktopSessionId!=pendingSession)return;
+        toolConsent.Grant(server);
         open?.Invoke();
     }
     void UacNoClick(object sender,RoutedEventArgs e)
