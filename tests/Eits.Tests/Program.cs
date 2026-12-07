@@ -11,6 +11,7 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
     ("First Steps does not credit a reply from 10.77.1.200 as the 10.77.1.20 ping",FirstStepsRejectsPrefixMatch),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
+    ("minimizing a workspace says how to bring it back, and only a running PC promises its session",WorkspaceMinimizeStatus),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
     ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
     ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
@@ -2949,4 +2950,18 @@ static void FirstLaunchLab()
     Eq(0,Exercises.OpenAtLaunch(false).Devices.Count);
     T(Exercises.Create(Exercises.Office).Devices.Count==3&&Exercises.Brief(Exercises.Office).StartsWith("OFFICE 01",StringComparison.Ordinal));
     T(Exercises.Brief(FirstStepsLab.Id).Contains("Routing lab",StringComparison.Ordinal));
+}
+
+static void WorkspaceMinimizeStatus()
+{
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var pc=lab.Find("PC01")!;var sw=lab.Find("SW01")!;
+    var running=WorkspaceMinimize.Status(pc);
+    T(running.StartsWith("PC01 minimized.",StringComparison.Ordinal),running);
+    T(running.Contains("Double-click PC01",StringComparison.Ordinal)&&running.Contains("where you left it",StringComparison.Ordinal),running);
+    var device=WorkspaceMinimize.Status(sw);
+    T(device.StartsWith("SW01 minimized.",StringComparison.Ordinal)&&device.Contains("settings are kept",StringComparison.Ordinal),device);
+    T(!device.Contains("where you left it",StringComparison.Ordinal),device);
+    pc.Online=false;
+    T(!WorkspaceMinimize.Status(pc).Contains("where you left it",StringComparison.Ordinal));
 }
