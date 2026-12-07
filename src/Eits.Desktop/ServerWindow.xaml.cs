@@ -360,6 +360,8 @@ public partial class ServerWindow : Window
             ServerPassword.Password="";
             ServerLock.Visibility=Visibility.Collapsed;
             Refresh(true);
+            if(WindowsRights.TierOf(lab,server)==SessionTier.Administrator)
+                OpenTool(OverviewTab);
         }
         catch(InvalidOperationException ex)
         {
@@ -388,6 +390,11 @@ public partial class ServerWindow : Window
         Click(ServerSignInButton);
         if(ServerLock.Visibility!=Visibility.Collapsed||server.LocalRole!=LocalPcRole.Administrator||server.SignedIn.Length!=0)
             throw new InvalidOperationException("Local administrator sign-in did not open the server desktop.");
+        if(UacPrompt.Visibility!=Visibility.Visible||UacProgram.Text!="Server Manager")
+            throw new InvalidOperationException("An administrator sign-in did not offer Server Manager.");
+        Click(UacNo);
+        if(WorkspaceTabs.Visibility!=Visibility.Collapsed||DesktopSurface.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Declining the automatic Server Manager prompt left the dashboard open.");
         if(!Overview.Text.Contains(server.Network.IPv4,StringComparison.Ordinal) || !Overview.Text.Contains("Active Directory",StringComparison.Ordinal))
             throw new InvalidOperationException("Server dashboard is missing addressing and roles.");
         if(DesktopSurface.Visibility!=Visibility.Visible || WorkspaceTabs.Visibility!=Visibility.Collapsed)

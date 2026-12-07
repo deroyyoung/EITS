@@ -10,6 +10,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 
 ## Server desktop
 - The window opens locked. **Send Ctrl+Alt+Del** is a button in the simulated window. It does not send that shortcut to your computer. Sign in as `.\Administrator` with the practice password, or as `CORP\user` / `user@corp.test` after the server has a directory. The **Sign in to** line follows the name you type. A wrong password shows "The user name or password is incorrect." and leaves the current session as it was. The same `signin` and `signin-local` commands work in the server console. MMC consoles on this desktop use the app's dark-blue colours for now; whether they should be light is still open.
+- An administrator sign-in offers Server Manager immediately. **No** on that prompt leaves the desktop up. **Yes** opens the dashboard of simulated roles. A standard sign-in does not open it.
 - Opening Server Manager or another management tool shows a simulated User Account Control prompt. An administrator chooses Yes or No. Anyone else types an administrator password. **No** closes the prompt and changes nothing. The prompt does not sign that administrator in, and it does not change your real computer.
 - **Start** menu: **Server Manager**, **DNS Manager**, **DHCP Manager**, **File Shares**, **Drive Policy**, **Server Console**, **Event Viewer**, plus **Active Directory** and **Group Policy Management** once the server is a domain controller.
 - Taskbar: Start, **Server Manager** and **Desktop**.
