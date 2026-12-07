@@ -89,9 +89,13 @@ public sealed class NetworkTime(LabState lab)
     DateTimeOffset Clock(Device device, IReadOnlyDictionary<Guid, Node> solved)
     {
         var source = solved.TryGetValue(device.Id, out var node) && node.Stratum < Unsynchronized ? node.Source : device.Id;
-        var time = lab.Clock.Now + lab.ClockOffsets.GetValueOrDefault(source);
+        var time = lab.Clock.Now + Offset(source);
         return time < EarliestSet ? EarliestSet : time;
     }
+
+    // A clock set by hand lasts until the router reloads or is powered off and on again.
+    TimeSpan Offset(Guid id) => lab.ClockOffsets.TryGetValue(id, out var set) &&
+        lab.Devices.FirstOrDefault(d => d.Id == id) is { } device && device.Boots == set.Boot ? set.Offset : TimeSpan.Zero;
 
     public Status Describe(Device device)
     {
@@ -152,13 +156,13 @@ public sealed class NetworkTime(LabState lab)
     public string Set(Device device, DateTimeOffset time)
     {
         if (time < EarliestSet || time > LatestSet) throw new InvalidOperationException("Use a date from 1993 to 2035.");
-        lab.ClockOffsets[device.Id] = time - lab.Clock.Now;
+        lab.ClockOffsets[device.Id] = (time - lab.Clock.Now, device.Boots);
         lab.Log(device.Name, $"Clock set to {Format(time)}.");
         return Describe(device).Synchronized
             ? $"Clock set. NTP keeps this router synchronized, so show clock still follows {Describe(device).Reference}."
             : "Clock set.";
     }
-    /// <summary>A reload or power cycle starts the router's clock from the lab time again.</summary>
+    /// <summary>A reload starts the router's clock from the lab time again; a power cycle does too, through <see cref="Device.Online"/>.</summary>
     internal void Restart(Device device) => lab.ClockOffsets.Remove(device.Id);
 
     public string ShowClock(Device device) => (Describe(device).Synchronized ? "" : "*") + Format(Clock(device));

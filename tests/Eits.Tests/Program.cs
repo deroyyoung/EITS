@@ -2853,6 +2853,20 @@ static void NtpChain()
     Eq(3,r1.Ntp!.Master);
     Eq("09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r2,"show clock"));
 
+    // Powering a router off and on, as the Inspector does, also starts its clock from the lab time again.
+    Ios(lab,r3,"clock set 14:30:00 1 Jan 2026");
+    Ios(lab,r3,"configure terminal","no ntp server 10.0.23.2","no ntp server 10.0.12.1");
+    Eq("*14:30:00.000 UTC Thu Jan 1 2026",Ios(lab,r3,"show clock"));
+    r3.Online=false;r3.Online=true;
+    Eq("*09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r3,"show clock"));
+    // Setting Online again while it is already on is not a power cycle.
+    Ios(lab,r3,"clock set 14:30:00 1 Jan 2026");r3.Online=true;
+    Eq("*14:30:00.000 UTC Thu Jan 1 2026",Ios(lab,r3,"show clock"));
+    // A master's clock set by hand is lost the same way, and its clients follow the lab time again.
+    Ios(lab,r1,"clock set 07:00:00 3 Jan 2026");Eq("07:00:00.000 UTC Sat Jan 3 2026",Ios(lab,r2,"show clock"));
+    r1.Online=false;r1.Online=true;
+    Eq("09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r2,"show clock"));
+    Ios(lab,r3,"configure terminal","ntp server 10.0.23.2","ntp server 10.0.12.1");
     // Save and reopen: settings and the lab time survive; clocks set by hand do not.
     Ios(lab,r1,"enable","clock set 07:00:00 2 Feb 2026");
     time.Advance(TimeSpan.FromMinutes(10));

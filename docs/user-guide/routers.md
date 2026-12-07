@@ -59,7 +59,7 @@ RTR02(config)# ntp server 10.0.12.1
 RTR02# show ntp status
 Clock is synchronized, stratum 4, reference is 10.0.12.1
 ```
-Simplifications: synchronization is immediate, with no poll interval, delay, offset filtering, peers, broadcast or authentication; times are UTC only; switches, PCs and servers have no NTP; polls do not learn ARP entries. `ntp` settings are part of the running and startup configuration. A clock set by hand is not saved: `reload confirm` or reopening the lab starts it from the lab time again.
+Simplifications: synchronization is immediate, with no poll interval, delay, offset filtering, peers, broadcast or authentication; times are UTC only; switches, PCs and servers have no NTP; polls do not learn ARP entries. `ntp` settings are part of the running and startup configuration. A clock set by hand is not saved: `reload confirm`, turning the router off and on (**Power on** in the Inspector), or reopening the lab starts it from the lab time again. The main-window event log keeps your computer's time; only router clocks use the lab time.
 
 ## Startup configuration
 `copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, NTP settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
