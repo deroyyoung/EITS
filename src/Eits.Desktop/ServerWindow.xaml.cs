@@ -274,9 +274,16 @@ public partial class ServerWindow : Window
         Transcript.AppendText(Environment.NewLine+text);Transcript.ScrollToEnd();
     }
 
+    // Host button only. EITS does not register a Ctrl+Alt+Del hook on the real Windows desktop.
+    void SendSecureAttentionClick(object sender,RoutedEventArgs e)=>ServerLock.Visibility=Visibility.Collapsed;
     internal void Smoke()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(ServerLock.Visibility!=Visibility.Visible||SendSecureAttention.Content as string!="Send Ctrl+Alt+Del")
+            throw new InvalidOperationException("The server lock screen did not offer Send Ctrl+Alt+Del.");
+        Click(SendSecureAttention);
+        if(ServerLock.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Send Ctrl+Alt+Del did not leave the lock screen.");
         if(!Overview.Text.Contains(server.Network.IPv4,StringComparison.Ordinal) || !Overview.Text.Contains("Active Directory",StringComparison.Ordinal))
             throw new InvalidOperationException("Server dashboard is missing addressing and roles.");
         if(DesktopSurface.Visibility!=Visibility.Visible || WorkspaceTabs.Visibility!=Visibility.Collapsed)

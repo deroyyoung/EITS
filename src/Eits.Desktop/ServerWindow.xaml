@@ -240,5 +240,22 @@
         <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Style="{StaticResource TaskButton}" Margin="0"/>
       </DockPanel>
     </Border>
+    <Border x:Name="ServerLock" Grid.RowSpan="4" Background="{StaticResource WorkspaceBlue}">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" Padding="12,8">
+          <DockPanel>
+            <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Text}" Text="Windows Server 2022 (simulated)"/>
+            <Button x:Name="SendSecureAttention" DockPanel.Dock="Right" Content="Send Ctrl+Alt+Del"
+                    Click="SendSecureAttentionClick" ToolTip="Simulation only. This does not press Ctrl+Alt+Del on your computer."
+                    AutomationProperties.Name="Send Ctrl+Alt+Del"/>
+          </DockPanel>
+        </Border>
+        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
+          <TextBlock Text="Locked" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <TextBlock TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0" Foreground="{StaticResource Muted}"
+                     Text="This simulated server is locked. Send Ctrl+Alt+Del is a button in EITS. It does not send that shortcut to Windows."/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
   </Grid>
 </Window>
