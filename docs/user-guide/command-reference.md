@@ -11,7 +11,8 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `ipconfig` / `Get-NetIPConfiguration` | Short address summary |
 | `ipconfig /all` | Physical address, IPv4/IPv6 address, mask, gateways, DNS |
 | `ipconfig /renew` | Request a DHCP lease (shows relay trace when relayed) |
-| `ping <IP|device>` / `tracert <IP|device>` / `Test-Connection <…>` | Simulated ICMP test with the forward and return path |
+| `ping <IP|device>` / `Test-Connection <…>` | Simulated ICMP test with the forward and return path |
+| `tracert [-d] [-h maximum_hops] <IP|device>` | Per-hop simulated traceroute: time exceeded from each router, unreachable reports and timeouts ([details](troubleshooting-tools.md#tracert)) |
 | `getmac` | Simulated adapter MAC addresses |
 | `arp -a` | Learned IPv4 neighbours |
 | `nslookup <name>` / `Resolve-DnsName <name>` | Query the device's configured DNS server |

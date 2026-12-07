@@ -188,7 +188,8 @@ public sealed class NetworkEngine(LabState lab)
         return reply==relay.Device ? (peer,"",trace) :
             (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
     }
-    (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp)
+    /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
+    internal (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null)
     {
         var current = start;
         var visited = new HashSet<Guid>();
@@ -212,6 +213,7 @@ public sealed class NetworkEngine(LabState lab)
             if(learnArp&&!v6)lab.LearnedArp.Learn(route.output,route.next.ToString(),next.Interface);
             trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path.Select(h=>h.Label))}");
             current = next.Interface.Device;
+            arrivals?.Add(next.Interface);
             foreach (var stage in next.Path)
                 steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label));
             // A gateway owns every address on its active ports, not only the one facing the sender.
@@ -232,7 +234,7 @@ public sealed class NetworkEngine(LabState lab)
     }
     static bool MatchRule(string pattern, IPAddress address) => pattern == "*" ||
         (IpMath.Cidr(pattern, out var net, out var bits) && IpMath.Matches(address, net, bits));
-    (Interface output, IPAddress next)? Select(Device source, IPAddress target, bool v6)
+    internal (Interface output, IPAddress next)? Select(Device source, IPAddress target, bool v6)
     {
         var interfaces = Interfaces(source).Where(i => IpMath.Parse(i.Address.Ip(v6), out var ip) && ip.AddressFamily == target.AddressFamily).ToArray();
         var candidates = new List<(Interface output, IPAddress next, int bits, bool connected)>();

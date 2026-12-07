@@ -99,6 +99,7 @@
 - [x] Bounded session history excludes credential and malformed commands.
 - [x] Added acceptance coverage and enhanced WPF startup assertions; native keyboard interactions remain to verify.
 - [x] Preserve a PC workspace across close/reopen while its lab is loaded; make lab instructions copyable.
+- [x] Per-hop `tracert` (#29, roadmap #48): TTL-expiry hops answered from each router's arriving interface, echo reply from the destination, `Destination net|host unreachable` reports, silent drops and failed return paths as timeouts up to `-h`, routing loops, and EITS notes per hop. Times and reverse DNS are not simulated.
 
 ## Unreleased: simulated server workspace
 - [x] Open a Server 2022 administration-inspired workspace from the server card or its inspector.
