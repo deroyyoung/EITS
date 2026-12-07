@@ -18,8 +18,10 @@ public sealed record VrrpGroup(int Group, string Address, int Priority = 100, bo
 /// Modeled on VRRP version 3 for IPv4 (RFC 9568) with Cisco IOS-style commands: the highest priority wins, the higher primary
 /// address breaks a tie, the address owner counts as 255 and always preempts, other routers preempt only when preemption is on,
 /// and the master answers ARP for the virtual address with the virtual MAC 00-00-5E-00-01-{VRID}.
-/// Simplified: elections are instant (no advertisement, skew or master-down timers); routers in a group are assumed to share
-/// the segment; one virtual address per group; no authentication, object tracking, IPv6 or HSRP. Election memory is runtime only.
+/// Each layer 2 segment elects its own master, so separate LANs may reuse a group number and address.
+/// Pings to the virtual address are answered by the master, which models RFC 9568's Accept_Mode set to true (the RFC defaults it to false).
+/// Simplified: elections are instant (no advertisement, skew or master-down timers); one virtual address per group;
+/// no authentication, object tracking, IPv6 or HSRP. Election memory is runtime only.
 /// </remarks>
 public sealed class Vrrp(LabState lab)
 {
@@ -30,6 +32,7 @@ public sealed class Vrrp(LabState lab)
         public bool Owner => Address.IPv4 == Group.Address;
         public int Effective => Owner ? 255 : Group.Priority;
         public (Guid, Guid, int?) Key => (Router.Id, Wire.Id, Vlan);
+        public NetworkEngine.Interface Interface => new(Router, Wire, Address, Vlan);
     }
 
     public static string VirtualMac(int group) => $"00-00-5E-00-01-{group:X2}";
@@ -80,26 +83,44 @@ public sealed class Vrrp(LabState lab)
 
     static uint Number(string ip) => IpMath.Parse(ip, out var a) ? BinaryPrimitives.ReadUInt32BigEndian(a.GetAddressBytes()) : 0;
 
-    /// <summary>
-    /// The current master, or null when no configured router is up. A master keeps its role until it goes down or a router with a
-    /// higher priority preempts it; with nothing remembered the best router wins.
-    /// </summary>
-    public Member? Master(int group, string address)
+    static IEnumerable<Member> Best(IEnumerable<Member> members) =>
+        members.OrderByDescending(m => m.Effective).ThenByDescending(m => Number(m.Address.IPv4));
+
+    /// <summary>The up members of <paramref name="member"/>'s group that share its layer 2 segment, itself included.</summary>
+    IReadOnlyList<Member> Segment(Member member)
     {
-        var key = (group, address);
-        var up = Members(group, address).Where(Up).ToArray();
-        if (up.Length == 0) { lab.VrrpMasters.Remove(key); return null; }
-        var best = up.OrderByDescending(m => m.Effective).ThenByDescending(m => Number(m.Address.IPv4)).First();
-        var current = lab.VrrpMasters.TryGetValue(key, out var remembered) ? up.FirstOrDefault(m => m.Key == remembered) : null;
-        var chosen = current is null || best.Key != current.Key && best.Effective > current.Effective && (best.Group.Preempt || best.Owner)
-            ? best : current;
-        lab.VrrpMasters[key] = chosen.Key;
+        var up = Members(member.Group.Group, member.Group.Address).Where(Up).ToDictionary(m => m.Key);
+        var reached = new NetworkEngine(lab).Neighbors(member.Interface, virtualToo: false)
+            .Select(h => (h.Interface.Device.Id, h.Interface.Cable!.Id, h.Interface.Vlan)).ToHashSet();
+        return up.Values.Where(m => m.Key == member.Key || reached.Contains(m.Key)).ToArray();
+    }
+
+    /// <summary>
+    /// The master of <paramref name="member"/>'s segment, or null when the member is down. A master keeps its role until it goes
+    /// down or a backup that may preempt it (preemption on, or the address owner) has a higher priority; with no master yet the
+    /// best router wins. Each segment elects separately, so other LANs reusing the group and address do not interfere.
+    /// </summary>
+    public Member? Master(Member member)
+    {
+        if (!Up(member)) return null;
+        var segment = Segment(member);
+        var key = (member.Group.Group, member.Group.Address);
+        var remembered = lab.VrrpMasters.TryGetValue(key, out var set) ? set : lab.VrrpMasters[key] = [];
+        // A router that went down lost its role; forget it so it returns as a backup.
+        remembered.RemoveWhere(k => !Members(key.Group, key.Address).Any(m => m.Key == k && Up(m)));
+        var current = Best(segment.Where(m => remembered.Contains(m.Key))).FirstOrDefault();
+        // RFC 9568 6.4.2: each backup decides for itself, so only challengers that may preempt are considered.
+        var chosen = current is null ? Best(segment).First() :
+            Best(segment.Where(m => (m.Group.Preempt || m.Owner) && m.Effective > current.Effective)).FirstOrDefault() ?? current;
+        foreach (var m in segment) remembered.Remove(m.Key);
+        remembered.Add(chosen.Key);
+        if (lab.VrrpMasters.Count > 4096) lab.VrrpMasters.Remove(lab.VrrpMasters.Keys.First());
         return chosen;
     }
 
     /// <summary>The virtual addresses this router interface answers for as master.</summary>
     public IEnumerable<VrrpGroup> Mastered(Device router, Link wire, int? vlan, Addressing address) =>
-        (address.Vrrp ?? []).Where(g => Master(g.Group, g.Address)?.Key == (router.Id, wire.Id, vlan));
+        (address.Vrrp ?? []).Select(g => new Member(router, wire, vlan, address, g)).Where(m => Master(m)?.Key == m.Key).Select(m => m.Group);
 
-    public string State(Member m) => !Up(m) ? "Init" : Master(m.Group.Group, m.Group.Address)?.Key == m.Key ? "Master" : "Backup";
+    public string State(Member m) => !Up(m) ? "Init" : Master(m)?.Key == m.Key ? "Master" : "Backup";
 }

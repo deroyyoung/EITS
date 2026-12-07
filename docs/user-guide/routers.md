@@ -59,15 +59,16 @@ show vrrp brief
 
 - **Election:** one router per group is **Master** and answers ARP for the virtual address with the virtual MAC `00-00-5E-00-01-<group>`. The others are **Backup**. The highest priority wins (default 100) and the higher interface address breaks a tie. A router whose own interface address is the virtual address is the *address owner* and counts as priority 255.
 - **Failover:** when the master's router powers off, its interface is shut down, or its cable goes down, a backup takes over at once. PCs keep the same gateway, and their ARP entry keeps the same virtual MAC, so `arp -a` doesn't change. The packet trace shows which router answered, for example `R02 [VRRP 1 master]`.
-- **Preemption:** with preemption on (the default), a recovered higher-priority router takes the master role back. `no vrrp <group> preempt` makes it wait as backup until the current master fails. The address owner always preempts.
-- **All routers down:** when no router in the group is up, a ping fails with `ARP for 10.50.10.1 got no reply. VRRP group 1 (10.50.10.1) has no router available to answer…`
+- **Preemption:** with preemption on (the default), a recovered higher-priority router takes the master role back. `no vrrp <group> preempt` makes it wait as backup until the current master fails. The address owner always preempts. Each backup decides for itself: a higher-priority backup that may not preempt does not stop a lower one that may.
+- **One election per LAN:** routers elect only with the group members they share a layer 2 segment with. Separate LANs can reuse the same group number and virtual address without affecting each other.
+- **All routers down:** when no router in the group is up on the PC's LAN, a ping fails with `ARP for 10.50.10.1 got no reply. VRRP group 1 (10.50.10.1) has no router available to answer: no router configured for it is up on this LAN.`
+- **Pinging the virtual address:** the master answers. This models RFC 9568's `Accept_Mode` set to true; the RFC's default is false.
 - `show vrrp brief` lists each group with priority, owner, preempt, state (Master, Backup, or Init when the interface is down or lacks an address in that subnet), the master's address and the virtual address. `show vrrp` adds the virtual MAC and which router is master.
 
 Groups work on VLAN subinterfaces too. They appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, are kept by the cable inspector, and are saved with the lab. Labs without them save exactly as before. An interface holds up to 16 groups.
 
 Simplifications, compared with VRRP version 3 (RFC 9568) and Cisco IOS:
 - Elections are instant. There are no advertisements, timers or skew.
-- Routers configured with the same group and virtual address are assumed to share the LAN.
 - One virtual address per group. No authentication, IPv6 groups or HSRP.
 - Which router is master is runtime state. Reopening a lab starts a fresh election.
 - **Object tracking is not simulated.** If the master loses its *other* interface, it stays master and traffic fails with `has no route`. Lower its priority by hand, as tracking would.

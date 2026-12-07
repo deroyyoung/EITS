@@ -246,13 +246,13 @@ public sealed class RouterConsole
         var vrrp=new Vrrp(lab);
         var rows=CurrentPorts().SelectMany(p=>(Address(p).Vrrp??[]).Select(g=>(Port:p,Member:new Vrrp.Member(router,p.Cable,p.Vlan,Address(p),g)))).ToArray();
         if(rows.Length==0)return "No VRRP groups are configured on this router.";
-        string MasterAddress(VrrpGroup g)=>vrrp.Master(g.Group,g.Address) is { } m?m.Address.IPv4:"none";
+        string MasterAddress(Vrrp.Member m)=>vrrp.Master(m) is { } master?master.Address.IPv4:"none";
         if(brief)
             return $"{"Interface",-12}{"Grp",-5}{"Pri",-5}{"Own",-5}{"Pre",-5}{"State",-8}{"Master addr",-17}Group addr\n"+string.Join("\n",rows.Select(r=>
-                $"{r.Port.Alias,-12}{r.Member.Group.Group,-5}{r.Member.Effective,-5}{(r.Member.Owner?"Y":""),-5}{(r.Member.Group.Preempt?"Y":""),-5}{vrrp.State(r.Member),-8}{MasterAddress(r.Member.Group),-17}{r.Member.Group.Address}"));
+                $"{r.Port.Alias,-12}{r.Member.Group.Group,-5}{r.Member.Effective,-5}{(r.Member.Owner?"Y":""),-5}{(r.Member.Group.Preempt?"Y":""),-5}{vrrp.State(r.Member),-8}{MasterAddress(r.Member),-17}{r.Member.Group.Address}"));
         return string.Join("\n\n",rows.Select(r=>
         {
-            var g=r.Member.Group;var master=vrrp.Master(g.Group,g.Address);
+            var g=r.Member.Group;var master=vrrp.Master(r.Member);
             return string.Join("\n",
                 $"{r.Port.Alias} - Group {g.Group}",
                 $"  State is {vrrp.State(r.Member)}",
@@ -260,7 +260,7 @@ public sealed class RouterConsole
                 $"  Virtual MAC address is {Vrrp.VirtualMac(g.Group)}",
                 $"  Priority is {r.Member.Effective}{(r.Member.Owner?" (address owner)":"")}",
                 $"  Preemption {(g.Preempt||r.Member.Owner?"enabled":"disabled")}",
-                master is null?"  Master Router is none: no router in this group is up":
+                master is null?"  Master Router is none: this interface is down":
                     $"  Master Router is {master.Address.IPv4}{(master.Key==r.Member.Key?" (local)":$" ({master.Router.Name})")}, priority is {master.Effective}");
         }));
     }

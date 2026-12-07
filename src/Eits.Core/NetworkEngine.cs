@@ -77,7 +77,8 @@ public sealed class NetworkEngine(LabState lab)
     // VLAN tags exist only on trunk wires; access ports classify incoming untagged traffic.
     /// <param name="commit">Lets port security learn addresses and record violations; otherwise it only reads its state.</param>
     /// <param name="blocked">Collects why port security dropped frames, so a failed lookup can say so.</param>
-    public IEnumerable<L2Hop> Neighbors(Interface origin, bool commit = false, List<string>? blocked = null)
+    /// <param name="virtualToo">Also yield VRRP virtual interfaces; the election itself walks with this off.</param>
+    public IEnumerable<L2Hop> Neighbors(Interface origin, bool commit = false, List<string>? blocked = null, bool virtualToo = true)
     {
         var start = origin.Cable;
         if (start is null || !Active(start)) yield break;
@@ -101,7 +102,7 @@ public sealed class NetworkEngine(LabState lab)
             {
                 if (next != origin.Device)
                 {
-                    foreach (var iface in PortInterfaces(next,frame.wire,virtualToo:true).Where(i=>i.Vlan==frame.tag))
+                    foreach (var iface in PortInterfaces(next,frame.wire,virtualToo:virtualToo).Where(i=>i.Vlan==frame.tag))
                         if (found.Add((next.Id,frame.wire.Id,frame.tag,iface.Vrid)))
                             yield return new L2Hop(iface,[..frame.path,new(next.Id,frame.wire.Id,
                                 (iface.Vlan is int tag ? $"{next.Name} [802.1Q VLAN {tag}]" : next.Name)+(iface.Vrid is int vrid ? $" [VRRP {vrid} master]" : ""))]);
@@ -244,14 +245,12 @@ public sealed class NetworkEngine(LabState lab)
         }
         return (null, "Hop limit exceeded.",current.Id);
     }
-    /// <summary>Explains a gateway that is a VRRP virtual address with no router left to answer for it.</summary>
+    /// <summary>Explains a gateway that is a VRRP virtual address with no router on this LAN left to answer for it.</summary>
     string VrrpDown(string address)
     {
         var groups = lab.Links.SelectMany(l => new[] { l.PortA, l.PortB }).SelectMany(p => (p.Network.Vrrp ?? []).Concat((p.Subinterfaces ?? []).SelectMany(s => s.Network.Vrrp ?? [])))
-            .Where(g => g.Address == address).Select(g => g.Group).Distinct().ToArray();
-        var vrrp = new Vrrp(lab);
-        var down = groups.Where(g => vrrp.Master(g, address) is null).ToArray();
-        return down.Length == 0 ? "" : $" VRRP group {down[0]} ({address}) has no router available to answer: every router configured for it is down.";
+            .Where(g => g.Address == address).Select(g => g.Group).Distinct().Order().ToArray();
+        return groups.Length == 0 ? "" : $" VRRP group {groups[0]} ({address}) has no router available to answer: no router configured for it is up on this LAN.";
     }
     static bool MatchRule(string pattern, IPAddress address) => pattern == "*" ||
         (IpMath.Cidr(pattern, out var net, out var bits) && IpMath.Matches(address, net, bits));

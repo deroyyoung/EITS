@@ -59,6 +59,7 @@ var tests = new (string Name,Action Test)[] {
     ("port security CLI rejects trunks, port-channels and bad addresses without changing the lab",PortSecurityRejects),
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
     ("VRRP elects a master, fails over with the same gateway and virtual MAC, honors preemption and the address owner, and fails clearly",VrrpGatewayFailover),
+    ("VRRP elects per LAN, so separate LANs can reuse a group, and decides preemption per backup",VrrpSegmentsAndPreemption),
     ("VRRP saves to running and startup config, survives reload, the cable inspector and reopen, works on subinterfaces and rejects bad input",VrrpConfigAndFiles),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -2677,7 +2678,7 @@ static void VrrpGatewayFailover()
     // With every router in the group down, the failure says so.
     r2.Online=false;
     var dead=net.Send(pc,"10.50.20.10");
-    T(!dead.Success&&dead.Message.Contains("ARP for 10.50.10.1 got no reply. VRRP group 1 (10.50.10.1) has no router available to answer: every router configured for it is down."),dead.Message);
+    T(!dead.Success&&dead.Message.Contains("ARP for 10.50.10.1 got no reply. VRRP group 1 (10.50.10.1) has no router available to answer: no router configured for it is up on this LAN."),dead.Message);
     T(net.ArpEntries(pc).All(a=>a.Address!="10.50.10.1"));
     r2.Online=true;
     Vcli(l,r1,"enable","configure terminal","interface Gi0/0","no shutdown","interface Gi0/1","vrrp 2 priority 110","end");
@@ -2691,6 +2692,42 @@ static void VrrpGatewayFailover()
     Eq("00-00-5E-00-01-03",net.ArpEntries(pc).Single(a=>a.Address=="10.50.10.3").PhysicalAddress);
     r2.Online=false;T(Brief(l,r1).Contains("Gi0/0       3    254       Y    Master"));
     r2.Online=true;T(Brief(l,r2).Contains("Gi0/0       3    255  Y         Master"),Brief(l,r2));
+}
+static void VrrpSegmentsAndPreemption()
+{
+    // Two LANs that never meet reuse group 1 and 10.50.10.1. Each elects its own master.
+    var l=new LabState();
+    var swA=l.Add(DeviceKind.Switch,0,0);var swB=l.Add(DeviceKind.Switch,0,0);
+    var rA=l.Add(DeviceKind.Router,0,0);var rB=l.Add(DeviceKind.Router,0,0);
+    var pcA=l.Add(DeviceKind.Computer,0,0);var pcB=l.Add(DeviceKind.Computer,0,0);
+    l.Connect(rA,swA);l.Connect(rB,swB);l.Connect(pcA,swA);l.Connect(pcB,swB);
+    Vcli(l,rA,"enable","configure terminal","interface Gi0/0","ip address 10.50.10.2 /24","vrrp 1 ip 10.50.10.1","vrrp 1 priority 200","end");
+    Vcli(l,rB,"enable","configure terminal","interface Gi0/0","ip address 10.50.10.3 /24","vrrp 1 ip 10.50.10.1","end");
+    foreach(var host in new[]{pcA,pcB}){host.Network.IPv4=host==pcA?"10.50.10.10":"10.50.10.11";host.Network.Gateway4="10.50.10.1";}
+    var net=new NetworkEngine(l);
+    var a=net.Send(pcA,"10.50.10.1");var b=net.Send(pcB,"10.50.10.1");
+    T(a.Success&&a.ResponderId==rA.Id,a.Message);
+    T(b.Success&&b.ResponderId==rB.Id,b.Message);
+    T(Brief(l,rA).Contains("Master  10.50.10.2")&&Brief(l,rB).Contains("Master  10.50.10.3"),Brief(l,rB));
+    // Losing LAN B's only router fails LAN B alone.
+    rB.Online=false;
+    var lost=net.Send(pcB,"10.50.10.1");
+    T(!lost.Success&&lost.Message.Contains("VRRP group 1 (10.50.10.1) has no router available to answer: no router configured for it is up on this LAN."),lost.Message);
+    T(net.Send(pcA,"10.50.10.1").Success);
+    // Preemption is decided per backup: a higher backup that may not preempt does not stop a lower one that may.
+    var(lab,r1,r2,pc,srv)=VrrpLab();
+    var r3=lab.Add(DeviceKind.Router,0,0);
+    var sw1=lab.Devices.First(d=>d.Kind==DeviceKind.Switch);
+    lab.Connect(r3,sw1);
+    Vcli(lab,r1,"enable","configure terminal","interface Gi0/0","vrrp 1 priority 150","no vrrp 1 preempt","end");
+    Vcli(lab,r2,"enable","configure terminal","interface Gi0/0","vrrp 1 priority 120","end");
+    Vcli(lab,r3,"enable","configure terminal","interface Gi0/0","ip address 10.50.10.4 /24","vrrp 1 ip 10.50.10.1","vrrp 1 priority 100","end");
+    // Only R03 is up at first, so it becomes master.
+    r1.Online=false;r2.Online=false;
+    T(Brief(lab,r3).Contains("Master  10.50.10.4"),Brief(lab,r3));
+    r1.Online=true;r2.Online=true;
+    T(Brief(lab,r2).Contains("Gi0/0       1    120       Y    Master  10.50.10.3"),Brief(lab,r2));
+    T(Brief(lab,r1).Contains("Gi0/0       1    150            Backup  10.50.10.3"),Brief(lab,r1));
 }
 static void VrrpConfigAndFiles()
 {

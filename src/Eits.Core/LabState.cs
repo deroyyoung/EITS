@@ -128,8 +128,8 @@ public sealed class LabState
     [JsonIgnore] internal ArpCache LearnedArp { get; } = new();
     /// <summary>Port-security runtime state (learned MACs, violation counts, err-disabled ports); never saved.</summary>
     [JsonIgnore] internal Dictionary<(Guid Switch, Guid Cable), PortSecurity.State> SecureStates { get; } = [];
-    /// <summary>Runtime VRRP master per group and virtual address, so a master without preemption keeps its role.</summary>
-    [JsonIgnore] internal Dictionary<(int Group, string Address), (Guid Router, Guid Cable, int? Vlan)> VrrpMasters { get; } = [];
+    /// <summary>Runtime VRRP masters per group and virtual address (one per segment), so a master keeps its role without preemption.</summary>
+    [JsonIgnore] internal Dictionary<(int Group, string Address), HashSet<(Guid Router, Guid Cable, int? Vlan)>> VrrpMasters { get; } = [];
     [JsonIgnore] public int Revision { get; private set; }
     public Device? Find(string name) => Devices.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Device Get(Guid id) => Devices.First(d => d.Id == id);
