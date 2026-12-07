@@ -188,9 +188,9 @@ public static class StudyCatalog
             Expected: DHCP scope enabled.
             5. Select PC01, run ipconfig /renew, then join corp.test, then signin sales1 with the password you set.
             Expected: DHCP lease: 10.77.10.100, Joined corp.test, and Signed in as sales1.
-            6. This lab checks for a policy named SalesDrive on OU Sales with key DriveMap and value S. Select SRV01 and run gpo link SalesDrive Sales DriveMap S (or use Server / PC → Create and link Group Policy). A Drive Policy / Group Policy Management mapping does not satisfy this objective (known issue, under review).
+            6. Link a policy named SalesDrive to OU Sales that maps drive S. Either run gpo link SalesDrive Sales DriveMap S, or in Drive Policy / Group Policy Management map S: to \\SRV01\Sales under that same policy name and OU. Both satisfy Grade.
             7. On PC01 run gpresult /r.
-            Expected: SalesDrive  Sales  DriveMap=S.
+            Expected: SalesDrive  Sales  DriveMap=S, or SalesDrive  Sales  MappedDrive=S: \\SRV01\Sales.
             8. On SRV01 create the Sales share and allow SalesStaff Read on both Share and NTFS lists (share add, acl). On PC01 run net use \\SRV01\Sales, then Grade.
             Expected: Access granted. and 6 / 6 objectives met.
             """),

@@ -150,6 +150,15 @@ public partial class PcWindow
         viewer.ShowDialog();
     }
 
+    // Minimize smoke: sign in, open the terminal and run one command so there is a session to keep.
+    internal void SmokeRunCommand(string line)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!Ready)SmokeLocalSignIn();
+        Click(StartButton);Click(OpenTerminal);
+        Command.Text=line;Click(RunButton);
+    }
+    internal string SmokeTranscript()=>Transcript.Text;
     void SmokeLocalSignIn()
     {
         AccountType.SelectedIndex=0;DriveUser.Text="student";DrivePassword.Password=WorkstationAccounts.PracticePassword;

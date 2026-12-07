@@ -21,10 +21,8 @@ You can do most steps in three places: the **server desktop** (closest to real W
    Console: `dhcp scope 10.77.10.100 10.77.10.119 24 - 10.77.10.10`. **Expected:** `DHCP scope enabled.`
 5. **Give PC01 an address.** Select **PC01**, run `ipconfig /renew`. **Expected:** `DHCP lease: 10.77.10.100`.
 6. **Join the domain and sign in.** Run `join corp.test` (**Expected:** `Joined corp.test.`), then `signin sales1 <password>` (**Expected:** `Signed in as sales1.`). You can also use **Server / PC → Join simulated domain** and **Sign in with lab account**, or the PC desktop's **Domain account** sign-in.
-7. **Link the policy.** This lab checks for a policy named `SalesDrive` on OU `Sales` with key `DriveMap` and value `S`. Select **SRV01** and run `gpo link SalesDrive Sales DriveMap S`, or use **Server / PC → Create and link Group Policy** with those four values.
-   > The **Drive Policy** tab and **Group Policy Management** window create a different kind of policy (a full drive mapping, used by the Drive lab). They do not satisfy this objective.
-   > **Known issue (under review):** a drive mapping made in **Drive Policy** or **Group Policy Management** does not satisfy this objective yet, even though it maps the same drive. Use the command or the key/value form above.
-8. **Verify the policy.** Select **PC01**, run `gpresult /r`. **Expected:** `SalesDrive  Sales  DriveMap=S`.
+7. **Link the policy.** The objective passes for a policy named `SalesDrive` on OU `Sales` that maps drive **S**. Either run `gpo link SalesDrive Sales DriveMap S` (or **Server / PC → Create and link Group Policy** with those four values), or in **Drive Policy** / **Group Policy Management** save a mapping of `S:` to `\\SRV01\Sales` with that same policy name and OU.
+8. **Verify the policy.** Select **PC01**, run `gpresult /r`. **Expected:** `SalesDrive  Sales  DriveMap=S`, or `SalesDrive  Sales  MappedDrive=S: \\SRV01\Sales`.
 9. **Create the share and permissions.** Select **SRV01** and run `share add Sales`, `acl Sales share SalesStaff read allow`, `acl Sales ntfs SalesStaff read allow`. (Or Server Manager → **File Shares**, as in Tutorial 03.)
 10. **Test from the PC.** Select **PC01**, run `net use \\SRV01\Sales`. **Expected:** `Access granted.`
 11. Click **Grade**. **Expected:** `6 / 6 objectives met`.

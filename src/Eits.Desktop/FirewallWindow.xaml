@@ -2,7 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Firewall workspace" Width="780" Height="550" MinWidth="470" MinHeight="390"
-        ShowInTaskbar="False" WindowStartupLocation="CenterOwner">
+        ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}">
   <Window.Resources>
     <SolidColorBrush x:Key="TraceComboSurface" Color="#162236"/>
     <SolidColorBrush x:Key="TraceComboText" Color="#F1F5FB"/>
