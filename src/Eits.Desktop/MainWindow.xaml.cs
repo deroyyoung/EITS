@@ -94,9 +94,7 @@ public partial class MainWindow : Window
         }
         var firstRun=AppSettings.Load(settingsPath).ShouldShowTour;
         Replace(Exercises.OpenAtLaunch(firstRun),null);
-        Status.Text=firstRun
-            ?$"Start with the {lab.Name} brief, or open a blank lab from File → New lab."
-            :"Open a practice lab from Labs, or start a blank lab from File → New lab.";
+        Status.Text=firstRun?StartHere.FirstRunStatus:StartHere.ReturningStatus;
         Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
         RegisterShortcuts();
         UpdateToolState();
@@ -137,9 +135,10 @@ public partial class MainWindow : Window
     }
     bool CanReplace()
     {
-        if (lab.Revision==savedRevision) return true;
-        return MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
+        var unsaved=lab.Revision!=savedRevision;
+        var confirmed=!unsaved||MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
             "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+        return StartHere.AllowReplace(unsaved,confirmed);
     }
     void NewClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(new(),null); }
     void FirstStepsClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(FirstStepsLab.Id),null); }
@@ -248,7 +247,7 @@ public partial class MainWindow : Window
             tour=null;
             if(persist)RememberTourDone();
             if(how==TourEnd.LaunchLab)StartBeginnerLab();
-            else Say("Tour closed. Replay it any time from Help → Show tour again.");
+            else Say(StartHere.AfterTourClosed);
         };
         tour=overlay;
         RootGrid.Children.Add(overlay);
@@ -1034,7 +1033,35 @@ public partial class MainWindow : Window
         try { tickets.Smoke(); }
         finally { tickets.Close(); }
         if(ticketLab.Tickets is not {Count:2}||Persistence.Decode(Persistence.Encode(ticketLab)).Tickets is not {Count:2})
-            throw new InvalidOperationException("Tickets did not save with the lab.");        SmokeTour();
+            throw new InvalidOperationException("Tickets did not save with the lab.");
+        SmokeTour();
+        SmokeStartHere();
+    }
+    void SmokeStartHere()
+    {
+        if(GradeButton.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Grade is not visible above the canvas.");
+        if(!CanvasToolbar.IsAncestorOf(AddressPlanButton)||AddressPlanButton.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Address Plan is not on the canvas toolbar.");
+        if(Board.ContextMenu?.Items.OfType<MenuItem>().Any(i=>i.Header is string header&&header.Contains("Address Plan",StringComparison.Ordinal))!=true)
+            throw new InvalidOperationException("Address Plan is not on the canvas menu.");
+        if(!HelpMenu.Items.Contains(StartHereMenuItem)||!DevicesPanelRail.IsAncestorOf(StartHereButton))
+            throw new InvalidOperationException("Start Here is missing from Help or the Devices rail.");
+        savedRevision=lab.Revision;
+        StartHereMenuItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        if(lab.Exercise!=StartHere.LabId||lab.Name!="First Steps"||lab.Devices.Count!=2||lab.Find("PC01") is null||lab.Find("SW01") is null)
+            throw new InvalidOperationException("Help → Start Here did not open a fresh First Steps lab.");
+        lab.Touch();
+        if(StartHere.AllowReplace(lab.Revision!=savedRevision,false))
+            throw new InvalidOperationException("Start Here would replace an unsaved lab without confirmation.");
+        savedRevision=lab.Revision;
+        SetRail(false);
+        if(StartHereButton.Visibility!=Visibility.Visible||!StartHereButton.IsEnabled)
+            throw new InvalidOperationException("Start Here disappeared when the Devices rail collapsed.");
+        StartHereButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=StartHere.LabId||lab.Revision!=savedRevision)
+            throw new InvalidOperationException("The Devices rail Start Here button did not open First Steps.");
+        SetRail(true);
     }
 
     void SmokeAddressPlan()

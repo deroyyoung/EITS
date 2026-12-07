@@ -53,6 +53,8 @@ public partial class MainWindow
             chip.HorizontalContentAlignment=expanded?HorizontalAlignment.Left:HorizontalAlignment.Center;
             chip.Padding=expanded?new Thickness(12,6,12,6):new Thickness(4,6,4,6);
         }
+        StartHereLabel.Text=expanded?StartHere.Label:"▶";
+        StartHereButton.Padding=expanded?new Thickness(8,6,8,6):new Thickness(2,6,2,6);
         RailToggleButton.Content=expanded?"«":"»";
         RailToggleButton.ToolTip=expanded?"Collapse the Devices rail (Ctrl+B)":"Expand the Devices rail (Ctrl+B)";
         System.Windows.Automation.AutomationProperties.SetName(RailToggleButton,expanded?"Collapse Devices rail":"Expand Devices rail");

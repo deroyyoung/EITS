@@ -46,7 +46,7 @@ public static class FirstRunTour
         new("grade", "GradeButton", "Grade your work",
             "When you think the problem is fixed, click Grade at the top right. Each objective shows PASS or TODO, and grading never changes your lab."),
         new("help", "HelpMenu", "Help",
-            "Documentation and step-by-step tutorials work offline. Show tour again replays this tour at any time."),
+            "Start Here opens the First Steps lab any time. Documentation, tutorials and Show tour again are here too."),
         new("finish", null, "Ready for your first lab?",
             "First Steps is a five-minute lab: add a PC, cable it, give it an address and ping it. Its tutorial opens beside it.")
     ];

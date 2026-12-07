@@ -15,6 +15,8 @@ The main window has seven areas. Controls are listed by label; *Layout 0.1.0* gi
 
 If the current lab has unsaved changes, any button that replaces it asks first. Save your work first, or choose **No** to stay in your lab. Closing the window asks the same.
 
+**Help → Start Here**, and the **Start Here** button at the top of the Devices rail, reopen the First Steps lab through that same question. **Labs → First Steps** is the same command. **Grade** stays at the top right, beside the canvas. **Address Plan** stays on the canvas toolbar, on the canvas right-click menu, and on the A key while the canvas has focus.
+
 ## Title line (Layout 0.1.0: top left)
 Lab name, `v0.1.0` and `Unsaved` when there are unsaved changes.
 
