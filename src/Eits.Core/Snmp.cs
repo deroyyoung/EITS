@@ -47,16 +47,27 @@ public sealed class Snmp(LabState lab)
         };
         var ports = new RouterConsole(lab, router).Interfaces();
         list.Add(new("1.3.6.1.2.1.2.1.0", "IF-MIB::ifNumber.0", "INTEGER", ports.Count.ToString()));
-        for (int i = 0; i < ports.Count; i++)
+        foreach (var port in ports)
         {
-            int index = i + 1;
+            int index = IfIndex(port.Alias);
             list.Add(new($"1.3.6.1.2.1.2.2.1.1.{index}", $"IF-MIB::ifIndex.{index}", "INTEGER", index.ToString()));
-            list.Add(new($"1.3.6.1.2.1.2.2.1.2.{index}", $"IF-MIB::ifDescr.{index}", "STRING", "GigabitEthernet" + ports[i].Alias[2..]));
-            list.Add(new($"1.3.6.1.2.1.2.2.1.7.{index}", $"IF-MIB::ifAdminStatus.{index}", "INTEGER", ports[i].Enabled ? "up(1)" : "down(2)"));
-            list.Add(new($"1.3.6.1.2.1.2.2.1.8.{index}", $"IF-MIB::ifOperStatus.{index}", "INTEGER", ports[i].LinkUp ? "up(1)" : "down(2)"));
+            list.Add(new($"1.3.6.1.2.1.2.2.1.2.{index}", $"IF-MIB::ifDescr.{index}", "STRING", "GigabitEthernet" + port.Alias[2..]));
+            list.Add(new($"1.3.6.1.2.1.2.2.1.7.{index}", $"IF-MIB::ifAdminStatus.{index}", "INTEGER", port.Enabled ? "up(1)" : "down(2)"));
+            list.Add(new($"1.3.6.1.2.1.2.2.1.8.{index}", $"IF-MIB::ifOperStatus.{index}", "INTEGER", port.LinkUp ? "up(1)" : "down(2)"));
         }
         list.Sort((a, b) => Compare(a.Oid, b.Oid));
         return list;
+    }
+
+    /// <summary>
+    /// A stable ifIndex (RFC 2863 section 6): port Gi0/n is n + 1, and its subinterface for VLAN v is (n + 1) * 10000 + v, so
+    /// adding or removing a subinterface never renumbers another interface. Ports follow EITS cable order, as their names do.
+    /// </summary>
+    public static int IfIndex(string alias)
+    {
+        var parts = alias[4..].Split('.');
+        int port = int.Parse(parts[0]) + 1;
+        return parts.Length == 1 ? port : port * 10000 + int.Parse(parts[1]);
     }
 
     static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase)
@@ -88,9 +99,11 @@ public sealed class Snmp(LabState lab)
         return x.Length.CompareTo(y.Length);
     }
 
-    Reply Ask(Device manager, string host, string community, Func<IReadOnlyList<Variable>, IReadOnlyList<Variable>> pick)
+    // commit: false (the default) is a read for dashboards and graders: no ARP entries, port-security addresses or violations
+    // are recorded. The console passes true, as ping does, because the learner actually sent the packets.
+    Reply Ask(Device manager, string host, string community, bool commit, Func<IReadOnlyList<Variable>, IReadOnlyList<Variable>> pick)
     {
-        var reply = new NetworkEngine(lab).Send(manager, host, Traffic.Snmp, learnArp: true);
+        var reply = new NetworkEngine(lab).Send(manager, host, Traffic.Snmp, learnArp: commit);
         var agent = reply.Success && reply.ResponderId is { } id ? lab.Devices.FirstOrDefault(d => d.Id == id) : null;
         string? why = agent is null ? reply.Message : agent == manager ? $"{host} is this device's own address." :
             agent.Kind != DeviceKind.Router || agent.Snmp is null ? $"{agent.Name} does not run an SNMP agent." :
@@ -98,16 +111,16 @@ public sealed class Snmp(LabState lab)
             null;
         return why is null ? new(true, "", pick(Objects(agent!))) : new(false, why, []);
     }
-    public Reply Get(Device manager, string host, string community, string oid)
+    public Reply Get(Device manager, string host, string community, string oid, bool commit = false)
     {
         var target = ParseOid(oid);
-        return Ask(manager, host, community, all =>
+        return Ask(manager, host, community, commit, all =>
             [all.FirstOrDefault(v => v.Oid == target) ?? new(target, target, "", "No Such Object available on this agent at this OID")]);
     }
-    public Reply Walk(Device manager, string host, string community, string? subtree = null)
+    public Reply Walk(Device manager, string host, string community, string? subtree = null, bool commit = false)
     {
         var root = ParseOid(subtree ?? "mib-2");
-        return Ask(manager, host, community, all => all.Where(v => v.Oid == root || v.Oid.StartsWith(root + ".", StringComparison.Ordinal)).ToArray());
+        return Ask(manager, host, community, commit, all => all.Where(v => v.Oid == root || v.Oid.StartsWith(root + ".", StringComparison.Ordinal)).ToArray());
     }
 
     /// <summary>Runs <c>snmpget</c> or <c>snmpwalk</c> with Net-SNMP style options: <c>-v2c -c community host [oid]</c>.</summary>
@@ -126,7 +139,7 @@ public sealed class Snmp(LabState lab)
             else rest.Add(args[i]);
         }
         if (version != "2c" || community is null || rest.Count < (walk ? 1 : 2) || rest.Count > 2) return usage;
-        var reply = walk ? Walk(manager, rest[0], community, rest.Count == 2 ? rest[1] : null) : Get(manager, rest[0], community, rest[1]);
+        var reply = walk ? Walk(manager, rest[0], community, rest.Count == 2 ? rest[1] : null, commit: true) : Get(manager, rest[0], community, rest[1], commit: true);
         if (!reply.Answered) return $"Timeout: No Response from {rest[0]}.{Environment.NewLine}EITS: {reply.Error}";
         if (reply.Variables.Count == 0) return $"{rest[^1]} = No more variables left in this MIB View";
         return string.Join(Environment.NewLine, reply.Variables.Select(v => v.Type.Length == 0 ? $"{v.Name} = {v.Value}" :

@@ -82,8 +82,10 @@ A router can answer SNMPv2c queries from lab PCs and servers.
   - `snmpget -v2c -c <community> <router> <oid>` reads one object.
   - `snmpwalk -v2c -c <community> <router> [oid]` lists a subtree in OID order. The default subtree is all of MIB-2.
   - Objects can be given as numbers (`1.3.6.1.2.1.1.5.0`) or names (`sysName.0`, `IF-MIB::ifOperStatus.2`, `system`, `ifTable`).
-- Objects: `sysDescr`, `sysContact`, `sysName` and `sysLocation` (RFC 3418), `ifNumber`, and for each port and subinterface `ifIndex`, `ifDescr`, `ifAdminStatus` and `ifOperStatus` (RFC 2863). An object the router lacks reads `No Such Object`.
+- Objects: `sysDescr`, `sysContact`, `sysName` and `sysLocation` (RFC 3418), `ifNumber`, and for each port and subinterface `ifIndex`, `ifDescr`, `ifAdminStatus` and `ifOperStatus` (RFC 2863). An object the router lacks reads `No Such Object`. Interface indexes are stable: port Gi0/n is n + 1 and its subinterface for VLAN v is (n + 1) × 10000 + v, so adding or removing a subinterface never renumbers another interface (RFC 2863). Ports follow cable order, as their Gi0/n names do.
 - The request and its response both take the simulated path, so the router needs a route back. A firewall must allow `Snmp`. A router without an agent, a wrong community or a failed path all end in `Timeout: No Response`, as with a real agent. An `EITS:` line then explains why.
+
+A console query is real traffic, like `ping`: it can teach ARP entries and trip port security. Reads through the monitoring API do neither.
 
 Simplifications: no SET, traps, SNMPv1 or SNMPv3; no `sysUpTime` or interface traffic counters yet, because EITS does not model uptime or traffic volume; only routers run an agent.
 

@@ -72,6 +72,7 @@ var tests = new (string Name,Action Test)[] {
     ("routers send Syslog one way to lab servers with their own clock, filter by trap level and report drops",SyslogDelivery),
     ("Syslog settings and collected messages save, reload from startup-config and reject malformed lab files",SyslogPersistence),
     ("read-only SNMP answers lab PCs only with the right community over a working round trip",SnmpPolling),
+    ("SNMP dashboard reads leave ARP and port security untouched; console queries are real traffic",SnmpReadsDoNotCommit),
     ("SNMP agent settings keep their case, save, reload from startup-config and reject malformed lab files",SnmpPersistence),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
@@ -3131,6 +3132,21 @@ static void SnmpPolling()
     T(Q("snmpget -v2c -c Lab-RO 10.0.12.2 1.3.x").StartsWith("ERROR:"));
     // A full walk: four system objects, ifNumber, and four objects for each of the two ports.
     Eq(13,Q("snmpwalk -v2c -c Lab-RO 10.0.12.2").Split('\n').Length);
+    // Interface indexes are stable: adding or removing a subinterface never renumbers another interface.
+    var gi01=Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2");
+    Ios(lab,r2,"configure terminal","interface Gi0/0.10","encapsulation dot1q 10");
+    Eq(gi01,Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2"));
+    Eq("IF-MIB::ifDescr.10010 = STRING: GigabitEthernet0/0.10",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.10010"));
+    Ios(lab,r2,"configure terminal","interface Gi0/1.20","encapsulation dot1q 20");
+    Eq("IF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.20020"));
+    Ios(lab,r2,"configure terminal","no interface Gi0/0.10");
+    Eq(gi01,Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2"));
+    Eq("IF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.20020"));
+    T(Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.10010").EndsWith("No Such Object available on this agent at this OID"));
+    var order=Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 ifDescr").Replace("\r\n","\n");
+    Eq("IF-MIB::ifDescr.1 = STRING: GigabitEthernet0/0\nIF-MIB::ifDescr.2 = STRING: GigabitEthernet0/1\nIF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",order);
+    Eq("IF-MIB::ifNumber.0 = INTEGER: 3",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifNumber.0"));
+    Ios(lab,r2,"configure terminal","no interface Gi0/1.20");
     // The response must come back: without R2's route to the PC the request times out.
     Ios(lab,r2,"configure terminal","no ip route 10.0.1.0 255.255.255.0 10.0.12.1");
     var lost=Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0");T(lost.StartsWith("Timeout")&&lost.Contains("Reply failed"),lost);
@@ -3154,6 +3170,33 @@ static void SnmpPolling()
     Eq("Run SNMP queries from a lab PC or server.",shell.Run(r1,"snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0"));
     // The event log never records the community string.
     T(lab.Events.All(e=>!e.Message.Contains("Lab-RO")));
+}
+static void SnmpReadsDoNotCommit()
+{
+    // PC01 - SW01 - RTR01. Dashboard reads (the Snmp API's default) must not change ARP or port-security state;
+    // a console query is real traffic and may.
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,0,200);var sw=lab.Add(DeviceKind.Switch,200,200);var r1=lab.Add(DeviceKind.Router,400,200);
+    var access=lab.Connect(pc,sw);lab.Connect(sw,r1);
+    pc.Network=new(){IPv4="10.0.1.20",Prefix4=24,Gateway4="10.0.1.1"};
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip address 10.0.1.1 255.255.255.0","exit","snmp-server community public ro");
+    var net=new NetworkEngine(lab);var snmp=new Snmp(lab);
+    T(snmp.Get(pc,"10.0.1.1","public","sysName.0").Answered);
+    T(snmp.Walk(pc,"10.0.1.1","public").Answered);
+    Eq(0,net.ArpEntries(pc).Count);Eq(0,net.ArpEntries(r1).Count);
+    T(new LabShell(lab).Run(pc,"snmpget -v2c -c public 10.0.1.1 sysName.0").EndsWith("RTR01"));
+    T(net.ArpEntries(pc).Count>0);
+    // Port security on the PC's switch port admits only another MAC: a dashboard poll must not err-disable it.
+    var other=Persistence.Decode(Persistence.Encode(lab));var opc=other.Get(pc.Id);var osw=other.Get(sw.Id);var olink=other.Links.First(l=>l.Has(pc.Id));
+    Cli(other,osw,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security mac-address 0200.0000.0001","end");
+    var security=new PortSecurity(other);var osnmp=new Snmp(other);
+    osnmp.Get(opc,"10.0.1.1","public","sysName.0");osnmp.Walk(opc,"10.0.1.1","public","system");
+    T(!security.ErrDisabled(osw,olink));
+    T(Secure(other,osw).Contains("Gi1/0/1")&&!Secure(other,osw).Contains("Err-disabled"),Secure(other,osw));
+    var before=Secure(other,osw);
+    osnmp.Get(opc,"10.0.1.1","public","ifNumber.0");Eq(before,Secure(other,osw));
+    new LabShell(other).Run(opc,"snmpget -v2c -c public 10.0.1.1 sysName.0");
+    T(security.ErrDisabled(osw,olink));
 }
 static void SnmpPersistence()
 {
