@@ -5,7 +5,7 @@ Double-click a computer (with **Connect cable** off) or use **Configure → Open
 ## Sign in
 The window opens at **Sign in to this PC**.
 - **Local account** (default): `student` (standard user) or `administrator` (local administrator). Practice password for both: `Practice123!`. Terminal: `signin-local student Practice123!`.
-- **Domain account** (only on a joined PC): an account from the lab's domain, as `user`, `user@domain` or `DOMAIN\user`, or `signin <user> <password>` in the terminal. A failed domain sign-in leaves the current session alone. Signing in locally afterwards ends the domain session. Domain membership does not by itself grant administrator rights; **Domain Admins** and **Dns Admins** are the exceptions for DNS, and only **Domain Admins** for directory changes.
+- **Domain account** (only on a joined PC): an account from the lab's domain, as `user`, `user@domain` or `DOMAIN\user`, or `signin <user> <password>` in the terminal. A failed domain sign-in leaves the current session alone. Signing in locally afterwards ends the domain session. Domain membership does not by itself grant administrator rights. **Domain Admins** can change this PC's DNS and the directory. **Dns Admins** can change the DNS server, not this PC's adapter, and cannot change the directory.
 - A powered-off PC shows *Power on this PC from the topology first.*
 - **Start → Sign out / Switch user** returns to sign-in.
 
