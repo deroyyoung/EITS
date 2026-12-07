@@ -115,6 +115,9 @@
             <TextBlock Text="DNS server (optional)"/>
             <TextBox x:Name="ScopeDns" AutomationProperties.Name="DHCP DNS server" MaxLength="15" Margin="0,4,0,7"/>
             <Button x:Name="ApplyScope" Content="Apply scope" Click="ApplyScopeClick" HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
+            <TextBlock Text="Address leases" FontWeight="SemiBold" Margin="0,14,0,4"/>
+            <TextBox x:Name="LeaseList" IsReadOnly="True" TextWrapping="Wrap" MinHeight="72" VerticalScrollBarVisibility="Auto"
+                     AutomationProperties.Name="DHCP address leases"/>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
