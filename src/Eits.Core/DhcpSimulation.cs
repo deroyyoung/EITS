@@ -62,7 +62,7 @@ public sealed partial class WindowsServices
 
     void SaveScope(Device server,string start,string end,int prefix,string gateway,string dns,DhcpScope? selected,bool matchExisting)
     {
-        Server(server);
+        Server(server); GuardDirectory(server);
         Need(lab.Devices.Contains(server),"Select a server in this lab.");
         var serverIp=Number(server.Network.IPv4);
         var scope=new DhcpScope {Start=start,End=end,Prefix=prefix,Gateway=gateway,Dns=dns};
@@ -99,7 +99,7 @@ public sealed partial class WindowsServices
 
     public void RemoveScope(Device server,string start)
     {
-        Server(server);
+        Server(server); GuardDirectory(server);
         Need(lab.Devices.Contains(server),"Select a server in this lab.");
         var roles=server.Server;
         var scope=roles.DhcpScopes.SingleOrDefault(s=>s.Start==start)
@@ -115,7 +115,7 @@ public sealed partial class WindowsServices
 
     public void ReserveAddress(Device server,Device client,string address)
     {
-        Server(server);
+        Server(server); GuardDirectory(server);
         Need(lab.Devices.Contains(server)&&lab.Devices.Contains(client)&&Endpoint(client)&&server!=client,
              "Select a different endpoint in this lab.");
         var scope=server.Server.DhcpScopes.SingleOrDefault(s=>InPool(s,address))
