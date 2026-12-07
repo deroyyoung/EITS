@@ -274,8 +274,31 @@ public partial class ServerWindow : Window
     {
         if(!server.Server.DnsEnabled)Apply(()=>services.DnsEnable(server),"DNS enabled.");
     }
-    void AddRecordClick(object sender,RoutedEventArgs e)=>
-        Apply(()=>services.DnsAdd(server,RecordName.Text.Trim(),RecordAddress.Text.Trim()),"DNS record added.");
+    void NewHostClick(object sender,RoutedEventArgs e)
+    {
+        NewHostFeedback.Text="";
+        NewHostDialog.Visibility=Visibility.Visible;
+    }
+    void NewHostCancelClick(object sender,RoutedEventArgs e)
+    {
+        NewHostFeedback.Text="";
+        NewHostDialog.Visibility=Visibility.Collapsed;
+    }
+    void AddRecordClick(object sender,RoutedEventArgs e)
+    {
+        var kind=(RecordType.SelectedItem as ComboBoxItem)?.Content as string ?? "A";
+        var address=RecordAddress.Text.Trim();
+        if(!WindowsServices.HostAddressMatches(kind,address))
+        {
+            NewHostFeedback.Text=kind.Equals("AAAA",StringComparison.OrdinalIgnoreCase)
+                ?"An AAAA record needs an IPv6 address."
+                :"An A record needs an IPv4 address.";
+            return;
+        }
+        var before=server.Server.Records.Count;
+        Apply(()=>services.DnsAdd(server,RecordName.Text.Trim(),address),"DNS record added.");
+        if(server.Server.Records.Count>before)NewHostDialog.Visibility=Visibility.Collapsed;
+    }
     void ApplyScopeClick(object sender,RoutedEventArgs e)
     {
         if(!server.Online)return;
@@ -435,7 +458,16 @@ public partial class ServerWindow : Window
         if(WorkspaceTabs.SelectedItem!=DnsTab)
             throw new InvalidOperationException("Start did not open DNS Manager.");
         Click(EnableDns);
-        RecordName.Text="workspace.corp.test";RecordAddress.Text=server.Network.IPv4;Click(AddRecord);
+        Click(NewHost);
+        if(NewHostDialog.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("New Host did not open.");
+        RecordType.SelectedIndex=1;
+        RecordName.Text="workspace.corp.test";RecordAddress.Text=server.Network.IPv4;
+        var hosts=server.Server.Records.Count;
+        Click(AddRecord);
+        if(server.Server.Records.Count!=hosts||!NewHostFeedback.Text.Contains("AAAA",StringComparison.Ordinal))
+            throw new InvalidOperationException("An AAAA host accepted an IPv4 address.");
+        RecordType.SelectedIndex=0;Click(AddRecord);
         WorkspaceTabs.SelectedItem=ConsoleTab;
         Command.Text="Get-DnsServerResourceRecord";Click(RunButton);
         if(!Transcript.Text.Contains("workspace.corp.test",StringComparison.Ordinal) || !DnsRecords.Text.Contains("workspace.corp.test",StringComparison.Ordinal))
