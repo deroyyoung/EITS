@@ -41,6 +41,7 @@ var tests = new (string Name,Action Test)[] {
     ("a server sign-in name selects local or domain",ServerLogonChoosesLocalOrDomain),
     ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
     ("joined member server console signs in domain users through its controller",MemberServerConsoleSignsInDomainUsers),
+    ("a wrong server password starts no session",ServerWrongPasswordStartsNoSession),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -1997,6 +1998,37 @@ static void ServerConsoleSignsInLocalAndDomain()
     WorkstationAccounts.SignOut(srv);
     svc.SignInConsole(srv,"admin1@corp.test","Admin-123!");
     Eq("admin1",srv.SignedIn);Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,srv));
+}
+static void ServerWrongPasswordStartsNoSession()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";
+    var shell=new LabShell(lab);
+    var svc=new WindowsServices(lab);
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(srv,"signin-local administrator Wrong-Pass"));
+    Eq(Guid.Empty,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);Eq("",srv.SignedIn);
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    var local=srv.DesktopSessionId;
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(srv,"signin-local administrator Wrong-Pass"));
+    Eq(local,srv.DesktopSessionId);Eq(LocalPcRole.Administrator,srv.LocalRole);Eq("",srv.SignedIn);
+    svc.CreateDomain(srv,"corp.test");
+    svc.AddUser(srv,"admin1","Users","Admin-123!");
+    svc.AddUser(srv,"std1","Users","Standard-1!");
+    svc.AddGroup(srv,WindowsRights.DomainAdmins);
+    svc.AddMember(srv,WindowsRights.DomainAdmins,"admin1");
+    svc.SignInConsole(srv,@"CORP\admin1","Admin-123!");
+    var domain=srv.DesktopSessionId;
+    try { svc.SignInConsole(srv,@"CORP\admin1","Wrong-Pass"); throw new Exception("Wrong password was accepted."); }
+    catch(InvalidOperationException ex) { Eq(WindowsServices.IncorrectSignIn,ex.Message); }
+    Eq("admin1",srv.SignedIn);Eq(domain,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(srv,"signin admin1@elsewhere.test Admin-123!"));
+    Eq("admin1",srv.SignedIn);Eq(domain,srv.DesktopSessionId);
+    svc.SetAccountEnabled(srv,"std1",false);
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(srv,"signin CORP\\std1 Standard-1!"));
+    Eq("admin1",srv.SignedIn);Eq(domain,srv.DesktopSessionId);
+    var text=string.Join("|",lab.Events.Select(e=>e.Message));
+    T(!text.Contains("Wrong-Pass"));T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));
+    T(!text.Contains(WorkstationAccounts.PracticePassword));
 }
 static void LocalSignInEndsDomainSession()
 {
