@@ -37,8 +37,9 @@ public static class WorkstationAccounts
     }
 
     public static bool IsSignedIn(Device pc) => pc.LocalRole != LocalPcRole.None || pc.SignedIn.Length > 0;
-    public static string Identity(Device pc) => pc.SignedIn.Length > 0 ? $@"{pc.Domain}\{pc.SignedIn}" :
+    public static string Identity(Device pc) => pc.SignedIn.Length > 0 ? $@"{DomainLabel(pc)}\{pc.SignedIn}" :
         pc.LocalRole switch { LocalPcRole.Standard => $@"{pc.Name}\student", LocalPcRole.Administrator => $@"{pc.Name}\administrator", _ => "Signed out" };
+    static string DomainLabel(Device pc) => pc.Domain.Length > 0 ? pc.Domain : ServerLogonName.NetBios(pc.Server.Directory);
 
     public static void SetDns(LabState lab, Device pc, string address)
     {
