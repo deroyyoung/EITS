@@ -54,6 +54,52 @@ public static class StudyCatalog
     ];
     static readonly StudyTopic[] Tutorials =
     [
+        new("First steps: add a PC and ping it","first start beginner new user getting started add device cable configure console grade ping","Tutorial · works offline · start here",
+            """
+            This is the same loop you will use in every lab: add, cable, configure, test, Grade. Open Labs → First Steps (it opens automatically the first time you run EITS, not on later launches).
+            1. Look at the canvas. PC01 and SW01 are already there with a cable between them. Click PC01 to select it. The Configure tab on the right shows its address, 10.77.1.10.
+            Expected: the Inspector shows 10.77.1.10.
+            2. In the Device palette on the left, click Computer. A new device named PC02 appears on the canvas.
+            3. Click Connect cable. Click PC02, then click SW01. A line joins them. Click Connect cable again to turn cable mode off.
+            4. Click PC02, open the Configure tab, set IPv4 address to 10.77.1.20 and IPv4 prefix to 24, leave the gateway blank and click Apply device configuration.
+            Expected: the PC02 card shows 10.77.1.20.
+            5. Click PC01, open the Console tab, type ping 10.77.1.20 and click Run.
+            Expected: the output starts with PASS  PC02 replied from 10.77.1.20.
+            6. Click Grade at the top right. The Practice lab tab shows each objective as PASS or TODO.
+            Expected: 4 / 4 objectives met. If an objective says TODO, re-read its text. The usual causes are a missing cable, a typo in the address, or a prefix other than 24.
+            Next step: open the Routing lab and follow Routing lab: repair the branch link.
+            """),
+        new("Routing lab: repair the branch link","routing lab gateway cable grade console packet inspector second after first steps","Tutorial · works offline · after First steps",
+            """
+            These steps also appear in the project documentation. Everything you need to finish the lab is here in Help → Tutorials. Do First steps first if you have not already.
+
+            1. On a first run, EITS opens the First Steps lab. Look around the window: the File / Edit / Labs / View / Help menus, Grade at the top right, the Devices rail and Connect cable, the canvas, Practice lab / Console / Packet trace at the bottom, and the Inspector on the right. Later launches open a blank lab; use Labs → First Steps or Labs → Routing to open a practice lab again.
+            2. Choose Labs → Routing. If EITS asks about unsaved changes, save your work first, or choose No to stay in your lab.
+            Expected: five devices appear (PC01, SW01, RTR01, SW02, SRV01). The status bar says Opened Branch routing. The RTR01–SW02 cable is dashed red because it is disconnected.
+            3. Open the Practice lab tab.
+            Expected: the brief starts with ROUTING 01  //  Repair the branch link.
+            4. Click Grade.
+            Expected: 0 / 3 objectives met, with each objective listed as TODO.
+            5. Click PC01. In Console, run ipconfig /all, then ping 10.77.20.10.
+            Expected: FAIL  PC01 has no usable IPv4 address or route.
+            6. Click the dashed RTR01–SW02 cable. In the Inspector tick Cable connected and click Apply cable & ports, then click Grade.
+            Expected: the cable turns solid, and Grade shows 1 / 3 objectives met with PASS  Router-to-server-switch cable enabled.
+            7. Click PC01. In Configure set IPv4 gateway (optional) to 10.77.10.1 and IPv6 gateway (optional) to 2001:db8:10::1, then click Apply device configuration.
+            8. Click SRV01 and set IPv4 gateway 10.77.20.1 and IPv6 gateway 2001:db8:20::1. Apply.
+            9. Click PC01 and, in Console, run ping 10.77.20.10 and ping 2001:db8:20::10.
+            Expected: PASS  SRV01 replied from 10.77.20.10. and PASS  SRV01 replied from 2001:db8:20::10.
+            10. Optional: in Packet trace, send a ping to 10.77.20.10 or SRV01 and step through it with Next ›.
+            11. Make sure Connect cable is off. Double-click PC01, leave Local account selected, and sign in as student with Practice123!. Open Start → Terminal and run ping 10.77.20.10.
+            Expected: PASS  SRV01 replied from 10.77.20.10.
+            12. Double-click RTR01, open CLI, and run show ip interface brief.
+            Expected: Gi0/0 and Gi0/1 are up/up. Before the cable was connected, Gi0/1 showed down/down.
+            13. Double-click SRV01 and open Start → Server Manager to see the dashboard. Close it without changing anything.
+            14. Click Grade.
+            Expected: 3 / 3 objectives met.
+            15. Click Save if you want to keep this attempt (the first save asks for a folder and name). To start the lab again, save your work first, or choose No to stay in your lab, then choose Labs → Routing.
+
+            Stuck? Read the exact FAIL line: it names the device that could not continue. Packet trace replays a ping hop by hop. Typing help in Console lists every command.
+            """),
         new("Build and ping two PCs","new topology computer cable IPv4 address configure packets","Tutorial · works offline",
             """
             1. Click New. From the device palette, add two computers to the canvas.
@@ -73,11 +119,20 @@ public static class StudyCatalog
             """),
         new("Troubleshoot the DNS/DHCP lab","scope lease renew DNS nslookup grading","Tutorial · works offline",
             """
-            1. Click DNS/DHCP lab and read the incident in Practice lab. Select PC01.
-            2. In Console, run ipconfig /all, then ipconfig /renew. Compare ping 10.77.30.20 with nslookup print.corp.test.
-            3. If IP reachability works but DNS fails, double-click SRV01, open DHCP, and check the DNS server supplied by the scope against the lab brief. Repair only that setting and click Apply scope.
-            4. Return to PC01, renew its lease again, repeat nslookup, and click Grade.
-            Expected: the printer remains reachable by IP and its hostname resolves after the client renews.
+            1. Click DNS/DHCP lab and read the incident in Practice lab. Click Grade.
+            Expected: 0 / 3.
+            2. Select PC01. In Console, run ipconfig /all.
+            Expected: every value is (not set).
+            3. Run ipconfig /renew.
+            Expected: DHCP lease: 10.77.30.100. Grade now shows 2 / 3 (lease and IP reachability pass).
+            4. Run ping 10.77.30.20.
+            Expected: PASS  PRN01 replied from 10.77.30.20.
+            5. Run nslookup print.corp.test.
+            Expected: ERROR: No unique simulated DNS server at that address.
+            6. Run ipconfig /all again and read DNS Server. It is not SRV01's address (10.77.30.10). Fix the scope on SRV01: in the server DHCP tab, or in Console run dhcp scope 10.77.30.100 10.77.30.119 24 - 10.77.30.10.
+            Expected: DHCP scope enabled. The "-" means no gateway.
+            7. Editing a scope clears its leases, so select PC01 and run ipconfig /renew again, then nslookup print.corp.test, then Grade.
+            Expected: DHCP lease: 10.77.30.100, print.corp.test → 10.77.30.20, and 3 / 3 objectives met.
             """),
         new("Use PC desktop apps","workstation Start File Explorer Terminal browser email","Tutorial · works offline",
             """
@@ -104,10 +159,86 @@ public static class StudyCatalog
             """
             1. Build a small topology or open an exercise. Click Save.
             2. On its first save, choose a distinctive filename and folder. EITS saves a lab as an .eits.json file.
-            3. Use Open and choose that file. If you made later unsaved changes, save or discard them deliberately before opening another lab.
+            3. Use Open and choose that file. If EITS asks about unsaved changes, save your work first, or choose No to stay in your lab, before opening another lab.
             4. Compare the devices, cables and settings with what you saved. Run the same ping or Grade check to verify the reopened configuration.
             Expected: saved topology and configuration return; this is an EITS project file, not a capture of live network traffic.
-            """)
+            """),
+        new("Give Sales a mapped S: drive","drive lab share NTFS SalesStaff policy domain File Explorer","Tutorial · works offline",
+            """
+            1. Click Drive lab, then Grade.
+            Expected: 0 / 5.
+            2. Double-click SRV01. Open Start → File Shares, type Sales as the share name, and click Create share.
+            3. Under READ PERMISSIONS, type SalesStaff, leave Allow Read ticked, click Set Share permission, then Set NTFS permission.
+            Expected: SalesStaff Read is allowed on both the Share and NTFS lists.
+            4. Open the Drive Policy tab. Enter Policy name SalesDrive, Target organizational unit (OU) Sales, Drive letter S:, Simulated share path \\SRV01\Sales. Click Save drive policy.
+            5. Double-click PC01, change the account type to Domain account, and sign in as sales1 with Demo-Drive-1.
+            6. Open File Explorer, expand Mapped network drives, select S: and click Open selected drive.
+            Expected: S:  Read access granted to \\SRV01\Sales.
+            7. Close the PC window and click Grade.
+            Expected: 5 / 5 objectives met.
+            """),
+        new("Build the Sales onboarding domain","sales lab promote OU user group DHCP join DriveMap share","Tutorial · works offline",
+            """
+            1. Click Sales lab, then Grade.
+            Expected: 0 / 6.
+            2. Promote SRV01 to corp.test: Server Manager → Add roles, or select SRV01 and run domain new corp.test.
+            Expected: Domain corp.test ready.
+            3. Create OU Sales, user sales1 in that OU with an invented password of 6–128 characters, group SalesStaff, and add sales1 to SalesStaff. Console: ou add Sales, then user add, group add, and group member.
+            4. Create the DHCP scope on SRV01: first 10.77.10.100, last 10.77.10.119, prefix 24, no gateway, DNS 10.77.10.10. Console: dhcp scope 10.77.10.100 10.77.10.119 24 - 10.77.10.10.
+            Expected: DHCP scope enabled.
+            5. Select PC01, run ipconfig /renew, then join corp.test, then signin sales1 with the password you set.
+            Expected: DHCP lease: 10.77.10.100, Joined corp.test, and Signed in as sales1.
+            6. This lab checks for a policy named SalesDrive on OU Sales with key DriveMap and value S. Select SRV01 and run gpo link SalesDrive Sales DriveMap S (or use Server / PC → Create and link Group Policy). A Drive Policy / Group Policy Management mapping does not satisfy this objective (known issue, under review).
+            7. On PC01 run gpresult /r.
+            Expected: SalesDrive  Sales  DriveMap=S.
+            8. On SRV01 create the Sales share and allow SalesStaff Read on both Share and NTFS lists (share add, acl). On PC01 run net use \\SRV01\Sales, then Grade.
+            Expected: Access granted. and 6 / 6 objectives met.
+            """),
+        new("Bring the help desk services online","services lab firewall DNS HTTP SMTP POP3 default deny","Tutorial · works offline",
+            """
+            1. Click Services lab, then Grade.
+            Expected: 1 / 6 (only FW01 blocks client pings already passes). FW01 has no rules, so it blocks everything else.
+            2. On PC01 (student / Practice123!) run nslookup helpdesk.corp.test.
+            Expected: ERROR: The configured DNS server is unreachable.
+            3. On FW01 add Allow rules for Dns, Http, Smtp and Pop3 in both directions between 10.77.41.0/24 and 10.77.42.10/32 (eight rules). Do not allow ICMP or an allow-all rule.
+            4. After the DNS rules, nslookup helpdesk.corp.test should return helpdesk.corp.test → 10.77.42.10.
+            5. On SRV01 publish an HTTP home page, then on PC01 browse to http://helpdesk.corp.test/ once HTTP is allowed.
+            Expected: HTTP 200 and your page.
+            6. After SMTP rules, on PC01 Email send to bob@corp.test with subject exactly Lab check-in.
+            Expected: Delivered to bob@corp.test inside this lab.
+            7. After POP3 rules, on PC02 Email click Refresh inbox and confirm Alice's message. From PC01, ping 10.77.42.10 must still fail, then Grade.
+            Expected: FAIL  FW01 blocked Icmp (default deny). and 6 / 6 objectives met.
+            """),
+        new("Troubleshoot the DNS outage variants","dns outage portal variant firewall client resolver INC-1058","Tutorial · works offline",
+            """
+            1. In Practice lab, click Start / replay DNS variant. Each click opens a fresh copy and alternates between two faults behind the same ticket. If EITS asks about unsaved changes, save your work first, or choose No to stay in your lab.
+            2. Click Grade.
+            Expected: 2 / 4 (direct web access and ICMP blocking already pass).
+            3. On PC01 run ipconfig /all and nslookup portal.example.test. Read the error:
+            - ERROR: No unique simulated DNS server at that address. means the client points at the wrong DNS address (variant A: set DNS to 10.44.20.10 in Configure, or as administrator with dnsclient).
+            - ERROR: The configured DNS server is unreachable. means the address is right but DNS traffic is blocked (variant B: allow Dns both ways between 10.44.10.10/32 and 10.44.20.10/32). Do not allow ICMP.
+            4. Confirm http://portal.example.test/ opens, and that ping to the server is still blocked, then Grade.
+            Expected: 4 / 4 objectives met.
+            """),
+        new("Troubleshoot the branch outage incident","branch outage trunk VLAN DHCP scope DNS portal handoff","Tutorial · works offline",
+            """
+            1. Click Branch outage and read the brief and change record in Practice lab. Click Grade to see the starting score.
+            2. On PC01, compare ping, ipconfig /renew, nslookup and browsing by IP versus by name. Typical first failure: renew fails until SW01's trunk to SW02 carries both VLAN 10 and VLAN 30 (Ports tab, Trunk VLANs 10,30, or switchport trunk allowed vlan add 10).
+            Expected: after the trunk fix, ipconfig /renew gives DHCP lease: 10.66.10.100 and Grade shows 4 / 6.
+            3. If names still fail, check the DNS address the scope hands out. The change record says DNS is 10.66.20.10; a wrong scope DNS such as 10.66.20.99 causes ERROR: No unique simulated DNS server at that address. Fix with dhcp scope 10.66.10.100 10.66.10.119 24 10.66.10.1 10.66.20.10, then renew PC01.
+            4. Retest: PC01 resolves and opens http://support.corp.test/; PC02 still works; PC03 still cannot reach the portal. Do not change firewall rules or static routes. Click Grade.
+            Expected: 6 / 6 objectives met.
+            """),
+        new("Work a help desk ticket","tickets queue priority notes resolve close incident","Tutorial · works offline",
+            """
+            1. Click Tickets. The Help desk tickets window opens.
+            2. Click Load sample incident, or fill in New ticket and click Open ticket.
+            3. Select the ticket. Click Start work, or add your first note (Investigation notes, Technician, Add note). The first note moves a New ticket to In progress.
+            4. Change Priority with Set priority while the ticket is open.
+            5. When the incident is fixed, write a Resolution summary and click Resolve. A resolved ticket can be opened again (the old resolution is kept as a note) or finished with Close ticket. Closed tickets are final.
+            6. Save the lab; the queue comes back with it.
+            Expected: the ticket moves from New to In progress to Resolved, and it is stored with the lab file.
+            """),
     ];
 
     public static IReadOnlyList<StudyTopic> Search(StudySection section, string query)

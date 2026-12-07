@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Media;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Eits.Core;
@@ -89,6 +90,23 @@ public partial class SwitchWindow : Window
     }
 
     /// <summary>Drives the visible controls against a lab with access ports Gi1/0/1–2 in VLAN 10 and trunk Gi1/0/3 carrying 10,20.</summary>
+    // The App.xaml Window style does not reach Window subclasses, so without its own Background this window was
+    // white while the heading, status and footer text kept the light theme colors (Dot, Windows VM, #71).
+    void SmokeContrast()
+    {
+        MainWindow.SmokeWorkspaceContrast(this);
+        var background=((SolidColorBrush)Background).Color;
+        Feedback.Text="Contrast check";
+        foreach(var text in new[]{DeviceHeading,DeviceStatus,Feedback})
+        {
+            if(text.Foreground is not SolidColorBrush {Color:var c})
+                throw new InvalidOperationException($"Switch {text.Name} text has no solid color.");
+            var ratio=ColorContrast.Ratio(c.R,c.G,c.B,background.R,background.G,background.B);
+            if(ratio<ColorContrast.MinimumText)
+                throw new InvalidOperationException($"Switch {text.Name} text contrast is {ratio:0.0}:1, below {ColorContrast.MinimumText}:1.");
+        }
+        Feedback.Text="";
+    }
     internal void Smoke()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -98,6 +116,7 @@ public partial class SwitchWindow : Window
             Command.Text=line;Click(RunButton);
             if(Feedback.Text.Length!=0)throw new InvalidOperationException($"Switch CLI rejected '{line}': {Feedback.Text}");
         }
+        SmokeContrast();
         if(PortList.Items.Count!=3)throw new InvalidOperationException("Switch window did not list the three lab ports.");
         WorkspaceTabs.SelectedItem=VlansTab;
         if(VlanGrid.Items.OfType<SwitchConsole.VlanInfo>().SingleOrDefault(v=>v.Id==10) is not {AccessPorts:"Gi1/0/1, Gi1/0/2",TrunkPorts:"Gi1/0/3"})
