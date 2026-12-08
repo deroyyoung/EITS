@@ -22,7 +22,7 @@ The DHCP scope on SRV01 hands out `10.77.30.100–10.77.30.119 /24`, but it adve
 5. Run `nslookup print.corp.test`. **Expected:** `ERROR: No unique simulated DNS server at that address.` Names do not work.
 6. Run `ipconfig /all` again and read **DNS Server**. It is not SRV01's address (`10.77.30.10`).
 7. Fix the scope. Choose one way:
-   - **Server desktop (closest to real Windows):** double-click **SRV01** → **Start → DHCP Manager** (or Server Manager → **DHCP** tab). Select the existing scope, set **DNS server (optional)** to `10.77.30.10`, keep the pool, prefix `24` and an empty gateway, and click **Apply scope**.
+   - **Server desktop (closest to real Windows):** double-click **SRV01**, sign in as `.\Administrator` / `Practice123!` (**Send Ctrl+Alt+Del** → **Administrator**) → **Start → DHCP Manager** (or Server Manager → **DHCP** tab). Select the existing scope, set **DNS server (optional)** to `10.77.30.10`, keep the pool, prefix `24` and an empty gateway, and click **Apply scope**.
    - **Console:** select **SRV01** and run `dhcp scope 10.77.30.100 10.77.30.119 24 - 10.77.30.10`. **Expected:** `DHCP scope enabled.` (`-` means "no gateway".)
    - **Inspector:** select **SRV01** → **Server / PC** → **Configure IPv4 DHCP scope**.
 8. Editing a scope clears its leases, so select **PC01** and run `ipconfig /renew` again. **Expected:** `DHCP lease: 10.77.30.100`.
