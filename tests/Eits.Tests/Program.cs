@@ -35,6 +35,9 @@ var tests = new (string Name,Action Test)[] {
     ("a promoted DC with an empty Domain still treats Domain Admins as Administrator",PromotedDcDomainAdminIsAdministrator),
     ("shares, ACLs and DHCP require an administrator sign-in",ServerShareAclAndDhcpNeedAnAdministrator),
     ("an unsigned server console can still change DNS and directory objects",UnsignedServerConsoleIsLocalAdmin),
+    ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
+    ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
+    ("a local sign-in ends the domain session",LocalSignInEndsDomainSession),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -1878,6 +1881,41 @@ static void UnsignedServerConsoleIsLocalAdmin()
     T(dc.Server.Records.Any(r=>r.Name=="author.corp.test"&&r.Address=="10.1.0.52"));
     svc.AddUser(dc,"author-user","Users","Author-1!");
     T(dc.Server.Directory!.Users.Any(u=>u.Name=="author-user"));
+}
+static void SignInLocalIsNotDomain()
+{
+    var lab=new LabState();var pc=lab.Add(DeviceKind.Computer,0,0);var shell=new LabShell(lab);
+    Eq($"Signed in as {pc.Name}\\student.",shell.Run(pc,"signin-local Student "+WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);
+    Eq(pc.Name+@"\student",shell.Run(pc,"whoami"));
+    Eq($"Signed in as {pc.Name}\\administrator.",shell.Run(pc,"signin-local administrator "+WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Administrator,pc.LocalRole);Eq("",pc.SignedIn);
+    Eq(pc.Name+@"\administrator",shell.Run(pc,"whoami"));
+    T(LabShell.IsSecret("signin-local student "+WorkstationAccounts.PracticePassword));
+}
+static void FailedDomainSignInKeepsTheSession()
+{
+    var lab=new LabState();var pc=lab.Add(DeviceKind.Computer,0,0);var shell=new LabShell(lab);
+    shell.Run(pc,"signin-local student "+WorkstationAccounts.PracticePassword);
+    var session=pc.DesktopSessionId;
+    T(shell.Run(pc,"signin sales1 Demo-Sales-1").StartsWith("ERROR:",StringComparison.Ordinal));
+    Eq(session,pc.DesktopSessionId);Eq(LocalPcRole.Standard,pc.LocalRole);Eq("",pc.SignedIn);
+    var(office,a,_,svc)=Happy();
+    svc.SignIn(a,"sales1","Demo-Sales-1");
+    var domainSession=a.DesktopSessionId;
+    Reject(()=>svc.SignIn(a,"sales1","Wrong-Pass"));
+    Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);Eq(LocalPcRole.None,a.LocalRole);
+    T(new LabShell(office).Run(a,"signin sales1 Wrong-Pass").StartsWith("ERROR:",StringComparison.Ordinal));
+    Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);
+}
+static void LocalSignInEndsDomainSession()
+{
+    var(office,a,_,svc)=Happy();
+    svc.SignIn(a,"sales1","Demo-Sales-1");
+    Eq("sales1",a.SignedIn);Eq(LocalPcRole.None,a.LocalRole);
+    Eq($"Signed in as {a.Name}\\student.",new LabShell(office).Run(a,"signin-local student "+WorkstationAccounts.PracticePassword));
+    Eq("",a.SignedIn);Eq(LocalPcRole.Standard,a.LocalRole);
+    Eq(a.Name+@"\student",new LabShell(office).Run(a,"whoami"));
 }
 static void WorkstationDisk()
 {

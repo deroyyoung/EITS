@@ -12,6 +12,8 @@ public sealed class LabShell(LabState lab)
         Select a topology device before running a command. Quote names with spaces.
         CMD: ipconfig | ipconfig /all | ipconfig /renew | ping <IP|device> | tracert <IP|device>
              getmac | arp -a | nslookup <DNS name> | whoami | gpresult /r | net use \\SERVER\SHARE [read|write]
+             signin-local <user> <password>    Local student or administrator
+             signin <user> <password>          Domain account on a joined PC
         PowerShell-style aliases: Get-NetIPConfiguration, Test-Connection, Resolve-DnsName,
              Add-Computer -DomainName <name>, Get-ADUser, Get-ADGroup, Get-ADComputer,
              Get-ADOrganizationalUnit, Get-GPO, Get-SmbShare, Get-DnsServerResourceRecord,
@@ -40,6 +42,7 @@ public sealed class LabShell(LabState lab)
         {
             var p = Tokens(command);
             return p.Count > 0 && (p[0].Equals("signin",StringComparison.OrdinalIgnoreCase) ||
+                p[0].Equals("signin-local",StringComparison.OrdinalIgnoreCase) ||
                 p.Count > 1 && p[0].Equals("user",StringComparison.OrdinalIgnoreCase) && p[1].Equals("add",StringComparison.OrdinalIgnoreCase));
         }
         catch (InvalidOperationException) { return true; }
@@ -156,6 +159,8 @@ public sealed class LabShell(LabState lab)
                     svc.ReserveAddress(d,lab.Find(p[3])??throw new InvalidOperationException("Unknown lab client."),p[2]); return "DHCP reservation set.";
                 case "join" when p.Count is 2 or 3: svc.Join(d,p[1],p.Count==3?p[2]:"Computers"); return $"Joined {d.Domain}.";
                 case "add-computer" when p.Count==3 && Token(1)=="-domainname": svc.Join(d,p[2]); return $"Joined {d.Domain}.";
+                case "signin-local" when p.Count==3:
+                    WorkstationAccounts.SignInLocal(d,p[1],p[2]); return $"Signed in as {WorkstationAccounts.Identity(d)}.";
                 case "signin" when p.Count==3: svc.SignIn(d,p[1],p[2]); return $"Signed in as {d.SignedIn}.";
                 case "signout" when p.Count==1: WorkstationAccounts.SignOut(d); return "Signed out.";
                 case "whoami" when p.Count==1: return WorkstationAccounts.Identity(d);
