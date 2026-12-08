@@ -314,6 +314,29 @@ public partial class ServerWindow : Window
             ServerPassword.Password="";
         }
     }
+    // A window opens locked even when the server already has a session. A wrong password from that lock screen,
+    // for a local or a domain name, must clear the password box and keep the existing session exactly as it was.
+    internal void SmokeWrongPasswordKeepsSession(string domainUser)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var session=server.DesktopSessionId;var signedIn=server.SignedIn;var role=server.LocalRole;
+        if(session==Guid.Empty||ServerLock.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("The wrong-password smoke needs a locked server with a session.");
+        Click(SendSecureAttention);
+        foreach(var (tile,user) in new[]{(OtherUserTile,domainUser),(AdministratorTile,@".\Administrator")})
+        {
+            Click(tile);
+            if(tile==OtherUserTile)ServerUser.Text=domainUser;
+            if(ServerUser.Text!=user)throw new InvalidOperationException($"The sign-in screen did not select {user}.");
+            ServerPassword.Password="not-the-password";
+            Click(ServerSignInButton);
+            if(ServerPassword.Password.Length!=0||ServerSignInError.Text!=WindowsServices.IncorrectSignIn
+                ||ServerLock.Visibility!=Visibility.Visible||ServerSignIn.Visibility!=Visibility.Visible)
+                throw new InvalidOperationException($"A wrong password for {user} left the password box filled or left the sign-in screen.");
+            if(server.DesktopSessionId!=session||server.SignedIn!=signedIn||server.LocalRole!=role)
+                throw new InvalidOperationException($"A wrong password for {user} changed the existing server session.");
+        }
+    }
     internal void Smoke()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
