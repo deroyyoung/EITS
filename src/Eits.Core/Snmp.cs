@@ -46,10 +46,14 @@ public sealed class Snmp(LabState lab)
             new("1.3.6.1.2.1.1.6.0", "SNMPv2-MIB::sysLocation.0", "STRING", settings?.Location ?? ""),
         };
         var ports = new RouterConsole(lab, router).Interfaces();
+        // RouterConsole names ports Gi0/0, Gi0/1 … in the router's current cable order.
+        var cables = lab.Links.Where(l => l.Has(router.Id)).ToArray();
         list.Add(new("1.3.6.1.2.1.2.1.0", "IF-MIB::ifNumber.0", "INTEGER", ports.Count.ToString()));
         foreach (var port in ports)
         {
-            int index = IfIndex(port.Alias);
+            var parts = port.Alias[4..].Split('.');
+            int physical = Index(router, cables[int.Parse(parts[0])].Id);
+            int index = parts.Length == 1 ? physical : physical * 10000 + int.Parse(parts[1]);
             list.Add(new($"1.3.6.1.2.1.2.2.1.1.{index}", $"IF-MIB::ifIndex.{index}", "INTEGER", index.ToString()));
             list.Add(new($"1.3.6.1.2.1.2.2.1.2.{index}", $"IF-MIB::ifDescr.{index}", "STRING", "GigabitEthernet" + port.Alias[2..]));
             list.Add(new($"1.3.6.1.2.1.2.2.1.7.{index}", $"IF-MIB::ifAdminStatus.{index}", "INTEGER", port.Enabled ? "up(1)" : "down(2)"));
@@ -60,15 +64,25 @@ public sealed class Snmp(LabState lab)
     }
 
     /// <summary>
-    /// A stable ifIndex (RFC 2863 section 6): port Gi0/n is n + 1, and its subinterface for VLAN v is (n + 1) * 10000 + v, so
-    /// adding or removing a subinterface never renumbers another interface. Ports follow EITS cable order, as their names do.
+    /// A stable ifIndex (RFC 2863 section 6) for the router end of a cable. Cables get 1, 2, 3 … in the order the agent first
+    /// sees them, and a subinterface for VLAN v is the port's index * 10000 + v. Removing a cable or subinterface never
+    /// renumbers another interface, even though EITS renames the remaining Gi0/n ports. Numbering starts again only when the
+    /// router reinitializes: a reload, a power cycle or reopening the lab. Indexes are not saved.
     /// </summary>
-    public static int IfIndex(string alias)
+    int Index(Device router, Guid cable)
     {
-        var parts = alias[4..].Split('.');
-        int port = int.Parse(parts[0]) + 1;
-        return parts.Length == 1 ? port : port * 10000 + int.Parse(parts[1]);
+        if (!lab.IfIndexes.TryGetValue(router.Id, out var known) || known.Boot != router.Boots)
+        {
+            known = (router.Boots, []);
+            foreach (var l in lab.Links.Where(l => l.Has(router.Id))) known.Map[l.Id] = known.Map.Count + 1;
+            lab.IfIndexes[router.Id] = known;
+        }
+        if (!known.Map.TryGetValue(cable, out var index))
+            known.Map[cable] = index = known.Map.Values.DefaultIfEmpty(0).Max() + 1;
+        return index;
     }
+    /// <summary>A reload reinitializes the agent, so interfaces are numbered afresh.</summary>
+    internal void Restart(Device router) => lab.IfIndexes.Remove(router.Id);
 
     static readonly Dictionary<string, string> Names = new(StringComparer.OrdinalIgnoreCase)
     {

@@ -3147,6 +3147,29 @@ static void SnmpPolling()
     Eq("IF-MIB::ifDescr.1 = STRING: GigabitEthernet0/0\nIF-MIB::ifDescr.2 = STRING: GigabitEthernet0/1\nIF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",order);
     Eq("IF-MIB::ifNumber.0 = INTEGER: 3",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifNumber.0"));
     Ios(lab,r2,"configure terminal","no interface Gi0/1.20");
+    // Disconnecting the earlier cable renames Gi0/1 to Gi0/0, but its ifIndex stays 2; a new cable gets a new index.
+    {
+        var (cl,cpc,c1,c2,c3)=SnmpLab();var csh=new LabShell(cl);
+        string C(string l)=>csh.Run(cpc,l);
+        Ios(cl,c2,"configure terminal","snmp-server community ro1 ro","interface Gi0/1.30","encapsulation dot1q 30");
+        Eq("IF-MIB::ifDescr.20030 = STRING: GigabitEthernet0/1.30",C("snmpget -v2c -c ro1 10.0.12.2 ifDescr.20030"));
+        var c4=cl.Add(DeviceKind.Router,300,300);cl.Connect(c2,c4);
+        T(C("snmpget -v2c -c ro1 10.0.12.2 ifIndex.3").EndsWith("INTEGER: 3"));
+        // Removing R2's first cable cuts the PC off, so read the agent's table directly from here on.
+        cl.Links.Remove(cl.Links.First(l=>l.Has(c1.Id)&&l.Has(c2.Id)));
+        var api=new Snmp(cl);var objects=api.Objects(c2);
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.2"&&v.Value=="GigabitEthernet0/0"),string.Join("; ",objects.Select(v=>v.Name+"="+v.Value)));
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.20030"&&v.Value=="GigabitEthernet0/0.30"));
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.3"&&v.Value=="GigabitEthernet0/1"));
+        T(!objects.Any(v=>v.Name=="IF-MIB::ifDescr.1"));
+        // A new cable never reuses a removed index.
+        var c5=cl.Add(DeviceKind.Router,500,300);cl.Connect(c2,c5);
+        T(api.Objects(c2).Any(v=>v.Name=="IF-MIB::ifDescr.4"&&v.Value=="GigabitEthernet0/2"));
+        // A power cycle reinitializes the agent: interfaces are numbered afresh in cable order.
+        c2.Online=false;c2.Online=true;
+        var renumbered=api.Objects(c2);
+        T(renumbered.Any(v=>v.Name=="IF-MIB::ifDescr.1"&&v.Value=="GigabitEthernet0/0")&&renumbered.Any(v=>v.Name=="IF-MIB::ifDescr.3"&&v.Value=="GigabitEthernet0/2"));
+    }
     // The response must come back: without R2's route to the PC the request times out.
     Ios(lab,r2,"configure terminal","no ip route 10.0.1.0 255.255.255.0 10.0.12.1");
     var lost=Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0");T(lost.StartsWith("Timeout")&&lost.Contains("Reply failed"),lost);

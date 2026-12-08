@@ -97,7 +97,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;}
         }
         if(routes is not null){device.Routes=routes;device.Ntp=saved.Ntp?.Clone();device.Logging=saved.Logging?.Clone();device.Snmp=saved.Snmp?.Clone();
-            new NetworkTime(lab).Restart(device);new Syslog(lab).Restart(device);}
+            new NetworkTime(lab).Restart(device);new Syslog(lab).Restart(device);new Snmp(lab).Restart(device);}
         else device.BridgePriority=saved.BridgePriority;
         lab.LearnedArp.ClearDevice(device.Id);
         // A reload drops learned secure MACs, violation counts and err-disabled ports, as a real reboot does.

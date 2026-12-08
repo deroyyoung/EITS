@@ -139,6 +139,8 @@ public sealed class LabState
     public List<SyslogMessage>? Syslog { get; set; }
     /// <summary>Each router's local log buffer and per-collector counters; runtime only.</summary>
     [JsonIgnore] internal Dictionary<Guid, Eits.Core.Syslog.Runtime> SyslogStates { get; } = [];
+    /// <summary>Each router's SNMP ifIndex for the router end of each cable, kept until it reinitializes; runtime only.</summary>
+    [JsonIgnore] internal Dictionary<Guid, (int Boot, Dictionary<Guid, int> Map)> IfIndexes { get; } = [];
     /// <summary>Lab-local help desk queue; omitted from the file until the first ticket is opened.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<LabTicket>? Tickets { get; set; }
