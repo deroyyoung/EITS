@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("Capstone grading-gap matrix: candidate goal checks against every saved variant match the developer doc",CapstoneGradingGaps),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
@@ -3931,6 +3932,70 @@ static void LabCatalog()
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
 }
+static void CapstoneGradingGaps()
+{
+    // docs/developer/capstone-grading-gaps.md: each candidate goal type, prototyped here as a read-only check on public Core state,
+    // against every saved capstone variant. The doc's matrix must match this output row for row.
+    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>$"{LabBuilder.Grade(lab,lab.CustomExercise!).Count(g=>g.Pass)} / 4";
+    string[] Cfg(params string[] lines)=>["enable","configure terminal",..lines,"end"];
+    const string Save="copy running-config startup-config";
+    LabState Submit(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-gaps-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    LabState Fresh()=>Persistence.Read(path);
+    LabState Do(Action<LabState> change){var l=Fresh();change(l);return Submit(l);}
+    // Candidate goals. Each takes two different devices, as LabGoal and LabBuilder.Valid require today.
+    bool Adjacent(LabState l,string a,string b)=>new Ospf(l).For(D(l,a)).Neighbors.Any(n=>n.Remote.Router==D(l,b));
+    bool In(string ip,string cidr)=>IpMath.Parse(ip,out var a)&&IpMath.Cidr(cidr,out var n,out var bits)&&IpMath.Matches(a,n,bits);
+    // Learned by OSPF and not overridden by a static route (distance 1) covering the host.
+    bool OspfRoute(LabState l,string r,string host)=>new Ospf(l).For(D(l,r)).Routes.Any(x=>In(D(l,host).Network.IPv4,x.Network))
+        &&!D(l,r).Routes.Any(s=>In(D(l,host).Network.IPv4,s.Network));
+    bool LinkDown(LabState l,string a,string b)=>!l.Links.Single(k=>k.Has(D(l,a).Id)&&k.Has(D(l,b).Id)).Enabled;
+    // Reach after reload: on a copy, every router or switch with a startup-config reloads it, then the IPv4 goal is checked.
+    bool ReachAfterReload(LabState l,string pc,string server)
+    {
+        var copy=Submit(l);
+        foreach(var d in copy.Devices.Where(d=>d.StartupConfig is not null))new StartupConfiguration(copy,d).Reload();
+        var goal=new LabGoal(GoalKind.ReachIPv4,D(copy,pc).Id,D(copy,server).Id);
+        return LabBuilder.Grade(copy,copy.CustomExercise! with {Goals=[goal]}).Single().Pass;
+    }
+    bool PassiveToward(LabState l,string r,string host){var s=new Ospf(l).For(D(l,r));return s.Configured&&s.Interfaces.Any(i=>i.Passive&&In(D(l,host).Network.IPv4,i.Network));}
+    bool Lease(LabState l,string pc)=>new LabShell(l).Run(D(l,pc),"ipconfig /renew").Contains("10.20.10.100");
+    string Y(bool b)=>b?"yes":"no";
+    string Row(string name,LabState l)=>$"| {name} | {G(l)} | {Y(Adjacent(l,"BR1-RTR","BR2-RTR"))} | {Y(OspfRoute(l,"BR1-RTR","HQ-SRV01"))} | {Y(LinkDown(l,"HQ-RTR","BR1-RTR"))} | {Y(ReachAfterReload(l,"BR1-PC01","HQ-SRV01"))} | {Y(PassiveToward(l,"BR2-RTR","BR2-PC01"))} | {Y(Lease(l,"BR1-PC01"))} |";
+    var fix=Cfg("router ospf 1","no passive-interface Gi0/1");
+    var rows=new[]
+    {
+        Row("Unattempted",Fresh()),
+        Row("Solved",Do(l=>RCli(l,D(l,"BR2-RTR"),[..fix,Save]))),
+        Row("Not saved",Do(l=>RCli(l,D(l,"BR2-RTR"),fix))),
+        Row("Carrier cable re-enabled",Do(l=>l.Links.Single(k=>!k.Enabled).Enabled=true)),
+        Row("Static routes around the outage",Do(l=>{
+            RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]);
+            RCli(l,D(l,"BR2-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.9"),Save]);
+            RCli(l,D(l,"HQ-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.6"),Save]);})),
+        Row("Static default on BR1 only",Do(l=>RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]))),
+        Row("Wrong end of the link",Do(l=>RCli(l,D(l,"BR1-RTR"),[..fix,Save]))),
+        Row("Wrong interface",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/2"),Save]))),
+        Row("Solved, but noisy",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1","no passive-interface Gi0/2"),Save]))),
+        Row("Over-correction",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("no router ospf 1"),Save]))),
+    };
+    var doc=File.ReadAllLines(RepoFile(Path.Combine("docs","developer","capstone-grading-gaps.md")));
+    var start=Array.FindIndex(doc,s=>s.StartsWith("| Variant | Grade |"));
+    T(start>0,"matrix header missing");
+    var table=doc.Skip(start+2).TakeWhile(s=>s.StartsWith('|')).Select(s=>s.Replace("**","")).ToArray();
+    T(table.SequenceEqual(rows),"doc matrix differs; expected:\n"+string.Join("\n",rows));
+    // Every variant named in the instructor answer key is in the matrix with the same grade.
+    var key=File.ReadAllLines(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")))
+        .SkipWhile(s=>!s.StartsWith("| Variant |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
+        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(Name:c[1].Replace("**",""),Grade:c[3].Split(' ')[0]+" / 4")).ToArray();
+    T(key.Length==rows.Length&&key.All(k=>rows.Any(r=>r.StartsWith($"| {k.Name} |")||r.StartsWith($"| {k.Name.Split(' ')[0]} "))),string.Join(",",key.Select(k=>k.Name)));
+}
+
 static void SmallOfficeStarterLab()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";
