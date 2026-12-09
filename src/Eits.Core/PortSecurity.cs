@@ -85,6 +85,10 @@ public sealed class PortSecurity(LabState lab)
     public bool ErrDisabled(Device sw, Link cable) =>
         sw.Kind == DeviceKind.Switch && cable.At(sw.Id).SecurePort == true && Find(sw, cable)?.ErrDisabled == true;
 
+    /// <summary>Whether port security has err-disabled the switch port at either end, which takes the whole cable down.</summary>
+    public bool CableDown(Link cable) =>
+        lab.Get(cable.A) is var a && ErrDisabled(a, cable) || lab.Get(cable.B) is var b && ErrDisabled(b, cable);
+
     /// <summary>
     /// Decides whether a frame from <paramref name="sourceMac"/> may enter <paramref name="sw"/> on <paramref name="cable"/>.
     /// With <paramref name="commit"/> a new address is learned and a violation is counted, logged or err-disables the port.

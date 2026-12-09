@@ -17,7 +17,8 @@ public sealed class NetworkEngine(LabState lab)
     public record FrameStep(Guid DeviceId, Guid CableId, string Label);
     public record L2Hop(Interface Interface, IReadOnlyList<FrameStep> Path);
     public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
-        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).SelectMany(l => PortInterfaces(d,l))
+        // A gateway's interface on a cable that port security has err-disabled is down: no connected route or OSPF use.
+        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l) && !new PortSecurity(lab).CableDown(l)).SelectMany(l => PortInterfaces(d,l))
         : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
     static IEnumerable<Interface> PortInterfaces(Device d, Link wire, bool includeDown=false)
     {
@@ -137,8 +138,17 @@ public sealed class NetworkEngine(LabState lab)
             }
         }
     }
+    // OSPF routes for the current operation, computed at most once per send.
+    Ospf? ospf;
+    Ospf.Route[] OspfRoutes(Device router)
+    {
+        if (router.Kind != DeviceKind.Router || router.Ospf is null) return [];
+        ospf ??= new Ospf(lab);
+        return [.. ospf.For(router).Routes];
+    }
     public PacketResult Send(Device source, string target, Traffic traffic = Traffic.Icmp, bool learnArp = false)
     {
+        ospf = null;
         var trace = new List<string>();
         var steps = new List<PacketStep>();
         PacketResult Fail(string message,Guid? deviceId)
@@ -177,6 +187,7 @@ public sealed class NetworkEngine(LabState lab)
     internal (Device? Server,string Error,IReadOnlyList<string> Trace) DhcpRelay(Interface relay,IPAddress target)
     {
         var trace=new List<string>();
+        ospf=null;
         if(!IpMath.Parse(relay.Address.IPv4,out var giaddr) || giaddr.AddressFamily!=AddressFamily.InterNetwork)
             return (null,"The helper interface needs an IPv4 address.",trace);
         var (peer,error,_)=Walk(relay.Device,giaddr,target,Traffic.Dhcp,trace,[],false);
@@ -235,13 +246,13 @@ public sealed class NetworkEngine(LabState lab)
     (Interface output, IPAddress next)? Select(Device source, IPAddress target, bool v6)
     {
         var interfaces = Interfaces(source).Where(i => IpMath.Parse(i.Address.Ip(v6), out var ip) && ip.AddressFamily == target.AddressFamily).ToArray();
-        var candidates = new List<(Interface output, IPAddress next, int bits, bool connected)>();
+        var candidates = new List<(Interface output, IPAddress next, int bits, bool connected, int distance)>();
         foreach (var i in interfaces)
         {
             IpMath.Parse(i.Address.Ip(v6), out var ip);
-            if (IpMath.Matches(target, ip, i.Address.Prefix(v6))) candidates.Add((i, target, i.Address.Prefix(v6), true));
+            if (IpMath.Matches(target, ip, i.Address.Prefix(v6))) candidates.Add((i, target, i.Address.Prefix(v6), true, 0));
             if (IpMath.Parse(i.Address.Gateway(v6), out var gateway) && IpMath.Matches(gateway, ip, i.Address.Prefix(v6)) && !gateway.Equals(ip))
-                candidates.Add((i, gateway, 0, false));
+                candidates.Add((i, gateway, 0, false, 1));
         }
         if (source.IsGateway)
         foreach (var route in source.Routes)
@@ -249,10 +260,15 @@ public sealed class NetworkEngine(LabState lab)
             if (!IpMath.Cidr(route.Network, out var net, out int bits) || !IpMath.Matches(target, net, bits) || !IpMath.Parse(route.NextHop, out var next)) continue;
             var eligible = interfaces.Where(i => IpMath.Parse(i.Address.Ip(v6), out var ip) && !ip.Equals(next) && IpMath.Matches(next, ip, i.Address.Prefix(v6)))
                 .OrderByDescending(i => i.Address.Prefix(v6)).FirstOrDefault();
-            if (eligible is not null) candidates.Add((eligible, next, bits, false));
+            if (eligible is not null) candidates.Add((eligible, next, bits, false, 1));
         }
+        // OSPF routes lose to connected and static routes for the same prefix length (administrative distance 110).
+        if (!v6)
+            foreach (var route in OspfRoutes(source))
+                if (IpMath.Cidr(route.Network, out var net, out int bits) && IpMath.Matches(target, net, bits))
+                    candidates.Add((route.Output, route.NextHop, bits, false, Ospf.Distance));
         if (candidates.Count == 0) return null;
-        var best = candidates.OrderByDescending(c => c.bits).ThenByDescending(c => c.connected).First();
+        var best = candidates.OrderByDescending(c => c.bits).ThenBy(c => c.distance).First();
         return (best.output, best.next);
     }
 }
