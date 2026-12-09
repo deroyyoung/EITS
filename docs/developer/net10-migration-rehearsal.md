@@ -19,12 +19,11 @@ Baseline: `main` at `47b6ad2`.
 | Developer docs | `docs/developer/building.md` lines 4–5 | ".NET 8 SDK 8.0.428", `net8.0-windows` | .NET 10 SDK and TFM |
 | Architecture doc | `docs/developer/architecture.md` lines 5–6 | `net8.0`, `net8.0-windows` | `net10.0`, `net10.0-windows` |
 | Publish | `scripts/package.sh`, workflow | `-r win-x64 --self-contained` | unchanged; the runtime is bundled, so users install nothing |
-| Installer | `installer/EITS.nsi` | Windows 10 x64 minimum (`AtLeastWin10`), `SetOverwrite on`, `File /r`, manifest-driven uninstall | unchanged minimum (.NET 10 supports Windows 10 1607+ x64); upgrade cleanup needed — see blocker B2 |
+| Installer | `installer/EITS.nsi` | Windows 10 x64 minimum (`AtLeastWin10`), `SetOverwrite on`, `File /r`, manifest-driven uninstall | minimum to confirm before cutover; see blockers B2 and B5 |
 | Uninstall manifest | `scripts/make-uninstall-manifest.py` | generated from the publish folder | regenerated automatically; no code change |
 | Update verification | `UpdateVerification` | expects architecture `win-x64` | unchanged |
 
-The code needed no source changes: there are no APIs that are obsolete or removed
-in .NET 10, and the build runs with `TreatWarningsAsErrors`.
+No source changes were needed in this rehearsal: the build reported no errors or warnings.
 
 ### The exact project-file change
 
@@ -78,7 +77,7 @@ Publish-folder differences, .NET 8 → .NET 10:
     WinForms satellite resource DLLs across 13 culture folders (`cs`, `de`,
     `es`, `fr`, `it`, `ja`, `ko`, `pl`, `pt-BR`, `ru`, `tr`, `zh-Hans`,
     `zh-Hant`);
-  - they are harmless to run, because `EITS.deps.json` doesn't list them;
+  - `EITS.deps.json` doesn't list them; the effect on a native upgrade and launch was not tested;
   - on uninstall, `RMDir "$INSTDIR"` fails because the folder isn't empty, so
     the install folder, and those culture folders, are left behind.
 
@@ -90,21 +89,18 @@ Publish-folder differences, .NET 8 → .NET 10:
   the registry key and the shortcuts. It should also assert that `$INSTDIR` is
   gone, or list any files left in it.
 - **B4 — Toolchain provenance.** The .NET 10 results above come from Ubuntu's
-  source-built SDK, not Microsoft's. The runtime packs came from NuGet, so the
-  published bits match, but CI and release builds must use the Microsoft SDK.
-  They have to be re-run there.
+  source-built SDK, not Microsoft's. The runtime packs came from NuGet, but we did
+  not establish byte-for-byte equivalence. Re-run the checks using Microsoft's SDK.
 - **B5 — Native validation not done.** No Windows run was made: no WPF launch,
   no rendering check, and no clean-VM install or upgrade with the
   self-contained installer. A Linux build proves only that it compiles and the
-  Core and tests pass.
+  Core tests pass. Validate the proposed Windows minimum against [Microsoft's supported Windows versions](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions); don't assume the existing installer gate establishes runtime support.
 - **B6 — Docs.** Update `building.md` and `architecture.md` in the same change
   (inventory rows above).
 
 ## 4. Cutover steps (in order)
 
-1. Add `global.json` pinning the Microsoft .NET 10 SDK feature band (for
-   example `"version": "10.0.100", "rollForward": "latestFeature"`), so local
-   and CI builds agree.
+1. Add `global.json` pinning the Microsoft .NET 10 SDK version and setting CI to use the same version. Choose a strict roll-forward policy if reproducibility requires an exact match.
 2. Change the three TFMs (diff above). No source changes are expected.
 3. Update `building.md` (SDK requirement, TFM) and `architecture.md`.
 4. Workflow owner: switch "Set up .NET 8" to the same .NET 10 SDK as
