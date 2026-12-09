@@ -1201,7 +1201,7 @@ static void LegacyLabFixtures()
     var shell=new LabShell(sw);
     T(shell.Run(D("PC01"),"ping 10.10.20.10").StartsWith("PASS"),shell.Run(D("PC01"),"ping 10.10.20.10"));
     Eq("files.branch.test → 10.10.20.10",shell.Run(D("PC01"),"nslookup files.branch.test"));
-    Eq("DHCP lease: 10.10.10.100",shell.Run(D("PC01"),"ipconfig /renew").Split('\n')[0]);
+    Eq("DHCP lease: 10.10.10.100",Lf(shell.Run(D("PC01"),"ipconfig /renew")).Split('\n')[0]);
     string Sw(string device,string command)=>new SwitchConsole(sw,D(device)).Execute(command).Text;
     T(Sw("SW01","show etherchannel summary").Contains("Po1"),Sw("SW01","show etherchannel summary"));
     T(Sw("SW01","show spanning-tree").Contains("This bridge is the root"),Sw("SW01","show spanning-tree"));
