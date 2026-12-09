@@ -179,19 +179,41 @@ public sealed partial class WindowsServices
         if (!s.Server.Records.Any(r=>Eq(r.Name,host) && r.Address == ip)) s.Server.Records.Add(new(host,ip));
         lab.Log(s.Name,$"DNS {host} → {ip}.");
     }
-    Device DnsServer(Device client)
+    /// <summary>
+    /// The DNS server a client queries: its configured server, or <paramref name="at"/> when one is named (<c>nslookup name server</c>).
+    /// Each way of failing has its own message, so a learner can tell a wrong address from a stopped or unreachable server.
+    /// </summary>
+    Device DnsServer(Device client, string? at = null)
     {
-        Need(IpMath.Parse(client.Network.Dns,out var ip), "Configure the client DNS server address.");
-        var candidates = lab.Devices.Where(d => d.Kind == DeviceKind.Server && d.Online && d.Server.DnsEnabled &&
-            new[] { d.Network.IPv4,d.Network.IPv6 }.Any(a=>IpMath.Parse(a,out var match)&&match.Equals(ip))).Take(2).ToArray();
+        var named = at is not null;
+        Need(IpMath.Parse(at ?? client.Network.Dns, out var ip),
+            named ? "Enter the DNS server as an IPv4 or IPv6 address." : "Configure the client DNS server address.");
+        var holders = lab.Devices.Where(d => new[] { d.Network.IPv4, d.Network.IPv6 }.Any(a => IpMath.Parse(a, out var match) && match.Equals(ip))).ToArray();
+        var candidates = holders.Where(d => d.Kind == DeviceKind.Server && d.Online && d.Server.DnsEnabled).ToArray();
+        if (candidates.Length == 0 && holders.Length > 0)
+        {
+            var holder = holders[0];
+            Need(holder.Online, $"{holder.Name} has the DNS server address {ip} but is powered off.");
+            Need(false, $"{holder.Name} has the DNS server address {ip} but is not running DNS.");
+        }
+        Need(candidates.Length < 2, $"{string.Join(" and ", candidates.Select(d => d.Name))} both run DNS at {ip}. Give each server its own address.");
         Need(candidates.Length == 1, "No unique simulated DNS server at that address.");
-        Need(net.Send(client,ip.ToString(),Traffic.Dns).Success, "The configured DNS server is unreachable.");
+        Need(net.Send(client, ip.ToString(), Traffic.Dns).Success, named ? $"DNS server {ip} is unreachable." : "The configured DNS server is unreachable.");
         return candidates[0];
     }
-    public DnsRecord[] Resolve(Device client, string name)
+    public DnsRecord[] Resolve(Device client, string name) => Lookup(client, name).Records;
+
+    /// <summary>The server that answered and its records for <paramref name="name"/>. No records means the server answered authoritatively that the name does not exist.</summary>
+    public sealed record DnsAnswer(Device Server, string ServerAddress, DnsRecord[] Records);
+
+    /// <summary>Looks up a host name on the client's DNS server, or on <paramref name="server"/> when given. Reverse lookups are not simulated.</summary>
+    public DnsAnswer Lookup(Device client, string name, string? server = null)
     {
-        var s = DnsServer(client);
-        return s.Server.Records.Where(r=>Eq(r.Name,name)).ToArray();
+        Need(!IpMath.Parse(name, out _), "Reverse lookups (PTR records) are not simulated. Enter a DNS name.");
+        Need(Uri.CheckHostName(name) == UriHostNameType.Dns, "Enter a DNS name, such as print.corp.test.");
+        var s = DnsServer(client, server);
+        IpMath.Parse(server ?? client.Network.Dns, out var address);
+        return new(s, address.ToString(), s.Server.Records.Where(r => Eq(r.Name, name)).ToArray());
     }
     public void Join(Device client, string domain, string ou = "Computers")
     {
