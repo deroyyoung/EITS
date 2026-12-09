@@ -132,6 +132,8 @@ var tests = new (string Name,Action Test)[] {
     ("effective share/NTFS access, group allows, deny precedence",Shares),
     ("JSON round trip preserves cables, scopes, and directory, not sessions",RoundTrip),
     ("invalid files, schema, broken links, duplicate IDs rejected",InvalidFiles),
+    ("legacy 0.x lab files from five earlier builds open, save byte-identically, reopen, grade and run as before",LegacyLabFixtures),
+    ("a newer lab schema or an unknown setting is refused with an update message and the file is left unchanged",FutureSchemaRefused),
     ("malformed enum, name, exercise and lease values rejected",MalformedImports),
     ("valid save with every enum value reopens unchanged",ValidImportRoundTrip),
     ("terminal history is bounded, restores drafts and skips credentials",TerminalHistorySafety),
@@ -1068,6 +1070,83 @@ static void RoundTrip()
         var w=new WindowsServices(copy);w.SignIn(copy.Find("PC01")!,"sales1","Demo-Sales-1");T(Exercises.Grade(copy).All(x=>x.Pass));
         copy.Name="Updated";Persistence.Write(file,copy);Eq("Updated",Persistence.Read(file).Name);
     }finally{File.Delete(file);}
+}
+static string LegacyLabFolder()
+{
+    for(var dir=new DirectoryInfo(AppContext.BaseDirectory);dir is not null;dir=dir.Parent)
+        if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,"tests","Eits.Tests","LegacyLabs");
+    throw new InvalidOperationException("EITS.sln not found above the test output folder.");
+}
+static void LegacyLabFixtures()
+{
+    // Each file was written by that build's own Persistence before routing (OSPF, NAT) existed. The grade is the one that build gave the file.
+    var expected=new (string File,int Devices,string? Grade)[]{
+        ("2026-11-30-mvp-office-01-solved",3,"111000"),("2026-11-30-mvp-routing-01-solved",5,"111"),("2026-11-30-web-connectivity-01",4,"000"),
+        ("2026-12-01-services-01-solved",5,"111111"),("2026-12-05-services-01",5,"000001"),("2026-12-08-pre-routing-first-steps-01",2,"0000"),
+        ("2026-12-08-pre-routing-branch-outage",9,"110000"),("2026-12-08-pre-routing-dns-outage-01a",3,"1001"),("2026-12-08-pre-routing-sales-drive-solved",3,"11100"),
+        ("2026-12-08-pre-routing-switching-features",6,null)};
+    var folder=LegacyLabFolder();
+    Eq(expected.Length,Directory.GetFiles(folder,"*.eits.json").Length);
+    static string Lf(string text)=>text.Replace("\r\n","\n");
+    foreach(var (file,devices,grade) in expected)
+    {
+        var path=Path.Combine(folder,file+".eits.json");var original=File.ReadAllText(path);
+        var lab=Persistence.Read(path);
+        Eq(devices,lab.Devices.Count);
+        // Saving a legacy lab writes exactly what the old build wrote: nothing is dropped, renamed or added.
+        Eq(Lf(original),Lf(Persistence.Encode(lab)));
+        if(grade is not null)
+        {
+            Eq(grade,string.Concat(Exercises.Grade(lab).Select(g=>g.Pass?'1':'0')));
+            Eq(Lf(original),Lf(Persistence.Encode(lab)));
+        }
+        // Save to a new file and reopen it, as the desktop does.
+        var copy=Path.Combine(Path.GetTempPath(),$"eits-legacy-{Guid.NewGuid():N}.eits.json");
+        try{Persistence.Write(copy,lab);Eq(Persistence.Encode(lab),Persistence.Encode(Persistence.Read(copy)));}
+        finally{File.Delete(copy);}
+        Eq(Lf(original),Lf(File.ReadAllText(path))); // Opening never rewrites the file.
+    }
+    // The switching lab still behaves as it did: EtherChannel, spanning tree, port security, router-on-a-stick, DHCP relay and DNS.
+    var sw=Persistence.Read(Path.Combine(folder,"2026-12-08-pre-routing-switching-features.eits.json"));
+    Device D(string name)=>sw.Find(name)!;
+    var shell=new LabShell(sw);
+    T(shell.Run(D("PC01"),"ping 10.10.20.10").StartsWith("PASS"),shell.Run(D("PC01"),"ping 10.10.20.10"));
+    Eq("files.branch.test → 10.10.20.10",shell.Run(D("PC01"),"nslookup files.branch.test"));
+    Eq("DHCP lease: 10.10.10.100",shell.Run(D("PC01"),"ipconfig /renew").Split('\n')[0]);
+    string Sw(string device,string command)=>new SwitchConsole(sw,D(device)).Execute(command).Text;
+    T(Sw("SW01","show etherchannel summary").Contains("Po1"),Sw("SW01","show etherchannel summary"));
+    T(Sw("SW01","show spanning-tree").Contains("This bridge is the root"),Sw("SW01","show spanning-tree"));
+    T(Sw("SW02","show port-security").Contains("Restrict"),Sw("SW02","show port-security"));
+    var startup=RShow(sw,D("RTR01"),"show startup-config");
+    T(startup.Contains("interface Gi0/0.10")&&startup.Contains("ip helper-address 10.10.20.10")&&!startup.Contains("router ospf"),startup);
+    T(RShow(sw,D("RTR01"),"show ip ospf").Contains("not"),RShow(sw,D("RTR01"),"show ip ospf"));
+    // New features can be added to a legacy lab, and the result saves and reopens.
+    RCli(sw,D("RTR01"),"enable","configure terminal","router ospf 1","network 10.10.0.0 0.0.255.255 area 0","end","copy running-config startup-config");
+    var upgraded=Persistence.Decode(Persistence.Encode(sw));
+    Eq(Persistence.Encode(sw),Persistence.Encode(upgraded));
+    T(RShow(upgraded,upgraded.Find("RTR01")!,"show startup-config").Contains("router ospf 1"));
+}
+static void FutureSchemaRefused()
+{
+    var text=Persistence.Encode(Exercises.Create(Exercises.Office));
+    string Refusal(string json){try{Persistence.Decode(json);}catch(InvalidDataException e){return e.Message;}throw new Exception("A future lab was accepted.");}
+    var newer=text.Replace("\"SchemaVersion\": 1","\"SchemaVersion\": 2");T(newer!=text);
+    Eq("This lab was saved by a newer version of EITS (lab schema 2). This version opens schema 1. Update EITS to open it; the file was not changed.",Refusal(newer));
+    // A newer schema is reported even when it also has settings this build does not know.
+    Eq(Refusal(newer),Refusal(newer.Replace("\"Name\": ","\"Holograms\": [], \"Name\": ")));
+    // Same schema number but an unknown setting, at the top level or inside a device: refused, not silently dropped on the next save.
+    var top=Refusal(text.Replace("\"SchemaVersion\": 1","\"SchemaVersion\": 1, \"Satellites\": 3"));
+    T(top.StartsWith("This lab has a setting this version of EITS does not know ($.Satellites)."),top);
+    var first=text.IndexOf("\"Devices\": [",StringComparison.Ordinal);var brace=text.IndexOf('{',first);
+    var nested=Refusal(text[..(brace+1)]+"\"Quantum\": true,"+text[(brace+1)..]);
+    T(nested.Contains("($.Devices[0].Quantum)")&&nested.Contains("Update EITS"),nested);
+    // Older or nonsensical numbers stay refused as before.
+    T(Refusal(text.Replace("\"SchemaVersion\": 1","\"SchemaVersion\": 0")).StartsWith("Unsupported lab version"));
+    // The desktop opens files with Read; a refused file is left exactly as it was.
+    var path=Path.Combine(Path.GetTempPath(),$"eits-future-{Guid.NewGuid():N}.eits.json");
+    try{File.WriteAllText(path,newer);Reject(()=>Persistence.Read(path));Eq(newer,File.ReadAllText(path));}
+    finally{File.Delete(path);}
+    Eq(text,Persistence.Encode(Persistence.Decode(text)));
 }
 static void InvalidFiles()
 {
