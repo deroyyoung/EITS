@@ -49,6 +49,7 @@ var tests = new (string Name,Action Test)[] {
     ("an MMC refusal is the Core message and changes nothing",MmcRefusalIsTheCoreMessage),
     ("ADUC: Domain Admins and the local administrator manage users and groups; standard and Dns Admins sign-ins change nothing",AducRightsMatrix),
     ("DHCP address leases list the client and the reservation",DhcpLeaseReportNamesTheClient),
+    ("DHCP address leases show a renewed reservation once, as active, sorted by address",DhcpLeaseReportMergesActiveReservations),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -2286,6 +2287,27 @@ static void DhcpLeaseReportNamesTheClient()
     T(report.Contains("10.1.0.111  "+pc.Name+"  reservation",StringComparison.Ordinal));
     scope.Leases[Guid.NewGuid()]="10.1.0.112";
     T(WindowsServices.LeaseReport(lab,scope).Contains("10.1.0.112  unknown client  lease",StringComparison.Ordinal));
+}
+static void DhcpLeaseReportMergesActiveReservations()
+{
+    // A renewed reservation is one row marked active; rows sort by address, not text; each scope lists only its own clients.
+    var(l,_,b,svc)=Happy();
+    var pc=l.Find("PC01")!;
+    var scope=b.Server.Scope!;
+    svc.ReserveAddress(b,pc,"10.77.10.115");
+    StringAssert(WindowsServices.LeaseReport(l,scope),"10.77.10.115  PC01  reservation (inactive)");
+    Eq("DHCP lease: 10.77.10.115",new LabShell(l).Run(pc,"ipconfig /renew"));
+    var report=WindowsServices.LeaseReport(l,scope);
+    StringAssert(report,"10.77.10.115  PC01  reservation (active)");
+    T(!report.Contains("10.77.10.115  PC01  lease",StringComparison.Ordinal));
+    Eq(1,report.Split(Environment.NewLine).Count(x=>x.Contains("PC01",StringComparison.Ordinal)));
+    var other=new DhcpScope{Start="10.1.0.90",End="10.1.0.120",Prefix=24};
+    var a=Guid.NewGuid();var c=Guid.NewGuid();
+    other.Leases[a]="10.1.0.100";other.Leases[c]="10.1.0.99";
+    var lines=WindowsServices.LeaseReport(l,other).Split(Environment.NewLine);
+    Eq(2,lines.Length);T(lines[0].StartsWith("10.1.0.99 ",StringComparison.Ordinal));T(lines[1].StartsWith("10.1.0.100 ",StringComparison.Ordinal));
+    T(!WindowsServices.LeaseReport(l,other).Contains("PC01",StringComparison.Ordinal));
+    static void StringAssert(string text,string expected){if(!text.Contains(expected,StringComparison.Ordinal))throw new Exception($"Missing '{expected}' in: {text}");}
 }
 static void LocalSignInEndsDomainSession()
 {

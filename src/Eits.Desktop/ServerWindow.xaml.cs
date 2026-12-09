@@ -198,7 +198,10 @@ public partial class ServerWindow : Window
     }
     void ScopeSelected(object sender,SelectionChangedEventArgs e)
     {
-        if(!refreshingScopeList && ScopeList.SelectedItem is ScopeRow row)LoadScopeFields(row.Scope);
+        if(refreshingScopeList)return;
+        var scope=(ScopeList.SelectedItem as ScopeRow)?.Scope;
+        if(scope is not null)LoadScopeFields(scope);
+        LeaseList.Text=WindowsServices.LeaseReport(lab,scope);
     }
     void NewScopeClick(object sender,RoutedEventArgs e)
     {
@@ -551,9 +554,17 @@ public partial class ServerWindow : Window
         Click(ApplyScope);
         if(ScopeList.Items.Count!=2 || ScopeList.SelectedItem is not ScopeRow {Scope.Start:"10.77.31.100"})
             throw new InvalidOperationException("The remote DHCP scope did not appear or select in the server UI.");
+        if(LeaseList.Text!="No address leases in this scope.")
+            throw new InvalidOperationException("The new remote scope showed another scope's leases.");
         ScopeList.SelectedIndex=0;
         if(FirstAddress.Text!="10.77.30.100")
             throw new InvalidOperationException("Selecting the local DHCP scope did not load its edit fields.");
+        if(!LeaseList.Text.Contains("10.77.30.110",StringComparison.Ordinal))
+            throw new InvalidOperationException("Selecting the local DHCP scope did not show its leases.");
+        ScopeList.SelectedIndex=1;
+        if(LeaseList.Text!="No address leases in this scope.")
+            throw new InvalidOperationException("Switching scopes kept the previous scope's leases.");
+        ScopeList.SelectedIndex=0;
 
         if(!DnsRole.Text.Contains("Configured") || !DhcpRole.Text.Contains("Configured"))
             throw new InvalidOperationException("Server Manager role cards did not reflect the configured services.");
