@@ -11,9 +11,9 @@ public static class FirstStepsLab
         FIRST STEPS 01  //  Connect two PCs and ping
         Welcome! PC01 and the switch SW01 are already on the canvas and cabled together. PC01 has the address 10.77.1.10 with prefix 24.
         Your job is to add a second PC to the same network and prove the two can talk.
-        1. Add a computer. In the Device palette on the left, click Computer. It appears on the canvas as PC02.
+        1. Add a computer. In the DEVICES rail on the left, click Computer. It appears on the canvas as PC02.
         2. Cable it to the switch. Click Connect cable, click PC02, then click SW01. Click Connect cable again to turn cable mode off.
-        3. Give it an address. Click PC02, open the Configure tab on the right, set IPv4 address to 10.77.1.20 and IPv4 prefix to 24, leave the gateway blank, and click Apply device configuration.
+        3. Give it an address. Click PC02, open the Configure tab on the right, set IPv4 address to 10.77.1.20 and IPv4 prefix or mask to 24, leave the gateway blank, and click Apply device configuration.
         4. Test it. Click PC01, open the Console tab, type ping 10.77.1.20 and click Run. Look for PASS.
         5. Click Grade at the top right. All four objectives should say PASS.
         Stuck? Select a device and read the Configure tab, or open Help → Tutorials > "First steps: add a PC and ping it". Nothing here can harm anything. Help → Start Here, or Start Here on the Devices rail, reopens this lab and asks first if you have unsaved work.

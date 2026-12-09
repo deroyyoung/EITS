@@ -5,6 +5,7 @@
 Related pages:
 - [Release version audit](release-version-audit.md): where the version comes from.
 - [Update verification](update-verification.md): the offline manifest format whose `notes` field these rules also cover.
+- [Release evidence checklist](../qa/release-evidence-checklist.md): one place to record the commit, version, installer hash, supported Windows, compatibility and bug-report evidence for a candidate.
 
 ## 1. Versions, channels and tags
 

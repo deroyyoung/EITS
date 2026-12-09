@@ -59,14 +59,14 @@ public static class StudyCatalog
             This is the same loop you will use in every lab: add, cable, configure, test, Grade. Open Labs → First Steps (it opens automatically the first time you run EITS, not on later launches).
             1. Look at the canvas. PC01 and SW01 are already there with a cable between them. Click PC01 to select it. The Configure tab on the right shows its address, 10.77.1.10.
             Expected: the Inspector shows 10.77.1.10.
-            2. In the Device palette on the left, click Computer. A new device named PC02 appears on the canvas.
+            2. In the DEVICES rail on the left, click Computer. A new device named PC02 appears on the canvas.
             3. Click Connect cable. Click PC02, then click SW01. A line joins them. Click Connect cable again to turn cable mode off.
-            4. Click PC02, open the Configure tab, set IPv4 address to 10.77.1.20 and IPv4 prefix to 24, leave the gateway blank and click Apply device configuration.
+            4. Click PC02, open the Configure tab, set IPv4 address to 10.77.1.20 and IPv4 prefix or mask to 24, leave the gateway blank and click Apply device configuration.
             Expected: the PC02 card shows 10.77.1.20.
             5. Click PC01, open the Console tab, type ping 10.77.1.20 and click Run.
             Expected: the output starts with PASS  PC02 replied from 10.77.1.20.
-            6. Click Grade at the top right. The Practice lab tab shows each objective as PASS or TODO.
-            Expected: 4 / 4 objectives met. If an objective says TODO, re-read its text. The usual causes are a missing cable, a typo in the address, or a prefix other than 24.
+            6. Click Grade at the top right. A result card shows the score, and the Practice lab tab shows each objective as PASS or TODO.
+            Expected: the card says Passed, 4/4, and the Practice lab tab says 4 / 4 objectives met. If an objective says TODO, re-read its text. The usual causes are a missing cable, a typo in the address, or a prefix other than 24.
             Next step: open the Routing lab and follow Routing lab: repair the branch link.
             """),
         new("Routing lab: repair the branch link","routing lab gateway cable grade console packet inspector second after first steps","Tutorial · works offline · after First steps",
