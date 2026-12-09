@@ -8,7 +8,7 @@
 
 ## What the installer does today
 
-These facts come from `installer/EITS.nsi`, `scripts/make-uninstall-manifest.py` and `scripts/Verify-WindowsUpgrade.ps1` on `main`.
+These facts describe the baseline installer on `main`. The separate #155 verifier candidate strengthens the automated checks but does not change the installer.
 
 | Step | Behaviour | Consequence for an upgrade |
 | --- | --- | --- |
@@ -28,10 +28,31 @@ These facts come from `installer/EITS.nsi`, `scripts/make-uninstall-manifest.py`
 | I4 | Target payload file list | The same, for the target |
 | I5 | **Removed set** = I3 − I4, compared without case on Windows | Count and list. Expect 74 for .NET 8 → 10 (per the rehearsal). Recompute it for every build. |
 | I6 | Added set = I4 − I3 | Count and list |
-| I7 | Test labs | At least: one lab saved by the baseline build, the shipped `docs/labs/*.eits.json` files, and one lab with a learner fault and goals. Record each SHA-256. |
+| I7 | Test labs | **Compatibility set:** a baseline-saved lab and at least one baseline-supported faulted lab with goals. Record each hash and its baseline grade and failed objectives. **Candidate-only set:** labs shipped with the target but not supported by the baseline. Record each hash and expected initial grade or manual checklist evidence from the matching catalog. |
 | I8 | VM image and Windows build | `winver`, and the snapshot name |
 
-Comparing I3 and I4 by hand is error-prone. A read-only manifest comparison tool is planned as a separate change. Until it lands, use `Compare-Object` on the two sorted lists, and keep the output as evidence.
+Comparing I3 and I4 by hand is error-prone. Use the same spelling policy as #155: ordinal, case-insensitive path comparison without Unicode normalization, and flag aliases or case-only changes for review. Keep the output as evidence. Never use a comparison report as input to a delete command.
+
+## Run order and automated check
+
+Prepare a clean disposable snapshot after confirming that the EITS install directory, uninstall key, and Start menu folder are all absent. Use copies of sample labs only. Stage evidence outside the install directory and the sample lab folder. Keep the exact win-x64 publish folder from I2; do not substitute a later rebuild. Verify both installer hashes against the build records before executing either file.
+
+Restore that snapshot before each independent pass:
+
+1. **Automated clean install → in-place upgrade → uninstall.** Use the #155 verifier. This pass stages and hashes one fixture, but does not open that fixture, edit settings, or seed a file inside the install tree. Save its output and exit code. A stale payload mismatch at upgrade is already a failure; still run the separate manual pass if you need post-uninstall evidence.
+2. **Manual preservation:** A–D with all A5 sample data and `user-note.eits.json` in the install directory. Expect that directory to survive, containing only the unchanged user file.
+3. **Manual clean removal and reinstall:** A–E on a fresh snapshot without the install-directory user file (retain Documents and settings samples). Expect the install directory itself to disappear on uninstall. Row B8 below is a separate restored-snapshot trial, not a step within this sequential pass.
+
+With the `Verify-WindowsUpgrade.ps1` version that accepts `-TargetPayloadDirectory`, set the verifier path and the six input paths/hashes and run this inside the disposable Windows profile:
+
+```powershell
+powershell.exe -NoProfile -File $VerifierPath -BaselineSetup $BaselineSetup -BaselineSha256 $BaselineHash `
+    -TargetSetup $TargetSetup -TargetSha256 $TargetHash `
+    -LabFixture $BaselineCompatibleLab -TargetPayloadDirectory $TargetPublishDirectory `
+    -DisposableWindowsProfile
+```
+
+Record the verifier commit. Fail the automated pass if it exits nonzero, prints `SKIP target payload inventory`, or lacks either `PASS installed target file list matches the target publish payload` or the final `PASS` line. This checks path membership, not per-file hashes; B3 supplies that evidence. On failure or timeout, preserve evidence and restore the snapshot instead of manually deleting stale files.
 
 ## A. Baseline install
 
@@ -56,7 +77,7 @@ Run `target.exe /S` over the baseline install. Don't uninstall first.
 | B5 | Runtime | `EITS.runtimeconfig.json` names the target framework (for example `10.0.x`) in `includedFrameworks` | Expected pass |
 | B6 | Metadata | `DisplayVersion` is the target version. `InstallLocation` is unchanged. There's exactly one EITS entry in **Installed apps**, and the shortcuts still point to `$INSTDIR\EITS.exe`. | `DisplayVersion` is hard-coded to 0.1.0 today (see the [release version audit](../developer/release-version-audit.md)) |
 | B7 | Launch | `EITS.exe --smoke` exits 0. A normal launch shows the target version. | Windows-only; not run |
-| B8 | Running copy | With the baseline app **open** during the upgrade, record what happens: a locked-file error, a retry prompt, or success | Unknown; record the behaviour |
+| B8 | Attempt an upgrade with the app **open** on a separate baseline snapshot | Accept a completed upgrade that passes B2–B7 and C1–C4, or an explicit refusal that leaves the full baseline payload, install metadata, and user samples unchanged and the baseline still launches. If the installer asks you to close the app and retry, record that separately and verify the entire target pass after retry. A false success, mixed payload, or lost user data fails. | Unknown; record the outcome |
 
 ## C. User labs and settings left intact
 
@@ -65,8 +86,8 @@ Run `target.exe /S` over the baseline install. Don't uninstall first.
 | C1 | Documents labs | Every file from A5 in `Documents\EITS labs\` has the same SHA-256 after the upgrade |
 | C2 | Lab inside `$INSTDIR` | `user-note.eits.json` still exists with the same SHA-256 |
 | C3 | Settings | `settings.json` has the same SHA-256, and the first-run tour doesn't reappear |
-| C4 | Opening older labs | The target build opens each I7 lab with no error. **Grade** shows the same results as the baseline build did, so the learner faults are still present. |
-| C5 | Saving over an older lab | Open `baseline-saved.eits.json`, save it under a new name, and reopen it in the target build. The baseline build is uninstalled by now, so test reopening with a second baseline VM if a downgrade matters. |
+| C4 | Opening older labs | The target opens every I7 fixture. Compatibility fixtures retain baseline grade, failed objectives, and named fault symptoms. Candidate-only fixtures match the target catalog or manual evidence; no baseline grade is required for them. |
+| C5 | Save an older lab as a new file | Open `baseline-saved.eits.json`, save a copy under a new name, and reopen that copy with the target. The original hash and the expected learner fault and grade stay unchanged. Downgrade testing, if required, uses a separate clean baseline VM. |
 | C6 | Nothing written beside labs | No new files in `Documents\EITS labs\`, apart from what you saved yourself, and no `*.tmp` files left behind |
 
 ## D. Uninstall after upgrade
@@ -80,7 +101,7 @@ Run `$INSTDIR\Uninstall.exe /S`, or use **Settings → Apps → Installed apps �
 | D3 | **Stale baseline files removed** | No path in I5 exists | **Expected FAIL** (B2 left them, and the new manifest doesn't list them) |
 | D4 | User file kept | `user-note.eits.json` is still there, unchanged. `$INSTDIR` therefore remains, containing **only** that file. | Expected pass for the file. The folder contents fail while D3 fails. |
 | D5 | `$INSTDIR` gone when it holds no user files | Repeat D1–D3 on a second snapshot **without** `user-note.eits.json`. `$INSTDIR` no longer exists. | **Expected FAIL** (`RMDir` fails on the stale files from B2). The rehearsal's blocker B3 is that the upgrade check doesn't catch this. |
-| D6 | Metadata | The `HKCU` uninstall key, both shortcuts and the Start menu folder are gone | Expected pass. This is the part `Verify-WindowsUpgrade.ps1` checks today. |
+| D6 | Metadata | The `HKCU` uninstall key, both shortcuts and the Start menu folder are gone | Expected pass. The baseline verifier checks the key and shortcut files; #155 additionally checks the Start menu folder itself. |
 | D7 | User data untouched | C1 and C3 hashes are unchanged. `%LOCALAPPDATA%\EITS\settings.json` remains, by design. | Expected pass |
 
 ## E. After uninstall
@@ -99,12 +120,15 @@ For each run, store:
 - screenshots for B7 and C4;
 - the snapshot name.
 
-Mark each row **PASS**, **FAIL** (with the leftover paths) or **NOT RUN**, with the reason. A run is accepted only when every row passes on a clean snapshot of each supported Windows version. A hosted CI run doesn't replace this checklist.
+Mark each row **PASS**, **FAIL** (with the leftover paths) or **NOT RUN**, with the reason. A run is accepted only when every applicable row passes across its designated clean snapshots on each supported Windows version. Record any skipped or blocked row; it is not a pass. A hosted CI run does not replace the native manual checklist.
 
-## What would make the expected failures pass
+## Before enabling stale-payload deletion
 
-These are installer changes for review. They are not part of this checklist:
+Current installers provide no authenticated previous-payload manifest. Registry display version, installed filenames, generated diff reports, or a manifest read from the installed tree are not sufficient authority for deletion. In particular, B2/B4/D3/D5 are expected to fail on an upgrade that removes files until a cleanup implementation has passed this gate.
 
-1. **Remove what the previous version shipped.** Before `File /r`, delete the files listed in the installed version's manifest. The installer would need to keep a copy of that manifest in `$INSTDIR`. Alternatively, have the new installer list the known removed set from I5. Either way, it must never delete files outside a shipped manifest, so user files in `$INSTDIR` survive.
-2. **Extend `Verify-WindowsUpgrade.ps1`.** After the upgrade, assert B2 and B4. After uninstall, assert D3 and D5, and fail on any leftover file other than a planted user file, which must survive (D4).
-3. **Version metadata.** Write `DisplayVersion` and `VIProductVersion` from the single version source proposed in the [release version audit](../developer/release-version-audit.md), so that B6 can pass.
+- **Ownership:** use exact shipped relative paths and SHA-256 hashes for known baseline builds, as reviewed build-time inputs embedded in or authenticated with the trusted target installer. Only consider baseline-owned regular files absent from the target payload. A file at a known path with unexpected bytes may be a user replacement: do not delete it; report an unsupported upgrade state and leave the baseline untouched. If the old release is unrecognized, stop before copying the target; do not silently overlay a tree that cannot be cleaned safely.
+- **Containment:** use the approved per-user root, not a path supplied by uninstall metadata. Reject absolute/rooted paths, traversal, wildcards, alternate streams, Windows device/path aliases, duplicate path identities, and reparse points in the root, ancestors, intermediate directories, and target entries. Do not perform path-based recursive removal. Plan and test the Windows handle/identity checks needed to prevent path substitution after a check; a string prefix alone is not containment.
+- **Partial upgrades:** prove the preflight can refuse collisions, locked files and ambiguous ownership before destructive work, and document rollback or a recoverable transaction for interruption. A refused upgrade must leave the baseline usable. A hash mismatch is not permission to overwrite or delete.
+- **Removal scope:** delete only verified stale shipped files. Remove only now-empty known directories, deepest first, never recursively. Leave the preserved user file, Documents labs and settings untouched. Add negative cases for a user replacement at a stale name, a nested junction to an external test directory, an unknown baseline, an interrupted upgrade, and an open EITS process. Use disposable snapshots with non-personal sentinel data, and verify all sentinels by hash.
+
+#155 strengthens verification but is not this cleanup. The separate [release version audit](../developer/release-version-audit.md) tracks the metadata work for B6.
