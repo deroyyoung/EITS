@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("DHCP relay diagnostics: a reachable server with no DHCP service and a DHCP server with no matching scope give different errors; leases and success output are unchanged",DhcpRelayDiagnostics),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
@@ -2454,7 +2455,7 @@ static void DhcpRelayScopes()
     }
     Fails(a,"helper");
     Command("ip helper-address 10.4.30.10");
-    Fails(b,"no matching DHCP scope");
+    Fails(b,"runs no DHCP service");
     svc.SetScope(server,"10.4.20.100","10.4.20.100",24,"10.4.20.1","10.4.30.11");
     svc.SetScope(server,"10.4.10.100","10.4.10.101",24,"10.4.10.1","10.4.30.10");
     Reject(()=>svc.SetScope(server,"10.4.10.65","10.4.10.70",26,"",""));
@@ -3741,9 +3742,9 @@ static void DhcpRelayClassroomLab()
     var plain=LabBuilder.LearnerCopy(l,l.CustomExercise!,false);
     T(plain.CustomExercise!.Hints.Count==0&&!plain.CustomExercise.Ticket.Contains("10.10.20.20")&&!plain.CustomExercise.Ticket.Contains("FS01")&&!plain.CustomExercise.Ticket.Contains("helper"));
 
-    // Symptoms: the relay forwards to FS01, which has no scope; same-VLAN Operations clients are unaffected.
+    // Symptoms: the relay forwards to FS01, which answers but runs no DHCP service; same-VLAN Operations clients are unaffected.
     var fail=Run(l,"STAFF-PC01","ipconfig /renew");
-    T(fail.Contains("No DHCP offer: FS01: no matching DHCP scope for 10.10.10.1."),fail);
+    T(fail=="ERROR: No DHCP offer: FS01 (10.10.20.20) answered the relay, but it runs no DHCP service: it has no DHCP scopes.",fail);
     T(D(l,"STAFF-PC01").Network.IPv4==""&&Run(l,"STAFF-PC01","ipconfig /all").Contains("IPv4 Address............ : (not set)"));
     T(Helper(l).Contains("ip helper-address 10.10.20.20")&&RShow(l,D(l,"RTR01"),"show startup-config").Contains("ip helper-address 10.10.20.20"));
     T(Run(l,"OPS-PC01","ipconfig /renew").StartsWith("DHCP lease: 10.10.20.100"));
@@ -3930,6 +3931,54 @@ static void LabCatalog()
     // Pending work is named but never linked.
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
+}
+static void DhcpRelayDiagnostics()
+{
+    // Synthetic variants of the shipped DHCP relay lab (the file on disk is only read).
+    LabState Open()=>Persistence.Read(RepoFile(Path.Combine("docs","labs","dhcp-relay-two-vlan.eits.json")));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string Renew(LabState lab)=>new LabShell(lab).Run(D(lab,"STAFF-PC01"),"ipconfig /renew");
+    void Helper(LabState lab,string to)=>RCli(lab,D(lab,"RTR01"),"enable","configure terminal","interface Gi0/0.10","no ip helper-address 10.10.20.20","ip helper-address "+to,"end");
+    const string NoService="ERROR: No DHCP offer: FS01 (10.10.20.20) answered the relay, but it runs no DHCP service: it has no DHCP scopes.";
+
+    // 1. The helper reaches FS01, a server with no DHCP role: "no DHCP service", not a missing scope.
+    var l=Open();
+    Eq(NoService,Renew(l));
+    T(!Renew(l).Contains("matching DHCP scope"));Eq("",D(l,"STAFF-PC01").Network.IPv4);
+
+    // 2. FS01 runs DHCP, but only for another subnet: the old "no matching scope" message, unchanged, and not "no service".
+    l=Open();
+    new WindowsServices(l).SetScope(D(l,"FS01"),"10.10.30.100","10.10.30.149",24,"10.10.30.1","10.10.20.10");
+    Eq("ERROR: No DHCP offer: FS01: no matching DHCP scope for 10.10.10.1.",Renew(l));
+    Eq("",D(l,"STAFF-PC01").Network.IPv4);
+    Eq(0,D(l,"FS01").Server.DhcpScopes.Single().Leases.Count);
+
+    // 3. Unchanged: a helper that reaches a PC (not a server), and a helper nobody answers.
+    l=Open();Helper(l,"10.10.20.100");                   // OPS-PC01
+    T(Renew(l).Contains("Helper destination is not a simulated DHCP server."),Renew(l));
+    l=Open();Helper(l,"10.10.20.99");
+    var lost=Renew(l);T(lost.StartsWith("ERROR: No DHCP offer: RTR01 Gi0/0.10 to 10.10.20.99:")&&!lost.Contains("DHCP service"),lost);
+
+    // 4. Success output, lease and log are byte-for-byte what main printed before this change.
+    l=Open();Helper(l,"10.10.20.10");
+    var expected=string.Join(Environment.NewLine,
+        "DHCP lease: 10.10.10.100",
+        "STAFF-PC01: DHCPDISCOVER broadcast on the local segment.",
+        "SW01 [VLAN 10]",
+        "RTR01 [802.1Q VLAN 10]",
+        "RTR01 Gi0/0.10: relay forwards to 10.10.20.10 (giaddr 10.10.10.1).",
+        "ARP 10.10.20.10: SW01 [VLAN 20] → SRV01",
+        "DHCP reply from SRV01 to relay 10.10.10.1.",
+        "ARP 10.10.20.1: SW01 [VLAN 20] → RTR01 [802.1Q VLAN 20]",
+        "SRV01: offer → request → ACK 10.10.10.100/24 from scope 10.10.10.100–10.10.10.149.");
+    Eq(expected,Renew(l));Eq(expected,Renew(l));        // a second renew keeps the same lease
+    var pc=D(l,"STAFF-PC01").Network;
+    T(pc.IPv4=="10.10.10.100"&&pc.Prefix4==24&&pc.Gateway4=="10.10.10.1"&&pc.Dns=="10.10.20.10");
+    var leases=D(l,"SRV01").Server.DhcpScopes.SelectMany(sc=>sc.Leases.Values).Order().ToArray();
+    T(leases.SequenceEqual(["10.10.10.100","10.10.20.100"]),string.Join(",",leases));
+    Eq("DHCP discover → offer → request → ACK: 10.10.10.100/24 from SRV01.",l.Events.Last().Message);
+    // A local (non-relayed) lease is unchanged too.
+    T(new LabShell(l).Run(D(l,"OPS-PC01"),"ipconfig /renew")=="DHCP lease: 10.10.20.100");
 }
 static void SmallOfficeStarterLab()
 {

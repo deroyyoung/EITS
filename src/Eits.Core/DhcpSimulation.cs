@@ -146,6 +146,13 @@ public sealed partial class WindowsServices
                 errors.Add($"{anchor.Device.Name}: DHCP interface has no usable IPv4 address.");
                 return;
             }
+            // Only a relay can reach a server without scopes (local offers come only from servers with scopes). Say that the
+            // destination answered but runs no DHCP service, rather than that a scope is missing for this subnet.
+            if(!srv.Server.DhcpScopes.Any())
+            {
+                errors.Add($"{srv.Name} ({srv.Network.IPv4}) answered the relay, but it runs no DHCP service: it has no DHCP scopes.");
+                return;
+            }
             if(!ValidScopes(srv.Server))
             {
                 errors.Add($"{srv.Name}: invalid DHCP scope configuration.");

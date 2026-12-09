@@ -6,10 +6,10 @@ Every output quoted here was produced by EITS from the lab file. The test `DHCP 
 
 ## The fault and the fix
 
-RTR01's Staff subinterface has the wrong helper. Gi0/0.10 has `ip helper-address 10.10.20.20`, which is FS01, the file server, not SRV01. The relay forwards Staff's DISCOVER to FS01, which has no scope, so the PC sees:
+RTR01's Staff subinterface has the wrong helper. Gi0/0.10 has `ip helper-address 10.10.20.20`, which is FS01, the file server, not SRV01. The relay forwards Staff's DISCOVER to FS01. FS01 answers, but it runs no DHCP service because it has no scopes, so the PC sees:
 
 ```text
-ERROR: No DHCP offer: FS01: no matching DHCP scope for 10.10.10.1.
+ERROR: No DHCP offer: FS01 (10.10.20.20) answered the relay, but it runs no DHCP service: it has no DHCP scopes.
 ```
 
 The fix on RTR01:
@@ -42,7 +42,7 @@ EITS keeps one helper per interface, so `ip helper-address 10.10.20.10` on its o
 
 | # | Pts | Objective | Evidence | Grade covers it? |
 | --- | --- | --- | --- | --- |
-| 1 | 2 | Symptoms and diagnosis | Quotes the `FS01: no matching DHCP scope for 10.10.10.1` error. Names RTR01 Gi0/0.10's helper 10.10.20.20 as FS01, not SRV01. | **No — manual evidence** |
+| 1 | 2 | Symptoms and diagnosis | Quotes the `FS01 (10.10.20.20) answered the relay, but it runs no DHCP service` error. Names RTR01 Gi0/0.10's helper 10.10.20.20 as FS01, not SRV01. | **No — manual evidence** |
 | 2 | 2 | Reachability | `3 / 3 objectives met` | **Yes** |
 | 3 | 2 | Correct scope and lease | The lease is in SRV01's 10.10.10.100–149 scope (select SRV01; the scope shows 1 lease). The renew trace ends `SRV01: offer → request → ACK 10.10.10.100/24 from scope 10.10.10.100–10.10.10.149.` | **No — manual evidence** |
 | 4 | 1 | Correct gateway and DNS | `ipconfig /all`: gateway 10.10.10.1, DNS 10.10.20.10 | Partly (reachability needs a working gateway) |

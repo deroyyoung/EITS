@@ -43,7 +43,7 @@ STAFF-PC01's renew fails with a `No DHCP offer:` message, and `ipconfig /all` sh
 
 ## 2. Diagnose
 
-A Staff PC's DHCP broadcast can't leave VLAN 10 by itself. Work out where it goes and why no scope matches. In one sentence, write which device and setting are wrong and what they should be.
+A Staff PC's DHCP broadcast can't leave VLAN 10 by itself. Work out where it goes and why nothing there offers a lease. In one sentence, write which device and setting are wrong and what they should be.
 
 ## 3. Verify the repair
 

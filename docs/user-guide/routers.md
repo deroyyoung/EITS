@@ -123,6 +123,12 @@ Use one cable to a switch port that is a trunk for the VLANs. On the router: `in
 ## DHCP relay
 Under the client-facing interface or subinterface: `ip helper-address <DHCP server IPv4>`. One helper per interface. The interface's address (giaddr) chooses the DHCP scope, and the server needs a route back. Walkthrough: [free build D](../tutorials/08-free-build.md#d-dhcp-relay-across-vlans-15-minutes).
 
+When a relayed `ipconfig /renew` fails, the `No DHCP offer:` message says how far the relay got:
+- **`<server> (<address>) answered the relay, but it runs no DHCP service: it has no DHCP scopes.`** The helper reached a server, but that server has no DHCP role. Check that the helper points at the right server.
+- **`<server>: no matching DHCP scope for <giaddr>.`** The server runs DHCP but has no scope for this interface's subnet. Add a scope, or check the interface address.
+- **`Helper destination is not a simulated DHCP server.`** The helper address belongs to a device that isn't a server.
+- **`<router> <interface> to <helper>: …`** The relayed request or the reply didn't get through. The rest of the message is the routing or ARP failure.
+
 ## Startup configuration
 `copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
 
