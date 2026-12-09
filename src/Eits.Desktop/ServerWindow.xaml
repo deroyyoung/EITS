@@ -280,5 +280,45 @@
         </Grid>
       </DockPanel>
     </Border>
+    <Border x:Name="UacPrompt" Grid.RowSpan="4" Visibility="Collapsed" Background="{StaticResource WorkspaceBlue}">
+      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="20"
+              MaxWidth="440" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel>
+          <TextBlock Text="User Account Control" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock TextWrapping="Wrap" Margin="0,8,0,4" Text="Do you want to allow this app to make changes to this simulated server?"/>
+          <TextBlock x:Name="UacProgram" FontWeight="SemiBold" Margin="0,0,0,8"/>
+          <TextBlock x:Name="UacNotice" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,12"
+                     Text="Simulation only. This does not change your real computer or ask Windows for permission. No leaves the lab as it was."/>
+          <StackPanel x:Name="UacConsent" Orientation="Horizontal" HorizontalAlignment="Right">
+            <Button x:Name="UacYes" Content="Yes" Margin="0,0,8,0" Click="UacYesClick" AutomationProperties.Name="Allow simulated change"/>
+            <Button x:Name="UacNo" Content="No" Click="UacNoClick" AutomationProperties.Name="Deny simulated change"/>
+          </StackPanel>
+          <StackPanel x:Name="UacCredentials" Visibility="Collapsed">
+            <TextBlock Text="An administrator password is required. The signed-in account stays the same." TextWrapping="Wrap" Margin="0,0,0,8"/>
+            <TextBox x:Name="UacUser" Margin="0,0,0,6" AutomationProperties.Name="Administrator user name"/>
+            <PasswordBox x:Name="UacPassword" Margin="0,0,0,8" Background="{StaticResource Raised}" Foreground="{StaticResource Text}"
+                         BorderBrush="{StaticResource Stroke}" AutomationProperties.Name="Administrator password"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button x:Name="UacSubmit" Content="Yes" Margin="0,0,8,0" Click="UacSubmitClick" AutomationProperties.Name="Submit administrator credentials"/>
+              <Button Content="No" Click="UacNoClick"/>
+            </StackPanel>
+            <TextBlock x:Name="UacError" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource Accent}"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Border>
+    <Border x:Name="AccessDenied" Grid.RowSpan="4" Visibility="Collapsed" Background="{StaticResource WorkspaceBlue}">
+      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="20"
+              MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <StackPanel>
+          <TextBlock x:Name="AccessDeniedTitle" Text="Access is denied" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock x:Name="AccessDeniedDetail" TextWrapping="Wrap" Margin="0,8,0,8"/>
+          <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,12"
+                     Text="Simulation only. This MMC action was refused, and the lab was not changed. The server console uses the same check."/>
+          <Button x:Name="AccessDeniedClose" Content="OK" HorizontalAlignment="Right" Click="AccessDeniedCloseClick"
+                  AutomationProperties.Name="Close access denied"/>
+        </StackPanel>
+      </Border>
+    </Border>
   </Grid>
 </Window>

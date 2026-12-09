@@ -1,12 +1,13 @@
 <Window x:Class="Eits.Desktop.DirectoryWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Active Directory • EITS" Width="1000" Height="650" MinWidth="660" MinHeight="420"
+        Title="Active Directory Users and Computers • EITS" Width="1000" Height="650" MinWidth="660" MinHeight="420"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}">
+  <Grid>
   <DockPanel Margin="18">
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-      <TextBlock Text="Active Directory" FontSize="24" FontWeight="SemiBold"/>
+      <TextBlock Text="Active Directory Users and Computers" FontSize="24" FontWeight="SemiBold"/>
       <TextBlock x:Name="Summary" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/>
       <WrapPanel x:Name="CreateTools">
         <Button Content="New user" Click="NewUserClick"/>
@@ -139,4 +140,17 @@
       </Grid>
     </Grid>
   </DockPanel>
+  <Border x:Name="AccessDenied" Visibility="Collapsed" Background="{StaticResource WorkspaceBlue}">
+    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="20"
+            MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center">
+      <StackPanel>
+        <TextBlock x:Name="AccessDeniedTitle" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock x:Name="AccessDeniedDetail" TextWrapping="Wrap" Margin="0,8,0,8"/>
+        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,12"
+                   Text="Simulation only. This console uses the app's dark blue. Whether MMC should be light is still open. The lab was not changed."/>
+        <Button x:Name="AccessDeniedClose" Content="OK" HorizontalAlignment="Right" Click="AccessDeniedCloseClick"/>
+      </StackPanel>
+    </Border>
+  </Border>
+  </Grid>
 </Window>

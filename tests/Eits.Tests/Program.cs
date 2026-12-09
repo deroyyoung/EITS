@@ -43,6 +43,11 @@ var tests = new (string Name,Action Test)[] {
     ("joined member server console signs in domain users through its controller",MemberServerConsoleSignsInDomainUsers),
     ("a wrong server password starts no session",ServerWrongPasswordStartsNoSession),
     ("a wrong server password keeps the other kind of session on a DC and a member server",ServerWrongPasswordKeepsOtherSession),
+    ("simulated elevation checks an administrator and leaves the session",ServerElevationLeavesTheSession),
+    ("a UAC approval lasts only for the desktop session that gave it",ElevationGrantEndsWithSession),
+    ("Server Manager tiers and UAC: administrators allowed, standard users denied, member servers ask their controller",ServerManagerElevationTiers),
+    ("an MMC refusal is the Core message and changes nothing",MmcRefusalIsTheCoreMessage),
+    ("ADUC: Domain Admins and the local administrator manage users and groups; standard and Dns Admins sign-ins change nothing",AducRightsMatrix),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -2035,6 +2040,82 @@ static void ServerWrongPasswordKeepsOtherSession()
     var text=string.Join("|",lab.Events.Concat(l.Events).Select(e=>e.Message));
     T(!text.Contains("Wrong-Pass"));
 }
+static void ElevationGrantEndsWithSession()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";
+    var svc=new WindowsServices(lab);
+    var grant=new ElevationGrant();
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    T(!grant.Covers(srv));
+    grant.Grant(srv);T(grant.Covers(srv));
+    // Signing in again, even as the same account, starts a new session that must ask again.
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    T(!grant.Covers(srv));
+    grant.Grant(srv);
+    WorkstationAccounts.SignOut(srv);T(!grant.Covers(srv));
+    svc.CreateDomain(srv,"corp.test");
+    svc.AddUser(srv,"std1","Users","Standard-1!");
+    svc.SignInConsole(srv,@"CORP\std1","Standard-1!");
+    T(!grant.Covers(srv));
+    grant.Grant(srv);T(grant.Covers(srv));
+    // A wrong password does not start a new session, so the approval stands.
+    Rejected(()=>svc.SignInConsole(srv,@".\Administrator","Wrong-Pass"));
+    T(grant.Covers(srv));
+    grant.Clear();T(!grant.Covers(srv));
+}
+static void ServerManagerElevationTiers()
+{
+    // Domain controller: the local administrator and Domain Admins get the Yes/No prompt (and the Server Manager offer);
+    // a standard user gets the credential prompt, and only administrator credentials pass it.
+    var lab=new LabState();
+    var dc=lab.Add(DeviceKind.Server,0,0);dc.Network.IPv4="10.1.0.10";
+    var svc=new WindowsServices(lab);
+    svc.SignInConsole(dc,@".\Administrator",WorkstationAccounts.PracticePassword);
+    Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,dc));
+    svc.CreateDomain(dc,"corp.test");
+    svc.AddUser(dc,"admin1","Users","Admin-123!");
+    svc.AddUser(dc,"std1","Users","Standard-1!");
+    svc.AddGroup(dc,WindowsRights.DomainAdmins);
+    svc.AddMember(dc,WindowsRights.DomainAdmins,"admin1");
+    svc.SignInConsole(dc,@"CORP\admin1","Admin-123!");
+    Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,dc));
+    svc.SignInConsole(dc,@"CORP\std1","Standard-1!");
+    Eq(SessionTier.Standard,WindowsRights.TierOf(lab,dc));
+    T(!svc.ConfirmsAdministrator(dc,@"CORP\std1","Standard-1!"));
+    T(!svc.ConfirmsAdministrator(dc,@"CORP\admin1","Wrong-Pass"));
+    T(svc.ConfirmsAdministrator(dc,@"CORP\admin1","Admin-123!"));
+    Eq("std1",dc.SignedIn);
+
+    // Joined member server: Domain Admins credentials are checked by the controller, as at sign-in.
+    var(l,_,b,msvc)=Happy();
+    var directory=b.Server.Directory!;
+    if(!directory.Groups.Any(g=>g.Name.Equals(WindowsRights.DomainAdmins,StringComparison.OrdinalIgnoreCase)))msvc.AddGroup(b,WindowsRights.DomainAdmins);
+    msvc.AddUser(b,"admin1","Users","Admin-123!");
+    msvc.AddMember(b,WindowsRights.DomainAdmins,"admin1");
+    var m=l.Add(DeviceKind.Server,0,0);l.Connect(m,l.Find("SW01")!);
+    m.Network.IPv4="10.77.10.41";m.Network.Dns=b.Network.IPv4;
+    msvc.Join(m,"corp.test");
+    msvc.SignInConsole(m,@"CORP\admin1","Admin-123!");
+    Eq(SessionTier.Administrator,WindowsRights.TierOf(l,m));
+    msvc.SignInConsole(m,@"CORP\sales1","Demo-Sales-1");
+    var session=m.DesktopSessionId;
+    Eq(SessionTier.Standard,WindowsRights.TierOf(l,m));
+    T(!msvc.ConfirmsAdministrator(m,@"CORP\sales1","Demo-Sales-1"));
+    T(!msvc.ConfirmsAdministrator(m,@"CORP\admin1","Wrong-Pass"));
+    T(!msvc.ConfirmsAdministrator(m,@"OTHER\admin1","Admin-123!"));
+    T(msvc.ConfirmsAdministrator(m,@"CORP\admin1","Admin-123!"));
+    T(msvc.ConfirmsAdministrator(m,"admin1@corp.test","Admin-123!"));
+    T(msvc.ConfirmsAdministrator(m,@".\Administrator",WorkstationAccounts.PracticePassword));
+    Eq("sales1",m.SignedIn);Eq(LocalPcRole.None,m.LocalRole);Eq(session,m.DesktopSessionId);
+    // With the controller off, domain credentials are refused and nothing changes; the local administrator still works.
+    b.Online=false;
+    T(!msvc.ConfirmsAdministrator(m,@"CORP\admin1","Admin-123!"));
+    T(msvc.ConfirmsAdministrator(m,@".\Administrator",WorkstationAccounts.PracticePassword));
+    Eq("sales1",m.SignedIn);Eq(session,m.DesktopSessionId);
+    var text=string.Join("|",lab.Events.Concat(l.Events).Select(e=>e.Message));
+    T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));T(!text.Contains("Wrong-Pass"));T(!text.Contains("Demo-Sales-1"));
+}
 static void ServerWrongPasswordStartsNoSession()
 {
     var lab=new LabState();
@@ -2065,6 +2146,129 @@ static void ServerWrongPasswordStartsNoSession()
     var text=string.Join("|",lab.Events.Select(e=>e.Message));
     T(!text.Contains("Wrong-Pass"));T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));
     T(!text.Contains(WorkstationAccounts.PracticePassword));
+}
+static void ServerElevationLeavesTheSession()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";
+    var svc=new WindowsServices(lab);
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    var session=srv.DesktopSessionId;
+    T(svc.ConfirmsAdministrator(srv,@".\Administrator",WorkstationAccounts.PracticePassword));
+    Eq(session,srv.DesktopSessionId);Eq(LocalPcRole.Administrator,srv.LocalRole);Eq("",srv.SignedIn);
+    T(!svc.ConfirmsAdministrator(srv,@".\Administrator","Wrong-Pass"));
+    Eq(session,srv.DesktopSessionId);
+    svc.CreateDomain(srv,"corp.test");
+    svc.AddUser(srv,"admin1","Users","Admin-123!");
+    svc.AddUser(srv,"std1","Users","Standard-1!");
+    svc.AddGroup(srv,WindowsRights.DomainAdmins);
+    svc.AddMember(srv,WindowsRights.DomainAdmins,"admin1");
+    svc.SignInConsole(srv,@"CORP\std1","Standard-1!");
+    var standard=srv.DesktopSessionId;
+    T(!svc.ConfirmsAdministrator(srv,@"CORP\std1","Standard-1!"));
+    T(svc.ConfirmsAdministrator(srv,"admin1@corp.test","Admin-123!"));
+    Eq("std1",srv.SignedIn);Eq(standard,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);
+    var text=string.Join("|",lab.Events.Select(e=>e.Message));
+    T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));T(!text.Contains(WorkstationAccounts.PracticePassword));
+}
+static void AducRightsMatrix()
+{
+    // Every write the Active Directory Users and Computers console calls, for each sign-in tier.
+    var (lab,dc,_,svc)=RightsLab();
+    var d=dc.Server.Directory!;
+    svc.AddUser(dc,"victim","Users","Victim-1!");
+    svc.DeleteAccount(dc,"victim");
+    var deleted=d.DeletedUsers![0].Id;
+    var profile=new DirectoryProfile("Blocked","Blocked","blocked@corp.test","Nowhere");
+    var writes=new (string Name,Action Write)[]{
+        ("new OU",()=>svc.AddOu(dc,"BlockedOu")),
+        ("new user",()=>svc.AddUser(dc,"blocked","Users","Blocked-1!")),
+        ("new group",()=>svc.AddGroup(dc,"Blocked Group")),
+        ("add to Domain Admins",()=>svc.AddMember(dc,WindowsRights.DomainAdmins,"std1")),
+        ("properties",()=>svc.SetAccountProfile(dc,"admin1",profile)),
+        ("reset password",()=>svc.ResetAccountPassword(dc,"admin1","Taken-Over-1!")),
+        ("delete",()=>svc.DeleteAccount(dc,"admin1")),
+        ("restore",()=>svc.RestoreAccount(dc,deleted)),
+    };
+    string Snapshot()=>System.Text.Json.JsonSerializer.Serialize(d);
+    foreach(var (user,password) in new[]{("std1","Standard-1!"),("dns1","Dnsadm-1!")})
+    {
+        svc.SignInConsole(dc,@"CORP\"+user,password);
+        var before=Snapshot();var shell=new LabShell(lab);
+        foreach(var (name,write) in writes)
+        {
+            try{write();throw new Exception($"{user} could {name}.");}
+            catch(InvalidOperationException ex){Eq(WindowsRights.DirectoryRefusal,ex.Message);}
+            Eq(before,Snapshot());
+        }
+        Eq("ERROR: "+WindowsRights.DirectoryRefusal,shell.Run(dc,"user add blocked2 Users Blocked-2!"));
+        Eq(before,Snapshot());
+        Eq(user,dc.SignedIn);
+    }
+    T(!string.Join("|",lab.Events.Select(e=>e.Message)).Contains("Taken-Over-1!"));
+    T(!svc.ConfirmsAdministrator(dc,@"CORP\admin1","Taken-Over-1!"));
+    T(svc.ConfirmsAdministrator(dc,@"CORP\admin1","Admin-123!"));
+
+    // Domain Admins: the same writes succeed.
+    svc.SignInConsole(dc,@"CORP\admin1","Admin-123!");
+    svc.AddOu(dc,"Sales");
+    svc.AddUser(dc,"sales9","Sales","Sales-9-Pass!");
+    svc.AddGroup(dc,"Sales Team");
+    svc.AddMember(dc,"Sales Team","sales9");
+    svc.SetAccountProfile(dc,"sales9",new DirectoryProfile("Sales Nine","Seller","sales9@corp.test","HQ"));
+    svc.ResetAccountPassword(dc,"sales9","Sales-9-New!");
+    svc.RestoreAccount(dc,deleted,"Sales");
+    var info=svc.GetAccountInfo(dc,"sales9");
+    Eq("Sales",info.Ou);Eq("Sales Nine",info.Profile!.DisplayName);T(info.Groups.Contains("Sales Team"));
+    Eq("Sales",svc.GetAccountInfo(dc,"victim").Ou);
+    svc.DeleteAccount(dc,"victim");
+    T(!d.Users.Any(u=>u.Name=="victim"));Eq(1,svc.GetDeletedAccounts(dc).Count);
+    // The new password signs in; the old one does not; neither is logged.
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(dc,@"CORP\sales9","Sales-9-Pass!")));
+    Eq("admin1",dc.SignedIn);
+    // The local administrator may also manage the directory.
+    WorkstationAccounts.SignOut(dc);
+    svc.SignInConsole(dc,@".\Administrator",WorkstationAccounts.PracticePassword);
+    svc.AddGroup(dc,"Local Admin Group");
+    T(d.Groups.Any(g=>g.Name=="Local Admin Group"));
+    var text=string.Join("|",lab.Events.Select(e=>e.Message));
+    T(!text.Contains("Sales-9-Pass!"));T(!text.Contains("Sales-9-New!"));
+
+    // Save and reopen keep the managed directory.
+    var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".eits.json");
+    try
+    {
+        Persistence.Write(file,lab);
+        var copy=Persistence.Read(file);
+        var cdc=copy.Devices.Single(x=>x.Id==dc.Id);var csvc=new WindowsServices(copy);
+        Eq(Snapshot(),System.Text.Json.JsonSerializer.Serialize(cdc.Server.Directory));
+        T(!File.ReadAllText(file).Contains("Sales-9-New!"));
+        WorkstationAccounts.SignOut(cdc);
+        csvc.SignInConsole(cdc,@"CORP\sales9","Sales-9-New!");
+        Eq("sales9",cdc.SignedIn);
+        Eq("ERROR: "+WindowsRights.DirectoryRefusal,new LabShell(copy).Run(cdc,"user add blocked3 Users Blocked-3!"));
+    }
+    finally{File.Delete(file);}
+}
+static void MmcRefusalIsTheCoreMessage()
+{
+    T(WindowsRights.IsRefusal(WindowsRights.ServerDnsRefusal));
+    T(WindowsRights.IsRefusal(WindowsRights.DirectoryRefusal));
+    T(!WindowsRights.IsRefusal("Enter a DNS name."));
+    T(WindowsRights.ServerDnsRefusal.Contains("Nothing was changed",StringComparison.Ordinal));
+    T(WindowsRights.DirectoryRefusal.Contains("Nothing was changed",StringComparison.Ordinal));
+    var (lab,dc,_,svc)=RightsLab();
+    dc.SignedIn="std1";
+    var records=RecordList(dc);
+    var users=UserList(dc);
+    try{svc.DnsAdd(dc,"blocked.corp.test","10.1.0.50");throw new Exception("DNS write was accepted.");}
+    catch(InvalidOperationException ex){Eq(WindowsRights.ServerDnsRefusal,ex.Message);}
+    try{svc.AddUser(dc,"blocked","Users","Blocked-1!");throw new Exception("Directory write was accepted.");}
+    catch(InvalidOperationException ex){Eq(WindowsRights.DirectoryRefusal,ex.Message);}
+    Eq(records,RecordList(dc));
+    Eq(users,UserList(dc));
+    Eq("ERROR: "+WindowsRights.ServerDnsRefusal,new LabShell(lab).Run(dc,"dns add blocked.corp.test 10.1.0.50"));
+    Eq(records,RecordList(dc));
 }
 static void LocalSignInEndsDomainSession()
 {
