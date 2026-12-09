@@ -167,9 +167,35 @@
         </DockPanel>
       </Border>
       <Grid Grid.Column="1">
-        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="230" MinHeight="120"/></Grid.RowDefinitions>
+        <!-- Give the canvas most of the available height, even on a short high-DPI display. -->
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="0.38*" MinHeight="120"/></Grid.RowDefinitions>
         <Grid x:Name="CanvasHost">
-          <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" CanContentScroll="False"
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+          <StackPanel Grid.Row="0" Background="#0D1522">
+            <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,6,12,0" Padding="8,3" CornerRadius="4" Background="#CC111A29" IsHitTestVisible="False">
+              <TextBlock x:Name="CanvasLabel" Text="TOPOLOGY" Style="{StaticResource Caption}"/>
+            </Border>
+            <!-- Keep topology actions on screen even with a narrow canvas or a large display scale. -->
+            <Border x:Name="CanvasToolbar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="8,3,8,6" Padding="4" CornerRadius="8"
+                    Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
+              <WrapPanel Orientation="Horizontal">
+                <Button x:Name="SelectToolButton" Style="{StaticResource ToolButton}" Click="SelectToolClick" ToolTip="Select and move devices (V)" AutomationProperties.Name="Select">
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="Select"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="V" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+                </Button>
+                <Button x:Name="CableModeButton" Style="{StaticResource ToolButton}" Click="CableModeClick" ToolTip="Click two devices to join them (C)" AutomationProperties.Name="Connect cable">
+                  <StackPanel Orientation="Horizontal"><TextBlock x:Name="CableModeLabel" Text="Connect cable"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="C" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+                </Button>
+                <Button x:Name="DeleteButton" Style="{StaticResource ToolButton}" Click="DeleteClick" ToolTip="Delete the selected device or cable (Del)" AutomationProperties.Name="Delete selected">
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="Delete"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="Del" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+                </Button>
+                <Button x:Name="AddressPlanButton" Style="{StaticResource ToolButton}" Click="AddressPlanClick" ToolTip="Inspect IPv4 subnets and potential conflicts (A)" AutomationProperties.Name="Address Plan">
+                  <StackPanel Orientation="Horizontal"><TextBlock Text="Address Plan"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="A" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
+                </Button>
+                <Button x:Name="TraceButton" Style="{StaticResource ToolButton}" Content="Trace" Click="TraceClick" ToolTip="Send a ping from the selected device and replay it hop by hop"/>
+              </WrapPanel>
+            </Border>
+          </StackPanel>
+          <ScrollViewer Grid.Row="1" x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" CanContentScroll="False"
                         Focusable="True" FocusVisualStyle="{x:Null}" KeyDown="CanvasKeyDown" AutomationProperties.Name="Topology canvas"
                         AutomationProperties.HelpText="Shortcuts while focused: V select, C connect cable, A Address Plan, Delete removes the selection.">
             <Canvas x:Name="Board" Width="3830" Height="2690" AllowDrop="True" Drop="BoardDrop" DragOver="BoardDragOver" MouseLeftButtonDown="BoardClick"
@@ -195,37 +221,14 @@
             </Canvas>
           </ScrollViewer>
           <!-- Teal ring: visible only while the canvas owns keyboard focus, i.e. when V/C/A/Del are live. -->
-          <Border x:Name="CanvasFocusRing" BorderBrush="{StaticResource Accent}" BorderThickness="2" IsHitTestVisible="False">
+          <Border Grid.Row="1" x:Name="CanvasFocusRing" BorderBrush="{StaticResource Accent}" BorderThickness="2" IsHitTestVisible="False">
             <Border.Style><Style TargetType="Border">
               <Setter Property="Visibility" Value="Collapsed"/>
               <Style.Triggers><DataTrigger Binding="{Binding IsKeyboardFocusWithin, ElementName=Viewport}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
             </Style></Border.Style>
           </Border>
-          <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,14,0,0" Padding="8,3" CornerRadius="4" Background="#CC111A29" IsHitTestVisible="False">
-            <TextBlock x:Name="CanvasLabel" Text="TOPOLOGY" Style="{StaticResource Caption}"/>
-          </Border>
-          <!-- Floating canvas toolbar. -->
-          <Border x:Name="CanvasToolbar" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,10,0,0" Padding="4" CornerRadius="8"
-                  Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
-            <StackPanel Orientation="Horizontal">
-              <Button x:Name="SelectToolButton" Style="{StaticResource ToolButton}" Click="SelectToolClick" ToolTip="Select and move devices (V)" AutomationProperties.Name="Select">
-                <StackPanel Orientation="Horizontal"><TextBlock Text="Select"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="V" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
-              </Button>
-              <Button x:Name="CableModeButton" Style="{StaticResource ToolButton}" Click="CableModeClick" ToolTip="Click two devices to join them (C)" AutomationProperties.Name="Connect cable">
-                <StackPanel Orientation="Horizontal"><TextBlock x:Name="CableModeLabel" Text="Connect cable"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="C" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
-              </Button>
-              <Button x:Name="DeleteButton" Style="{StaticResource ToolButton}" Click="DeleteClick" ToolTip="Delete the selected device or cable (Del)" AutomationProperties.Name="Delete selected">
-                <StackPanel Orientation="Horizontal"><TextBlock Text="Delete"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="Del" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
-              </Button>
-              <Border Width="1" Background="{StaticResource Stroke}" Margin="4,3"/>
-              <Button x:Name="AddressPlanButton" Style="{StaticResource ToolButton}" Click="AddressPlanClick" ToolTip="Inspect IPv4 subnets and potential conflicts (A)" AutomationProperties.Name="Address Plan">
-                <StackPanel Orientation="Horizontal"><TextBlock Text="Address Plan"/><Border Style="{StaticResource KeyChip}"><TextBlock Text="A" Style="{StaticResource KeyChipText}"/></Border></StackPanel>
-              </Button>
-              <Button x:Name="TraceButton" Style="{StaticResource ToolButton}" Content="Trace" Click="TraceClick" ToolTip="Send a ping from the selected device and replay it hop by hop"/>
-            </StackPanel>
-          </Border>
           <!-- Zoom (bottom right). -->
-          <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24" Padding="4" CornerRadius="6"
+          <Border Grid.Row="1" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,24,24" Padding="4" CornerRadius="6"
                   Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1">
             <StackPanel Orientation="Horizontal">
               <Button Content="−" ToolTip="Zoom out (Ctrl+-)" Click="ZoomOutClick" Padding="8,1" Margin="0" AutomationProperties.Name="Zoom out"/>

@@ -28,12 +28,12 @@ public sealed class TourOverlay : Grid
     readonly Border ring = new() { BorderThickness = new Thickness(2), CornerRadius = new CornerRadius(8), IsHitTestVisible = false };
     readonly Border card = new() { Width = CardWidth, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10),
         Padding = new Thickness(16,14,16,12), IsHitTestVisible = true };
-    const double CardWidth = 360, CardEdge = 12;
+    const double CardWidth = 360, CardEdge = 12, CardGap = 14;
     readonly ScrollViewer bodyScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
     readonly TextBlock stepLabel = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
     readonly TextBlock title = new() { FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0,6,0,6), TextWrapping = TextWrapping.Wrap };
     readonly TextBlock body = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 19 };
-    readonly TextBlock keys = new() { FontSize = 11, Margin = new Thickness(0,10,0,0), Text = "Esc skips  ·  Enter or → next  ·  ← back  ·  Help ▸ Show tour again" };
+    readonly TextBlock keys = new() { FontSize = 11, Margin = new Thickness(0,10,0,0), TextWrapping = TextWrapping.Wrap, Text = "Esc skips  ·  Enter or → next  ·  ← back  ·  Help ▸ Show tour again" };
     readonly Button back = new() { Content = "Back" };
     readonly Button next = new();
     readonly Button skip = new();
@@ -183,13 +183,43 @@ public sealed class TourOverlay : Grid
         ring.Visibility = Spotlight.IsEmpty ? Visibility.Collapsed : Visibility.Visible;
         if (!Spotlight.IsEmpty) { Canvas.SetLeft(ring, Spotlight.X); Canvas.SetTop(ring, Spotlight.Y); ring.Width = Spotlight.Width; ring.Height = Spotlight.Height; }
 
-        // 1. Size: measure the card on its own, capped to the window so a short window scrolls the body instead of clipping.
-        card.MaxHeight = Math.Max(160, bounds.Height - 2 * CardEdge);
-        card.Measure(new Size(CardWidth, card.MaxHeight));
-        card.Arrange(new Rect(0, 0, CardWidth, card.DesiredSize.Height));
-        var size = new Size(CardWidth, card.DesiredSize.Height);
-        // 2. Position: only now decide where that measured card goes.
+        // Keep the usual card unless it overlaps the target. On a short/narrow display, try a smaller
+        // side lane first, then a shorter lane above/below; the text body scrolls independently of Next.
+        Size MeasureCard(double width, double maxHeight)
+        {
+            card.Width = width;
+            card.MaxHeight = maxHeight;
+            card.Measure(new Size(width, maxHeight));
+            return new Size(width, card.DesiredSize.Height);
+        }
+
+        var normalWidth = Math.Min(CardWidth, Math.Max(1, bounds.Width - 2 * CardEdge));
+        var normalHeight = Math.Max(1, bounds.Height - 2 * CardEdge);
+        var size = MeasureCard(normalWidth, normalHeight);
         var at = Place(Spotlight, size, bounds);
+        if (!Spotlight.IsEmpty && new Rect(at, size).IntersectsWith(Spotlight))
+        {
+            double widestSide = Math.Max(Spotlight.Left - CardEdge - CardGap, bounds.Right - CardEdge - Spotlight.Right - CardGap);
+            double tallestEnd = Math.Max(Spotlight.Top - CardEdge - CardGap, bounds.Bottom - CardEdge - Spotlight.Bottom - CardGap);
+            var compact = new[]
+            {
+                new Size(Math.Min(normalWidth, Math.Max(0, widestSide)), normalHeight),
+                new Size(normalWidth, Math.Min(normalHeight, Math.Max(0, tallestEnd)))
+            };
+            foreach (var lane in compact)
+            {
+                if (lane.Width < 268 || lane.Height < 160 || (lane.Width == normalWidth && lane.Height == normalHeight)) continue;
+                var candidateSize = MeasureCard(lane.Width, lane.Height);
+                var candidate = Place(Spotlight, candidateSize, bounds);
+                if (new Rect(candidate, candidateSize).IntersectsWith(Spotlight)) continue;
+                size = candidateSize;
+                at = candidate;
+                break;
+            }
+            if (new Rect(at, size).IntersectsWith(Spotlight))
+                size = MeasureCard(normalWidth, normalHeight);
+        }
+        card.Arrange(new Rect(new Point(), size));
         Canvas.SetLeft(card, at.X); Canvas.SetTop(card, at.Y);
         CardBounds = new Rect(at, size);
     }
@@ -197,7 +227,7 @@ public sealed class TourOverlay : Grid
     /// <summary>Right, left, below, above the target; otherwise inside it (large targets) or centered (no target).</summary>
     internal static Point Place(Rect target, Size card, Rect bounds)
     {
-        const double gap = 14, edge = CardEdge;
+        const double gap = CardGap, edge = CardEdge;
         Point Clamp(Point p) => new(Math.Clamp(p.X, edge, Math.Max(edge, bounds.Width - card.Width - edge)),
                                     Math.Clamp(p.Y, edge, Math.Max(edge, bounds.Height - card.Height - edge)));
         if (target.IsEmpty) return Clamp(new((bounds.Width - card.Width) / 2, (bounds.Height - card.Height) / 2));

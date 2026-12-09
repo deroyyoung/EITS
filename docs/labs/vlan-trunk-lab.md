@@ -1,6 +1,14 @@
 # Classroom lab: VLAN trunks and the new floor switch
 
-**Lab file:** [vlan-trunk-floor-switch.eits.json](vlan-trunk-floor-switch.eits.json). Open it, then choose **No Hints** or **Guided** in Lab Builder. Background reading: [Switches and VLANs](../user-guide/switches-and-vlans.md), [free build B and C](../tutorials/08-free-build.md) and [Tutorial 07](../tutorials/07-branch-outage-lab.md) (trunks).
+**Lab file:** [vlan-trunk-floor-switch.eits.json](vlan-trunk-floor-switch.eits.json).
+
+**Before you start, make a working copy.** EITS has no **Save As**: **Save** overwrites the file you opened. In File Explorer, copy the lab file to a new name, for example `vlan-trunk-yourname.eits.json`, and open only that copy.
+
+Then choose **No Hints** or **Guided** in the hint selector. **No Hints** only hides the hints in this file; a file your instructor exported with **Export without hints** has none.
+
+**Two different saves.** `copy running-config startup-config` saves a *switch's* configuration inside the lab. **Save** writes the *lab file*. Saving the lab file does **not** save a switch's startup-config, and a lab you reopen can still lose an unsaved switch fix at the next reload.
+
+Background reading: [Switches and VLANs](../user-guide/switches-and-vlans.md), [free build B and C](../tutorials/08-free-build.md) and [Tutorial 07](../tutorials/07-branch-outage-lab.md) (trunks).
 
 **Time:** about 30 minutes. Everything is simulated inside EITS. No frames reach your real network.
 
@@ -71,8 +79,9 @@ Fill in this table for the SW01–SW02 cable:
 1. Fix one problem, then rerun the pings from step 1. Then fix the next.
 2. On each switch you changed, run `copy running-config startup-config`.
 3. Prove it end to end: `STAFF-PC01> ping 10.10.10.21`, `LAB-PC01> ping 10.10.20.1` and `STAFF-PC01> ping 10.10.20.21`.
-4. To check that your changes were saved, run `reload confirm` on each switch you changed. The pings should still pass.
-5. Click **Grade**, then save the lab and reopen it.
+4. On **both** switches, run `show startup-config` and copy the uplink interface. It must show the trunk allowing `10,20`.
+5. Run `reload confirm` on **both** switches. The pings should still pass and **Grade** should still show 5 / 5. Reopening the lab file isn't enough to prove this.
+6. **Save** your working copy.
 
 ## 5. Native VLAN (written question; not simulated)
 
@@ -83,9 +92,10 @@ EITS doesn't simulate native VLANs. A trunk carries only the tagged VLANs in its
 ## Hand in
 
 - The step 1 errors and the step 2 table.
-- Your answers to steps 3 and 5.
+- Your answers to step 3, and your **written** answer to step 5 (native VLAN; EITS doesn't simulate it).
 - The `show interfaces trunk` output from both switches after the fix.
-- Your saved lab file.
+- The `show startup-config` uplink interface from **both** switches, and the Grade after `reload confirm` on both.
+- Your saved working copy, not the original lab file.
 
 ## How this works on real Windows and Cisco
 

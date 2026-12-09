@@ -90,7 +90,7 @@ The grade is `PPP--`: VLAN 10 works, and VLAN 20 is still cut off. `SW01# show i
 | STAFF-PC01 reaches LAB-PC01 over IPv4 | TODO | PASS |
 
 **Grade** cannot see these, so check them by hand:
-- whether the switches were **saved**. An unsaved fix grades `5 / 5` until a reload, then drops back to `1 / 5`;
+- whether **both** switches were **saved**. An unsaved fix grades `5 / 5`, still `5 / 5` after the lab file is saved and reopened, and drops back to `1 / 5` after `reload confirm`. **Reopening the lab is not proof of a save.** The lab file keeps each switch's running config separately from its startup-config;
 - whether extra VLANs were allowed;
 - whether a PC's VLAN was changed;
 - the written native VLAN answer.
@@ -105,9 +105,27 @@ The grade is `PPP--`: VLAN 10 works, and VLAN 20 is still cut off. `SW01# show i
 | 4 | 2 | Hidden fault found | Answer 3, with SW02 `show vlan brief` showing VLAN 20 with no trunk | **No: manual evidence** |
 | 5 | 3 | SW01 Gi1/0/2 a trunk allowing 10,20 | `show interfaces trunk` on SW01 | Partly: goals 2 and 3 |
 | 6 | 2 | SW02 Gi1/0/1 allowing 10,20 | `show interfaces trunk` on SW02 | Partly: goals 4 and 5 |
-| 7 | 2 | Saved | Still `5 / 5` after `reload confirm` on both switches, or in the reopened file | **No: run reload by hand** |
+| 7 | 2 | Both switches saved | `show startup-config` on **both** SW01 and SW02 shows the fixed uplink (below), **and** Grade is still `5 / 5` after `reload confirm` on both switches. A reopened lab alone earns nothing here. One switch saved: 1 point. | **No: inspect both startup-configs and run reload by hand** |
 | 8 | 1 | Nothing else changed | PCs, RTR01 and access VLANs unchanged; no extra VLANs | **No: manual evidence** |
 | 9 | 2 | Native VLAN question | Answer 5 | **No: written, not simulated** |
+
+### Saved startup-config evidence
+
+After `copy running-config startup-config`, `show startup-config` must contain:
+
+```text
+SW01:
+interface Gi1/0/2
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20
+
+SW02:
+interface Gi1/0/1
+ switchport mode trunk
+ switchport trunk allowed vlan 10,20
+```
+
+An unsaved SW01 still shows `interface Gi1/0/2` with ` switchport mode access` and ` switchport access vlan 10`. An unsaved SW02 still shows ` switchport trunk allowed vlan 10`.
 
 ## Variants
 
@@ -116,7 +134,8 @@ Each row except the last is a learner file the test builds and grades.
 | What the learner did | Grade | Telling evidence | Mark |
 | --- | --- | --- | --- |
 | **Both fixed and saved** | 5 / 5, survives reload | Both trunks list `10,20` | 20 (minus any written gaps) |
-| Both fixed, **not saved** | 5 / 5, then 1 / 5 after `reload confirm` | Startup-config still has both faults | Item 7 scores 0 |
+| Both fixed, **not saved**, lab file saved and reopened | 5 / 5 after reopening, then 1 / 5 after `reload confirm` | Both startup-configs still have the faults | Item 7 scores 0 |
+| Both fixed, **only SW01 saved** | 5 / 5 after reopening, then 3 / 5 (`PPP--`) after `reload confirm` on both | SW02 startup-config still allows only `10` | Item 7 scores 1 |
 | SW01 only | 3 / 5 (`PPP--`) | SW02 trunk still `10` | Items 4 and 6 score 0 |
 | SW02 only | 1 / 5 (`P----`) | Nothing visibly changes | Items 5 and 6 score 0 or partial; the hidden-fault logic was missed |
 | SW02 uplink changed to **access VLAN 10** to match SW01 | 3 / 5 (`PPP--`) | `No trunk ports.` on SW02; VLAN 20 can't cross an access link | Wrong design: items 5 and 6 score 0 |
@@ -127,13 +146,15 @@ Each row except the last is a learner file the test builds and grades.
 
 ## Hints
 
-The Guided file has five hints, in this order:
+The shipped file is a **Guided** export with five hints, in this order:
 1. `show interfaces status` on both switches;
 2. access versus trunk;
 3. compare the `show interfaces trunk` lists;
 4. one fault can hide another;
 5. save with `copy running-config startup-config`.
 
+Choosing **No Hints** in the hint selector only hides the hints; the text is still in the file. For a class with no hint text at all, use **Lab Builder → Export without hints** on your master and hand out that file. Both grade the same way.
+
 ## Resetting
 
-Keep a master copy of `vlan-trunk-floor-switch.eits.json`. Check its SHA-256 against the repository copy before each class (`Get-FileHash` on Windows, `sha256sum` elsewhere). Hand out copies, never the master.
+Keep a master copy of `vlan-trunk-floor-switch.eits.json`. Check its SHA-256 against the repository copy before each class (`Get-FileHash` on Windows, `sha256sum` elsewhere). Hand out copies, never the master. Learners are told to copy the file and work in the copy, because EITS has no **Save As** and **Save** overwrites the opened file.

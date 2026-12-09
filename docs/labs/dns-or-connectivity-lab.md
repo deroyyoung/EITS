@@ -33,6 +33,7 @@ Open each PC's desktop. Use its browser and **Start → Terminal**, and record t
 | Browser: `http://intranet.corp.test` | The user's symptom |
 | Browser: `http://10.10.20.40` | The same server **without** DNS |
 | `nslookup intranet.corp.test` | Name resolution alone |
+| `nslookup intranet.corp.test 10.10.20.10` | Can the listed DNS server answer when queried directly? This does not change the PC’s settings. |
 | `ipconfig` | This PC's gateway and DNS server |
 | Ping the configured gateway, then the correct VLAN gateway in the table | Can the PC reach the first hop it is actually using? |
 | `ping 10.10.20.10` | Can the PC reach the DNS server at all? |
