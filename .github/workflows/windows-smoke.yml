@@ -26,10 +26,21 @@ jobs:
           dotnet build EITS.sln -c Release -m:1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Publish and package x64 installer
+        id: package
         run: |
           $dest = Join-Path $PWD 'artifacts'
           $publish = Join-Path $dest 'win-x64'
-          $setup = Join-Path $dest 'EITS-Setup-0.1.0-x64.exe'
+          $project = 'src/Eits.Desktop/Eits.Desktop.csproj'
+          $version = dotnet msbuild $project -nologo -getProperty:Version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $fileVersion = dotnet msbuild $project -nologo -getProperty:FileVersion
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($version -isnot [string] -or $version -cnotmatch '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?\z' -or
+              $fileVersion -isnot [string] -or $fileVersion -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\z') {
+            throw "Invalid product or numeric file version: $version / $fileVersion"
+          }
+          $setupName = "EITS-Setup-${version}-x64.exe"
+          $setup = Join-Path $dest $setupName
           $manifest = Join-Path $dest 'uninstall.nsh'
           dotnet publish src/Eits.Desktop -c Release -r win-x64 --self-contained true -p:DebugType=None -p:DebugSymbols=false -o $publish
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -41,11 +52,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
           if (-not (Test-Path $nsis)) { throw 'NSIS compiler not found.' }
-          & $nsis /V3 "/DPUBLISH_DIR=$publish" "/DSETUP_EXE=$setup" "/DUNINSTALL_FILES=$manifest" installer/EITS.nsi
+          & $nsis /V3 "/DPUBLISH_DIR=$publish" "/DSETUP_EXE=$setup" "/DUNINSTALL_FILES=$manifest" "/DPRODUCT_VERSION=$version" "/DNUMERIC_FILE_VERSION=$fileVersion" installer/EITS.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "setup_name=$setupName" >> $env:GITHUB_OUTPUT
       - name: Verify install, app launch, and uninstall
+        env:
+          EITS_SETUP_NAME: ${{ steps.package.outputs.setup_name }}
         run: |
-          $setup = Get-Item -LiteralPath './artifacts/EITS-Setup-0.1.0-x64.exe' -ErrorAction Stop
+          $setup = Get-Item -LiteralPath (Join-Path './artifacts' $env:EITS_SETUP_NAME) -ErrorAction Stop
           $before = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
           ./scripts/Verify-Windows.ps1 -SetupPath $setup.FullName
           $after = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
@@ -57,7 +71,7 @@ jobs:
         with:
           name: EITS-windows-x64-${{ github.sha }}-${{ github.run_attempt }}
           path: |
-            artifacts/EITS-Setup-0.1.0-x64.exe
+            artifacts/${{ steps.package.outputs.setup_name }}
             artifacts/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 3
