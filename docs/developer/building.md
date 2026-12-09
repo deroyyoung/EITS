@@ -28,7 +28,7 @@ The test runner is a plain console program (`tests/Eits.Tests/Program.cs`) that 
 ```bash
 scripts/package.sh
 ```
-Runs the tests, publishes a self-contained `win-x64` build to `artifacts/win-x64`, writes the uninstall manifest with `scripts/make-uninstall-manifest.py`, and compiles `installer/EITS.nsi` into `artifacts/EITS-Setup-0.1.0-x64.exe`. Set `MAKENSIS` to override the NSIS path.
+Runs the tests, publishes a self-contained `win-x64` build to `artifacts/win-x64`, writes the uninstall manifest with `scripts/make-uninstall-manifest.py`, and compiles `installer/EITS.nsi` into `artifacts/EITS-Setup-0.1.0-x64.exe`. Set `MAKENSIS` to override the NSIS path. To list files an older build shipped that this build no longer does (they survive an in-place upgrade), run `python3 scripts/compare-publish-manifests.py OLD NEW` on the two publish folders or uninstall manifests; see [tests/manifest-diff](../../tests/manifest-diff/README.md).
 
 The installer is per-user (`RequestExecutionLevel user`), installs to `%LOCALAPPDATA%\Programs\EITS`, creates **Start → Enterprise IT Simulator** shortcuts (app and uninstall), and registers an uninstall entry under `HKCU`. It is unsigned.
 

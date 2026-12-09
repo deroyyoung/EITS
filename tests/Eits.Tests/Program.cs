@@ -103,7 +103,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
-    ("Capstone grading-gap matrix: candidate goal checks against every saved variant match the developer doc",CapstoneGradingGaps),
+    ("VLSM planner: prefix boundaries, /31 and /32, non-overlap with full coverage, the capacity rule, stable output and all-or-nothing failures",VlsmPlannerCore),
     ("LACP lab: passive/passive fault, bundle and connectivity before, during and after a member failure, saved and variants",LacpMemberFailureLab),
     ("VLAN trunk lab: mode and allowed-list faults, every quoted output, save/reload/reopen and variants",VlanTrunkLab),
     ("IPv4 duplicate-address lab: checked baseline, Address Plan warnings, both fixes, variants and save/reopen",Ipv4DuplicateAddressLab),
@@ -115,6 +115,7 @@ var tests = new (string Name,Action Test)[] {
     ("DNS-result goal: correct name and wrong IP, unreachable DNS, save/reopen, validation and older labs unchanged",DnsResultGoal),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
+    ("Capstone grading-gap matrix: candidate goal checks against every saved variant match the developer doc",CapstoneGradingGaps),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
     ("capstone failover key: solved, unsaved, carrier, static-route, wrong-place and over-correction variants grade as documented, with the by-hand evidence that separates them",EnterpriseCapstoneGrading),
     ("DHCP relay classroom lab: a wrong VLAN 10 helper, repaired to the right scope, lease and gateway, kept after reopen and reload, with wrong-fix variants",DhcpRelayClassroomLab),
@@ -5361,70 +5362,97 @@ static void LabCatalog()
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
 }
-static void CapstoneGradingGaps()
+static void VlsmPlannerCore()
 {
-    // docs/developer/capstone-grading-gaps.md: each candidate goal type, prototyped here as a read-only check on public Core state,
-    // against every saved capstone variant. The doc's matrix must match this output row for row.
-    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json"));
-    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
-    string G(LabState lab)=>$"{LabBuilder.Grade(lab,lab.CustomExercise!).Count(g=>g.Pass)} / 4";
-    string[] Cfg(params string[] lines)=>["enable","configure terminal",..lines,"end"];
-    const string Save="copy running-config startup-config";
-    LabState Submit(LabState lab)
+    VlsmPlan P(string b,params VlsmRequest[] r)=>VlsmPlanner.Plan(b,r);
+    VlsmRequest Lan(string n,int h)=>new(n,h);
+    string Fails(string b,params VlsmRequest[] r){try{VlsmPlanner.Plan(b,r);return "no error";}catch(InvalidOperationException e){return e.Message;}}
+    static uint U(string a)=>a.Split('.').Aggregate(0u,(x,o)=>(x<<8)|uint.Parse(o));
+    static (uint Lo,uint Hi) Range(string cidr){var p=cidr.Split('/');var n=U(p[0]);var size=1L<<(32-int.Parse(p[1]));return (n,(uint)(n+size-1));}
+    // Every subnet and unallocated block is aligned, they never overlap, and together they cover the base exactly.
+    void Covers(VlsmPlan plan)
     {
-        var tmp=Path.Combine(Path.GetTempPath(),$"eits-gaps-{Guid.NewGuid():N}.json");
-        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+        var blocks=plan.Subnets.Select(x=>$"{x.Network}/{x.Prefix}").Concat(plan.Unallocated).Select(Range).OrderBy(r=>r.Lo).ToList();
+        var (lo,hi)=Range(plan.Base);
+        Eq(lo,blocks[0].Lo);Eq(hi,blocks[^1].Hi);
+        for(int i=1;i<blocks.Count;i++)Eq((long)blocks[i-1].Hi+1,(long)blocks[i].Lo);
+        foreach(var x in plan.Subnets)Eq(0u,U(x.Network)%(uint)(1L<<(32-x.Prefix)));
     }
-    LabState Fresh()=>Persistence.Read(path);
-    LabState Do(Action<LabState> change){var l=Fresh();change(l);return Submit(l);}
-    // Candidate goals. Each takes two different devices, as LabGoal and LabBuilder.Valid require today.
-    bool Adjacent(LabState l,string a,string b)=>new Ospf(l).For(D(l,a)).Neighbors.Any(n=>n.Remote.Router==D(l,b));
-    bool In(string ip,string cidr)=>IpMath.Parse(ip,out var a)&&IpMath.Cidr(cidr,out var n,out var bits)&&IpMath.Matches(a,n,bits);
-    // Learned by OSPF and not overridden by a static route (distance 1) covering the host.
-    bool OspfRoute(LabState l,string r,string host)=>new Ospf(l).For(D(l,r)).Routes.Any(x=>In(D(l,host).Network.IPv4,x.Network))
-        &&!D(l,r).Routes.Any(s=>In(D(l,host).Network.IPv4,s.Network));
-    bool LinkDown(LabState l,string a,string b)=>!l.Links.Single(k=>k.Has(D(l,a).Id)&&k.Has(D(l,b).Id)).Enabled;
-    // Reach after reload: on a copy, every router or switch with a startup-config reloads it, then the IPv4 goal is checked.
-    bool ReachAfterReload(LabState l,string pc,string server)
-    {
-        var copy=Submit(l);
-        foreach(var d in copy.Devices.Where(d=>d.StartupConfig is not null))new StartupConfiguration(copy,d).Reload();
-        var goal=new LabGoal(GoalKind.ReachIPv4,D(copy,pc).Id,D(copy,server).Id);
-        return LabBuilder.Grade(copy,copy.CustomExercise! with {Goals=[goal]}).Single().Pass;
-    }
-    bool PassiveToward(LabState l,string r,string host){var s=new Ospf(l).For(D(l,r));return s.Configured&&s.Interfaces.Any(i=>i.Passive&&In(D(l,host).Network.IPv4,i.Network));}
-    bool Lease(LabState l,string pc)=>new LabShell(l).Run(D(l,pc),"ipconfig /renew").Contains("10.20.10.100");
-    string Y(bool b)=>b?"yes":"no";
-    string Row(string name,LabState l)=>$"| {name} | {G(l)} | {Y(Adjacent(l,"BR1-RTR","BR2-RTR"))} | {Y(OspfRoute(l,"BR1-RTR","HQ-SRV01"))} | {Y(LinkDown(l,"HQ-RTR","BR1-RTR"))} | {Y(ReachAfterReload(l,"BR1-PC01","HQ-SRV01"))} | {Y(PassiveToward(l,"BR2-RTR","BR2-PC01"))} | {Y(Lease(l,"BR1-PC01"))} |";
-    var fix=Cfg("router ospf 1","no passive-interface Gi0/1");
-    var rows=new[]
-    {
-        Row("Unattempted",Fresh()),
-        Row("Solved",Do(l=>RCli(l,D(l,"BR2-RTR"),[..fix,Save]))),
-        Row("Not saved",Do(l=>RCli(l,D(l,"BR2-RTR"),fix))),
-        Row("Carrier cable re-enabled",Do(l=>l.Links.Single(k=>!k.Enabled).Enabled=true)),
-        Row("Static routes around the outage",Do(l=>{
-            RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]);
-            RCli(l,D(l,"BR2-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.9"),Save]);
-            RCli(l,D(l,"HQ-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.6"),Save]);})),
-        Row("Static default on BR1 only",Do(l=>RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]))),
-        Row("Wrong end of the link",Do(l=>RCli(l,D(l,"BR1-RTR"),[..fix,Save]))),
-        Row("Wrong interface",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/2"),Save]))),
-        Row("Solved, but noisy",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1","no passive-interface Gi0/2"),Save]))),
-        Row("Over-correction",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("no router ospf 1"),Save]))),
-    };
-    var doc=File.ReadAllLines(RepoFile(Path.Combine("docs","developer","capstone-grading-gaps.md")));
-    var start=Array.FindIndex(doc,s=>s.StartsWith("| Variant | Grade |"));
-    T(start>0,"matrix header missing");
-    var table=doc.Skip(start+2).TakeWhile(s=>s.StartsWith('|')).Select(s=>s.Replace("**","")).ToArray();
-    T(table.SequenceEqual(rows),"doc matrix differs; expected:\n"+string.Join("\n",rows));
-    // Every variant named in the instructor answer key is in the matrix with the same grade.
-    var key=File.ReadAllLines(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")))
-        .SkipWhile(s=>!s.StartsWith("| Variant |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
-        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(Name:c[1].Replace("**",""),Grade:c[3].Split(' ')[0]+" / 4")).ToArray();
-    T(key.Length==rows.Length&&key.All(k=>rows.Any(r=>r.StartsWith($"| {k.Name} |")||r.StartsWith($"| {k.Name.Split(' ')[0]} "))),string.Join(",",key.Select(k=>k.Name)));
-}
 
+    // The worked example from docs/developer/vlsm-planner.md, row by row.
+    var ex=P("10.20.0.0/22",Lan("Staff",120),Lan("Servers",20),Lan("Guest",50),new VlsmRequest("RTR1-RTR2",2,VlsmKind.PointToPoint),new VlsmRequest("RTR1-ID",1,VlsmKind.HostRoute));
+    Eq("10.20.0.0/22",ex.Base);
+    T(ex.Subnets.Select(x=>$"{x.Name} {x.Network}/{x.Prefix} {x.Mask} {x.FirstUsable}-{x.LastUsable} {x.Gateway??"-"} {x.Broadcast??"-"} {x.Usable} {x.Spare} #{x.Index}").SequenceEqual([
+        "Staff 10.20.0.0/25 255.255.255.128 10.20.0.1-10.20.0.126 10.20.0.1 10.20.0.127 126 6 #0",
+        "Guest 10.20.0.128/26 255.255.255.192 10.20.0.129-10.20.0.190 10.20.0.129 10.20.0.191 62 12 #2",
+        "Servers 10.20.0.192/27 255.255.255.224 10.20.0.193-10.20.0.222 10.20.0.193 10.20.0.223 30 10 #1",
+        "RTR1-RTR2 10.20.0.224/31 255.255.255.254 10.20.0.224-10.20.0.225 - - 2 0 #3",
+        "RTR1-ID 10.20.0.226/32 255.255.255.255 10.20.0.226-10.20.0.226 - - 1 0 #4"]),
+        string.Join("\n",ex.Subnets));
+    T(ex.Unallocated.SequenceEqual(["10.20.0.227/32","10.20.0.228/30","10.20.0.232/29","10.20.0.240/28","10.20.1.0/24","10.20.2.0/23"]),string.Join(" ",ex.Unallocated));
+    Covers(ex);
+
+    // Prefix boundaries for LANs (hosts include gateways): 1-2 → /30 ... 255-510 → /23.
+    foreach(var (hosts,prefix) in new[]{(1,30),(2,30),(3,29),(6,29),(7,28),(14,28),(15,27),(30,27),(31,26),(62,26),(63,25),(126,25),(127,24),(254,24),(255,23),(510,23),(511,22)})
+        Eq(prefix,P("10.0.0.0/8",Lan("X",hosts)).Subnets.Single().Prefix);
+    Eq(8,P("10.0.0.0/8",Lan("X",VlsmPlanner.MaxLanHosts)).Subnets.Single().Prefix);
+    // Base edges: a segment exactly the size of the base; a /31 base holds one point-to-point link; /8 is accepted.
+    var exact=P("192.168.5.0/24",Lan("All",254));Eq("192.168.5.0",exact.Subnets.Single().Network);Eq(0,exact.Unallocated.Count);
+    var p2p=P("172.16.0.0/31",new VlsmRequest("Link",2,VlsmKind.PointToPoint)).Subnets.Single();
+    T(p2p is {Prefix:31,FirstUsable:"172.16.0.0",LastUsable:"172.16.0.1",Gateway:null,Broadcast:null,Usable:2,Spare:0});
+    var hr=P("172.16.0.0/31",new VlsmRequest("Id",1,VlsmKind.HostRoute));
+    Eq(32,hr.Subnets.Single().Prefix);T(hr.Unallocated.SequenceEqual(["172.16.0.1/32"]));
+
+    // Capacity rule, both ways: exactly full succeeds; one block more fails with the first segment that does not fit.
+    var four=Enumerable.Range(1,4).Select(i=>Lan($"L{i}",62)).ToArray();     // 4 × /26 = /24
+    var full=P("10.1.1.0/24",four);Eq(0,full.Unallocated.Count);Covers(full);
+    Eq("The segments need 258 addresses, but 10.1.1.0/24 has 256. The first segment that does not fit is Link (/31).",
+        Fails("10.1.1.0/24",[..four,new VlsmRequest("Link",2,VlsmKind.PointToPoint)]));
+    // Non-overlap and coverage on a fixed corpus (constant seed, generated here, not at run time of the app).
+    var rng=new Random(4646);
+    for(int round=0;round<200;round++)
+    {
+        var reqs=Enumerable.Range(0,rng.Next(1,20)).Select(i=>(i%7) switch{5=>new VlsmRequest($"P{i}",2,VlsmKind.PointToPoint),6=>new VlsmRequest($"H{i}",1,VlsmKind.HostRoute),_=>Lan($"S{i}",rng.Next(1,300))}).ToArray();
+        var total=reqs.Sum(r=>r.Kind switch{VlsmKind.PointToPoint=>2L,VlsmKind.HostRoute=>1L,_=>1L<<(32-Enumerable.Range(0,31).Select(p=>30-p).First(p=>(1L<<(32-p))-2>=r.Hosts))});
+        var msg=Fails("10.64.0.0/21",reqs);
+        if(total<=2048){var plan=P("10.64.0.0/21",reqs);Covers(plan);Eq(reqs.Length,plan.Subnets.Count);T(plan.Subnets.Select(x=>x.Index).Order().SequenceEqual(Enumerable.Range(0,reqs.Length)));}
+        else T(msg.StartsWith("The segments need "+total.ToString("N0",System.Globalization.CultureInfo.InvariantCulture)+" addresses"),msg);
+    }
+
+    // Stable output: same input, same plan; reordering different sizes keeps addresses; equal sizes swap only themselves.
+    var a=P("10.9.0.0/24",Lan("A",100),Lan("B",20),Lan("C",20),Lan("D",5));
+    var again=P("10.9.0.0/24",Lan("A",100),Lan("B",20),Lan("C",20),Lan("D",5));
+    T(a.Subnets.SequenceEqual(again.Subnets)&&a.Unallocated.SequenceEqual(again.Unallocated));
+    var moved=P("10.9.0.0/24",Lan("D",5),Lan("B",20),Lan("A",100),Lan("C",20));
+    string At(VlsmPlan p,string n)=>p.Subnets.Single(x=>x.Name==n).Network;
+    T(new[]{"A","B","C","D"}.All(n=>At(a,n)==At(moved,n)));
+    var swapped=P("10.9.0.0/24",Lan("A",100),Lan("C",20),Lan("B",20),Lan("D",5));
+    T(At(a,"B")==At(swapped,"C")&&At(a,"C")==At(swapped,"B")&&At(a,"A")==At(swapped,"A")&&At(a,"D")==At(swapped,"D"));
+
+    // Failures: one per documented case; never a partial plan (Plan throws before returning anything).
+    Eq("Use an IPv4 block such as 10.20.0.0/22.",Fails("10.20.0.0",Lan("A",1)));
+    foreach(var bad in new[]{"","10.1/16","10.20.0.0/22/1","010.20.0.0/22","10.20.0.256/24","10.20.0.0/x","10.20.0.0/+22","10.20.0.0/022"," /22"})
+        Eq("Use an IPv4 block such as 10.20.0.0/22.",Fails(bad,Lan("A",1)));
+    Eq("Use a base prefix from /8 to /31.",Fails("10.0.0.0/7",Lan("A",1)));
+    Eq("Use a base prefix from /8 to /31.",Fails("10.0.0.0/32",new VlsmRequest("A",1,VlsmKind.HostRoute)));
+    Eq("10.20.1.0/22 has host bits set. Use the network address 10.20.0.0/22.",Fails("10.20.1.0/22",Lan("A",1)));
+    Eq("Add at least one segment.",Fails("10.0.0.0/24"));
+    Eq("Plan at most 64 segments at a time.",Fails("10.0.0.0/8",Enumerable.Range(0,65).Select(i=>Lan($"S{i}",1)).ToArray()));
+    Eq("Name every segment.",Fails("10.0.0.0/24",Lan("  ",1)));
+    Eq("Segment names are 1–40 characters without control characters.",Fails("10.0.0.0/24",Lan(new string('x',41),1)));
+    Eq("Segment names are 1–40 characters without control characters.",Fails("10.0.0.0/24",Lan("a\tb",1)));
+    Eq("Two segments are named staff.",Fails("10.0.0.0/24",Lan("Staff",1),Lan(" staff ",1)));
+    Eq("Staff needs at least one host.",Fails("10.0.0.0/24",Lan("Staff",0)));
+    Eq("Staff can have at most 16,777,214 hosts.",Fails("10.0.0.0/8",Lan("Staff",16_777_215)));
+    Eq("A point-to-point link has exactly two hosts.",Fails("10.0.0.0/24",new VlsmRequest("L",3,VlsmKind.PointToPoint)));
+    Eq("A host route has exactly one host.",Fails("10.0.0.0/24",new VlsmRequest("H",2,VlsmKind.HostRoute)));
+    Eq("X has an unknown segment kind.",Fails("10.0.0.0/24",new VlsmRequest("X",1,(VlsmKind)9)));
+    Eq("Staff needs a /23 (510 usable), larger than the base 10.20.0.0/24.",Fails("10.20.0.0/24",Lan("Staff",300)));
+    Eq("Tiny needs a /30 (2 usable), larger than the base 10.0.0.0/31.",Fails("10.0.0.0/31",Lan("Tiny",1)));
+    // No overflow: 64 maximum-size LANs in a /8 is reported as insufficient space, with exact counts.
+    Eq("The segments need 1,073,741,824 addresses, but 10.0.0.0/8 has 16,777,216. The first segment that does not fit is S1 (/8).",
+        Fails("10.0.0.0/8",Enumerable.Range(0,64).Select(i=>Lan($"S{i}",VlsmPlanner.MaxLanHosts)).ToArray()));
+}
 static void LegacyFaultCorpus()
 {
     LabState Shipped(string file)=>Persistence.Read(RepoFile(Path.Combine("docs","labs",file)));
@@ -5656,6 +5684,70 @@ static void SmallOfficeStarterLab()
     RCli(noOspf,D(noOspf,"RTR03"),"enable","configure terminal","no router ospf 1","end");
     T(Grades(noOspf)[1]=="TODO PC02 reaches RTR01 over IPv4",string.Join("\n",Grades(noOspf)));
 }
+static void CapstoneGradingGaps()
+{
+    // docs/developer/capstone-grading-gaps.md: each candidate goal type, prototyped here as a read-only check on public Core state,
+    // against every saved capstone variant. The doc's matrix must match this output row for row.
+    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>$"{LabBuilder.Grade(lab,lab.CustomExercise!).Count(g=>g.Pass)} / 4";
+    string[] Cfg(params string[] lines)=>["enable","configure terminal",..lines,"end"];
+    const string Save="copy running-config startup-config";
+    LabState Submit(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-gaps-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    LabState Fresh()=>Persistence.Read(path);
+    LabState Do(Action<LabState> change){var l=Fresh();change(l);return Submit(l);}
+    // Candidate goals. Each takes two different devices, as LabGoal and LabBuilder.Valid require today.
+    bool Adjacent(LabState l,string a,string b)=>new Ospf(l).For(D(l,a)).Neighbors.Any(n=>n.Remote.Router==D(l,b));
+    bool In(string ip,string cidr)=>IpMath.Parse(ip,out var a)&&IpMath.Cidr(cidr,out var n,out var bits)&&IpMath.Matches(a,n,bits);
+    // Learned by OSPF and not overridden by a static route (distance 1) covering the host.
+    bool OspfRoute(LabState l,string r,string host)=>new Ospf(l).For(D(l,r)).Routes.Any(x=>In(D(l,host).Network.IPv4,x.Network))
+        &&!D(l,r).Routes.Any(s=>In(D(l,host).Network.IPv4,s.Network));
+    bool LinkDown(LabState l,string a,string b)=>!l.Links.Single(k=>k.Has(D(l,a).Id)&&k.Has(D(l,b).Id)).Enabled;
+    // Reach after reload: on a copy, every router or switch with a startup-config reloads it, then the IPv4 goal is checked.
+    bool ReachAfterReload(LabState l,string pc,string server)
+    {
+        var copy=Submit(l);
+        foreach(var d in copy.Devices.Where(d=>d.StartupConfig is not null))new StartupConfiguration(copy,d).Reload();
+        var goal=new LabGoal(GoalKind.ReachIPv4,D(copy,pc).Id,D(copy,server).Id);
+        return LabBuilder.Grade(copy,copy.CustomExercise! with {Goals=[goal]}).Single().Pass;
+    }
+    bool PassiveToward(LabState l,string r,string host){var s=new Ospf(l).For(D(l,r));return s.Configured&&s.Interfaces.Any(i=>i.Passive&&In(D(l,host).Network.IPv4,i.Network));}
+    bool Lease(LabState l,string pc)=>new LabShell(l).Run(D(l,pc),"ipconfig /renew").Contains("10.20.10.100");
+    string Y(bool b)=>b?"yes":"no";
+    string Row(string name,LabState l)=>$"| {name} | {G(l)} | {Y(Adjacent(l,"BR1-RTR","BR2-RTR"))} | {Y(OspfRoute(l,"BR1-RTR","HQ-SRV01"))} | {Y(LinkDown(l,"HQ-RTR","BR1-RTR"))} | {Y(ReachAfterReload(l,"BR1-PC01","HQ-SRV01"))} | {Y(PassiveToward(l,"BR2-RTR","BR2-PC01"))} | {Y(Lease(l,"BR1-PC01"))} |";
+    var fix=Cfg("router ospf 1","no passive-interface Gi0/1");
+    var rows=new[]
+    {
+        Row("Unattempted",Fresh()),
+        Row("Solved",Do(l=>RCli(l,D(l,"BR2-RTR"),[..fix,Save]))),
+        Row("Not saved",Do(l=>RCli(l,D(l,"BR2-RTR"),fix))),
+        Row("Carrier cable re-enabled",Do(l=>l.Links.Single(k=>!k.Enabled).Enabled=true)),
+        Row("Static routes around the outage",Do(l=>{
+            RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]);
+            RCli(l,D(l,"BR2-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.9"),Save]);
+            RCli(l,D(l,"HQ-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.6"),Save]);})),
+        Row("Static default on BR1 only",Do(l=>RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]))),
+        Row("Wrong end of the link",Do(l=>RCli(l,D(l,"BR1-RTR"),[..fix,Save]))),
+        Row("Wrong interface",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/2"),Save]))),
+        Row("Solved, but noisy",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1","no passive-interface Gi0/2"),Save]))),
+        Row("Over-correction",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("no router ospf 1"),Save]))),
+    };
+    var doc=File.ReadAllLines(RepoFile(Path.Combine("docs","developer","capstone-grading-gaps.md")));
+    var start=Array.FindIndex(doc,s=>s.StartsWith("| Variant | Grade |"));
+    T(start>0,"matrix header missing");
+    var table=doc.Skip(start+2).TakeWhile(s=>s.StartsWith('|')).Select(s=>s.Replace("**","")).ToArray();
+    T(table.SequenceEqual(rows),"doc matrix differs; expected:\n"+string.Join("\n",rows));
+    // Every variant named in the instructor answer key is in the matrix with the same grade.
+    var key=File.ReadAllLines(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")))
+        .SkipWhile(s=>!s.StartsWith("| Variant |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
+        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(Name:c[1].Replace("**",""),Grade:c[3].Split(' ')[0]+" / 4")).ToArray();
+    T(key.Length==rows.Length&&key.All(k=>rows.Any(r=>r.StartsWith($"| {k.Name} |")||r.StartsWith($"| {k.Name.Split(' ')[0]} "))),string.Join(",",key.Select(k=>k.Name)));
+}
+
 static void TracertTtlLimits()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";

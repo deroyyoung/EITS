@@ -1,0 +1,3 @@
+# Fixture only: not a workflow GitHub runs.
+          $setup = Join-Path $dest "EITS-Setup-$version-x64.exe"
+            artifacts/EITS-Setup-${{ env.VERSION }}-x64.exe
