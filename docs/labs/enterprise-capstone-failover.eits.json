@@ -1,0 +1,1080 @@
+{
+  "SchemaVersion": 1,
+  "Name": "Capstone ticket: Branch 1 lost HQ during a WAN outage",
+  "Exercise": "",
+  "CustomExercise": {
+    "Title": "Capstone ticket: Branch 1 lost HQ during a WAN outage",
+    "Ticket": "INC-2041: The carrier reports the HQ to Branch 1 circuit (HQ-RTR Gi0/1 to BR1-RTR Gi0/0) is down, with no repair time yet. The network was designed so each branch fails over through the other branch, but Branch 1 users cannot reach HQ-SRV01 or Branch 2. Restore Branch 1 over the backup path without touching the carrier circuit. Record OSPF neighbors and routes on BR1-RTR before and after your change.",
+    "Goals": [
+      {
+        "Kind": "ReachIPv4",
+        "Source": "7fbb6b30-ad15-44ae-a25f-1623bc509201",
+        "Target": "6b82f248-ed02-4f23-a5da-792d62b46602"
+      },
+      {
+        "Kind": "ReachIPv4",
+        "Source": "dfd91ab7-ed5d-4e94-9294-10aff5283ee8",
+        "Target": "6b82f248-ed02-4f23-a5da-792d62b46602"
+      },
+      {
+        "Kind": "ReachIPv4",
+        "Source": "706779a3-e60c-4237-8def-80a255e429b8",
+        "Target": "6b82f248-ed02-4f23-a5da-792d62b46602"
+      },
+      {
+        "Kind": "ReachIPv4",
+        "Source": "dfd91ab7-ed5d-4e94-9294-10aff5283ee8",
+        "Target": "706779a3-e60c-4237-8def-80a255e429b8"
+      }
+    ],
+    "Hints": [
+      "Start at BR1-PC01: which hop is the last to answer a tracert to 10.10.20.10?",
+      "On BR1-RTR compare show ip ospf neighbor with the design: how many neighbors should it have with one WAN link down?",
+      "Both ends of a link must send hellos to become neighbors. Check show ip ospf interface on each end of the BR1-BR2 link.",
+      "A passive interface still advertises its network but forms no neighbors. Look at the router ospf section of the running-config.",
+      "Save the repair with copy running-config startup-config so a reload keeps it."
+    ]
+  },
+  "Devices": [
+    {
+      "Id": "0bcb550b-8648-4e00-8d77-0e6f1a007f01",
+      "Name": "HQ-RTR",
+      "Kind": "Router",
+      "X": 520,
+      "Y": 260,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "StartupConfig": {
+        "Hostname": "HQ-RTR",
+        "Ports": [
+          {
+            "LinkId": "16d0adb2-cf94-4152-b92b-2799efb275bd",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "",
+              "Prefix4": 24,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            },
+            "Subinterfaces": [
+              {
+                "Vlan": 10,
+                "Enabled": true,
+                "Network": {
+                  "IPv4": "10.10.10.1",
+                  "Prefix4": 24,
+                  "Gateway4": "",
+                  "IPv6": "",
+                  "Prefix6": 64,
+                  "Gateway6": "",
+                  "Dns": "",
+                  "DhcpHelper": "10.10.20.10"
+                },
+                "Ospf": {
+                  "Passive": true
+                }
+              },
+              {
+                "Vlan": 20,
+                "Enabled": true,
+                "Network": {
+                  "IPv4": "10.10.20.1",
+                  "Prefix4": 24,
+                  "Gateway4": "",
+                  "IPv6": "",
+                  "Prefix6": 64,
+                  "Gateway6": "",
+                  "Dns": ""
+                },
+                "Ospf": {
+                  "Passive": true
+                }
+              }
+            ]
+          },
+          {
+            "LinkId": "dc19468c-ece9-46df-a238-4c05257a031e",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "10.255.0.1",
+              "Prefix4": 30,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            }
+          },
+          {
+            "LinkId": "f1b1bbb6-d902-43b6-b403-e555bc88b4ee",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "10.255.0.5",
+              "Prefix4": 30,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            }
+          }
+        ],
+        "Routes": [],
+        "Ospf": {
+          "ProcessId": 1,
+          "RouterId": "1.1.1.1",
+          "Networks": [
+            {
+              "Address": "10.10.0.0",
+              "Wildcard": "0.0.255.255"
+            },
+            {
+              "Address": "10.255.0.0",
+              "Wildcard": "0.0.0.255"
+            }
+          ]
+        }
+      },
+      "Routes": [],
+      "Ospf": {
+        "ProcessId": 1,
+        "RouterId": "1.1.1.1",
+        "Networks": [
+          {
+            "Address": "10.10.0.0",
+            "Wildcard": "0.0.255.255"
+          },
+          {
+            "Address": "10.255.0.0",
+            "Wildcard": "0.0.0.255"
+          }
+        ]
+      },
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "3d2b5b4b-ac29-48c3-91bf-eae26eddd715",
+      "Name": "BR1-RTR",
+      "Kind": "Router",
+      "X": 260,
+      "Y": 520,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "StartupConfig": {
+        "Hostname": "BR1-RTR",
+        "Ports": [
+          {
+            "LinkId": "dc19468c-ece9-46df-a238-4c05257a031e",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "10.255.0.2",
+              "Prefix4": 30,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            }
+          },
+          {
+            "LinkId": "e7366f67-fe2e-4a4d-8ad3-c5a224e570ed",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "10.255.0.9",
+              "Prefix4": 30,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            }
+          },
+          {
+            "LinkId": "17301b70-e299-4ee5-a7dd-fadbc6d22629",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "10.20.10.1",
+              "Prefix4": 24,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": "",
+              "DhcpHelper": "10.10.20.10"
+            },
+            "Ospf": {
+              "Passive": true
+            }
+          }
+        ],
+        "Routes": [],
+        "Ospf": {
+          "ProcessId": 1,
+          "RouterId": "2.2.2.2",
+          "Networks": [
+            {
+              "Address": "10.20.10.0",
+              "Wildcard": "0.0.0.255"
+            },
+            {
+              "Address": "10.255.0.0",
+              "Wildcard": "0.0.0.255"
+            }
+          ]
+        }
+      },
+      "Routes": [],
+      "Ospf": {
+        "ProcessId": 1,
+        "RouterId": "2.2.2.2",
+        "Networks": [
+          {
+            "Address": "10.20.10.0",
+            "Wildcard": "0.0.0.255"
+          },
+          {
+            "Address": "10.255.0.0",
+            "Wildcard": "0.0.0.255"
+          }
+        ]
+      },
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "596753f8-3559-49c7-8dd5-5b666fb134cc",
+      "Name": "BR2-RTR",
+      "Kind": "Router",
+      "X": 780,
+      "Y": 520,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "StartupConfig": {
+        "Hostname": "BR2-RTR",
+        "Ports": [
+          {
+            "LinkId": "f1b1bbb6-d902-43b6-b403-e555bc88b4ee",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "10.255.0.6",
+              "Prefix4": 30,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            }
+          },
+          {
+            "LinkId": "e7366f67-fe2e-4a4d-8ad3-c5a224e570ed",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "10.255.0.10",
+              "Prefix4": 30,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            },
+            "Ospf": {
+              "Passive": true
+            }
+          },
+          {
+            "LinkId": "f4351419-6ae6-49c0-bead-2113441c56e1",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "10.30.10.1",
+              "Prefix4": 24,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": "",
+              "DhcpHelper": "10.10.20.10"
+            },
+            "Ospf": {
+              "Passive": true
+            }
+          }
+        ],
+        "Routes": [],
+        "Ospf": {
+          "ProcessId": 1,
+          "RouterId": "3.3.3.3",
+          "Networks": [
+            {
+              "Address": "10.30.10.0",
+              "Wildcard": "0.0.0.255"
+            },
+            {
+              "Address": "10.255.0.0",
+              "Wildcard": "0.0.0.255"
+            }
+          ]
+        }
+      },
+      "Routes": [],
+      "Ospf": {
+        "ProcessId": 1,
+        "RouterId": "3.3.3.3",
+        "Networks": [
+          {
+            "Address": "10.30.10.0",
+            "Wildcard": "0.0.0.255"
+          },
+          {
+            "Address": "10.255.0.0",
+            "Wildcard": "0.0.0.255"
+          }
+        ]
+      },
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "0b93273c-1b60-453e-b23f-344cf121e4c2",
+      "Name": "HQ-SW",
+      "Kind": "Switch",
+      "X": 520,
+      "Y": 100,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "StartupConfig": {
+        "Hostname": "HQ-SW",
+        "Ports": [
+          {
+            "LinkId": "16d0adb2-cf94-4152-b92b-2799efb275bd",
+            "Enabled": true,
+            "AccessVlan": 1,
+            "TaggedVlans": [
+              10,
+              20
+            ],
+            "Network": {
+              "IPv4": "",
+              "Prefix4": 24,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            }
+          },
+          {
+            "LinkId": "6abfb7d2-ef3e-404c-87d8-5a5b980110ce",
+            "Enabled": true,
+            "AccessVlan": 20,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "",
+              "Prefix4": 24,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            }
+          },
+          {
+            "LinkId": "89554241-e199-4968-8de7-e24d9115f63f",
+            "Enabled": true,
+            "AccessVlan": 10,
+            "TaggedVlans": [],
+            "Network": {
+              "IPv4": "",
+              "Prefix4": 24,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            }
+          }
+        ],
+        "Routes": []
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "6b82f248-ed02-4f23-a5da-792d62b46602",
+      "Name": "HQ-SRV01",
+      "Kind": "Server",
+      "X": 320,
+      "Y": 40,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.10.20.10",
+        "Prefix4": 24,
+        "Gateway4": "10.10.20.1",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": "10.10.20.10"
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": true,
+        "Records": [
+          {
+            "Name": "hq-srv01.corp.test",
+            "Address": "10.10.20.10"
+          },
+          {
+            "Name": "intranet.corp.test",
+            "Address": "10.10.20.10"
+          }
+        ],
+        "Scope": null,
+        "AdditionalScopes": [
+          {
+            "Start": "10.10.10.100",
+            "End": "10.10.10.149",
+            "Prefix": 24,
+            "Gateway": "10.10.10.1",
+            "Dns": "10.10.20.10",
+            "Leases": {
+              "7fbb6b30-ad15-44ae-a25f-1623bc509201": "10.10.10.100"
+            }
+          },
+          {
+            "Start": "10.20.10.100",
+            "End": "10.20.10.149",
+            "Prefix": 24,
+            "Gateway": "10.20.10.1",
+            "Dns": "10.10.20.10",
+            "Leases": {
+              "dfd91ab7-ed5d-4e94-9294-10aff5283ee8": "10.20.10.100"
+            }
+          },
+          {
+            "Start": "10.30.10.100",
+            "End": "10.30.10.149",
+            "Prefix": 24,
+            "Gateway": "10.30.10.1",
+            "Dns": "10.10.20.10",
+            "Leases": {
+              "706779a3-e60c-4237-8def-80a255e429b8": "10.30.10.100"
+            }
+          }
+        ],
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "7fbb6b30-ad15-44ae-a25f-1623bc509201",
+      "Name": "HQ-PC01",
+      "Kind": "Computer",
+      "X": 720,
+      "Y": 40,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.10.10.100",
+        "Prefix4": 24,
+        "Gateway4": "10.10.10.1",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": "10.10.20.10"
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "d495ada6-568c-4cc4-9277-dc201988dc08",
+      "Name": "BR1-SW",
+      "Kind": "Switch",
+      "X": 260,
+      "Y": 700,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "dfd91ab7-ed5d-4e94-9294-10aff5283ee8",
+      "Name": "BR1-PC01",
+      "Kind": "Computer",
+      "X": 100,
+      "Y": 860,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.20.10.100",
+        "Prefix4": 24,
+        "Gateway4": "10.20.10.1",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": "10.10.20.10"
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "66746465-c999-4d32-a415-f0b60fb9aa14",
+      "Name": "BR2-SW",
+      "Kind": "Switch",
+      "X": 780,
+      "Y": 700,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "706779a3-e60c-4237-8def-80a255e429b8",
+      "Name": "BR2-PC01",
+      "Kind": "Computer",
+      "X": 940,
+      "Y": 860,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.30.10.100",
+        "Prefix4": 24,
+        "Gateway4": "10.30.10.1",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": "10.10.20.10"
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    }
+  ],
+  "Links": [
+    {
+      "Id": "16d0adb2-cf94-4152-b92b-2799efb275bd",
+      "A": "0bcb550b-8648-4e00-8d77-0e6f1a007f01",
+      "B": "0b93273c-1b60-453e-b23f-344cf121e4c2",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Subinterfaces": [
+          {
+            "Vlan": 10,
+            "Enabled": true,
+            "Network": {
+              "IPv4": "10.10.10.1",
+              "Prefix4": 24,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": "",
+              "DhcpHelper": "10.10.20.10"
+            },
+            "Ospf": {
+              "Passive": true
+            }
+          },
+          {
+            "Vlan": 20,
+            "Enabled": true,
+            "Network": {
+              "IPv4": "10.10.20.1",
+              "Prefix4": 24,
+              "Gateway4": "",
+              "IPv6": "",
+              "Prefix6": 64,
+              "Gateway6": "",
+              "Dns": ""
+            },
+            "Ospf": {
+              "Passive": true
+            }
+          }
+        ],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [
+          10,
+          20
+        ],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "dc19468c-ece9-46df-a238-4c05257a031e",
+      "A": "0bcb550b-8648-4e00-8d77-0e6f1a007f01",
+      "B": "3d2b5b4b-ac29-48c3-91bf-eae26eddd715",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.255.0.1",
+          "Prefix4": 30,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.255.0.2",
+          "Prefix4": 30,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": false
+    },
+    {
+      "Id": "f1b1bbb6-d902-43b6-b403-e555bc88b4ee",
+      "A": "0bcb550b-8648-4e00-8d77-0e6f1a007f01",
+      "B": "596753f8-3559-49c7-8dd5-5b666fb134cc",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.255.0.5",
+          "Prefix4": 30,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.255.0.6",
+          "Prefix4": 30,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "e7366f67-fe2e-4a4d-8ad3-c5a224e570ed",
+      "A": "3d2b5b4b-ac29-48c3-91bf-eae26eddd715",
+      "B": "596753f8-3559-49c7-8dd5-5b666fb134cc",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.255.0.9",
+          "Prefix4": 30,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.255.0.10",
+          "Prefix4": 30,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        },
+        "Ospf": {
+          "Passive": true
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "17301b70-e299-4ee5-a7dd-fadbc6d22629",
+      "A": "3d2b5b4b-ac29-48c3-91bf-eae26eddd715",
+      "B": "d495ada6-568c-4cc4-9277-dc201988dc08",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.20.10.1",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": "",
+          "DhcpHelper": "10.10.20.10"
+        },
+        "Ospf": {
+          "Passive": true
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "f4351419-6ae6-49c0-bead-2113441c56e1",
+      "A": "596753f8-3559-49c7-8dd5-5b666fb134cc",
+      "B": "66746465-c999-4d32-a415-f0b60fb9aa14",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.30.10.1",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": "",
+          "DhcpHelper": "10.10.20.10"
+        },
+        "Ospf": {
+          "Passive": true
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "6abfb7d2-ef3e-404c-87d8-5a5b980110ce",
+      "A": "0b93273c-1b60-453e-b23f-344cf121e4c2",
+      "B": "6b82f248-ed02-4f23-a5da-792d62b46602",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 20,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "89554241-e199-4968-8de7-e24d9115f63f",
+      "A": "0b93273c-1b60-453e-b23f-344cf121e4c2",
+      "B": "7fbb6b30-ad15-44ae-a25f-1623bc509201",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 10,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "6cbbf4d1-b2fd-4363-8a1f-1effea6d4062",
+      "A": "d495ada6-568c-4cc4-9277-dc201988dc08",
+      "B": "dfd91ab7-ed5d-4e94-9294-10aff5283ee8",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "89bd1b4b-968c-402a-ada0-4d424a58cae2",
+      "A": "66746465-c999-4d32-a415-f0b60fb9aa14",
+      "B": "706779a3-e60c-4237-8def-80a255e429b8",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    }
+  ],
+  "Events": []
+}
