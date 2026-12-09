@@ -1124,12 +1124,52 @@ public partial class MainWindow : Window
         SmokeTour();
         SmokeStartHere();
     }
+    void SmokeNarrowCanvasToolbar()
+    {
+        var saved=(Width,Height,MinWidth,MinHeight,WindowState);
+        try
+        {
+            WindowState=WindowState.Normal;
+            MinWidth=Math.Min(MinWidth,730);
+            Width=730;
+            MinHeight=Math.Min(MinHeight,470);
+            Height=470;
+            UpdateLayout();
+            if(Viewport.ActualHeight<100)
+                throw new InvalidOperationException($"Canvas viewport is only {Viewport.ActualHeight:0} DIP on a short window.");
+
+            var hostBounds=new Rect(0,0,CanvasHost.ActualWidth,CanvasHost.ActualHeight);
+            var buttons=new[]{SelectToolButton,CableModeButton,DeleteButton,AddressPlanButton,TraceButton};
+            foreach(var button in buttons)
+            {
+                var bounds=button.TransformToAncestor(CanvasHost).TransformBounds(new Rect(button.RenderSize));
+                if(bounds.IsEmpty||bounds.Width<=0||bounds.Height<=0||
+                   bounds.Left<-0.5||bounds.Top<-0.5||bounds.Right>hostBounds.Right+0.5||
+                   bounds.Bottom>hostBounds.Bottom+0.5||bounds.Bottom>Viewport.TranslatePoint(new Point(),CanvasHost).Y+0.5)
+                    throw new InvalidOperationException($"Canvas toolbar clipped {button.Name} at a narrow width: {bounds} in {hostBounds}.");
+            }
+            if(TraceButton.TranslatePoint(new Point(),CanvasToolbar).Y<=SelectToolButton.TranslatePoint(new Point(),CanvasToolbar).Y)
+                throw new InvalidOperationException("The canvas toolbar did not wrap at a narrow width.");
+
+            // The VM’s short 150% desktop was wider than the four-row toolbar stress case above.
+            Width=850;
+            UpdateLayout();
+            if(Viewport.ActualHeight<128)
+                throw new InvalidOperationException($"Canvas viewport is only {Viewport.ActualHeight:0} DIP at the wider short layout.");
+        }
+        finally
+        {
+            Width=saved.Width;Height=saved.Height;MinWidth=saved.MinWidth;MinHeight=saved.MinHeight;WindowState=saved.WindowState;
+            UpdateLayout();
+        }
+    }
     void SmokeStartHere()
     {
         if(GradeButton.Visibility!=Visibility.Visible)
             throw new InvalidOperationException("Grade is not visible above the canvas.");
         if(!CanvasToolbar.IsAncestorOf(AddressPlanButton)||AddressPlanButton.Visibility!=Visibility.Visible)
             throw new InvalidOperationException("Address Plan is not on the canvas toolbar.");
+        SmokeNarrowCanvasToolbar();
         if(Board.ContextMenu?.Items.OfType<MenuItem>().Any(i=>i.Header is string header&&header.Contains("Address Plan",StringComparison.Ordinal))!=true)
             throw new InvalidOperationException("Address Plan is not on the canvas menu.");
         if(!HelpMenu.Items.Contains(StartHereMenuItem)||!DevicesPanelRail.IsAncestorOf(StartHereButton))
