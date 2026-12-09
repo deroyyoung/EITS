@@ -17,8 +17,14 @@ public partial class PcWindow
         if(!DomainOption.IsEnabled && AccountType.SelectedIndex==1)AccountType.SelectedIndex=0;
         UpdateLoginHint();
         RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
-        // Same rule as Core: a local administrator or a Domain Admins sign-in; standard and Dns Admins users are denied.
-        ApplyDns.IsEnabled=Ready&&WindowsRights.CanChangeClientDns(lab,pc);
+        var canChangeDns=WindowsRights.CanChangeClientDns(lab,pc);
+        ApplyDns.IsEnabled=Ready&&canChangeDns;
+        var address=pc.Network.IPv4.Length>0?$"{pc.Network.IPv4}/{pc.Network.Prefix4}":"not set";
+        var gateway=pc.Network.Gateway4.Length>0?pc.Network.Gateway4:"not set";
+        SettingsAddress.Text=$"IPv4: {address}    Gateway: {gateway}";
+        SettingsRights.Text=canChangeDns
+            ? "This sign-in can change DNS. Change IPv4 address and gateway on the topology."
+            : "Only a local lab administrator or a Domain Admins sign-in can change DNS.";
         UpdateDriveSelection();
     }
 

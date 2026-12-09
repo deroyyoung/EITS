@@ -248,6 +248,17 @@ public partial class PcWindow : Window
         if(!pc.Network.IPv4.StartsWith("10.77.30.",StringComparison.Ordinal)||
            !NetworkStatus.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
             throw new InvalidOperationException("PC Terminal did not update the live PC lease and desktop status.");
+        Click(OpenSettings);
+        if(Apps.SelectedItem!=SettingsTab||!SettingsAddress.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
+            throw new InvalidOperationException("Control Panel did not show this PC's IPv4 address.");
+        var dns=pc.Network.Dns;
+        SettingsDns.Text="10.9.9.9";
+        if(ApplyDns.IsEnabled)
+            throw new InvalidOperationException("A standard account could click DNS Apply.");
+        Click(ApplyDns); // Exercise the handler directly as well as the disabled UI.
+        if(pc.Network.Dns!=dns||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
+            throw new InvalidOperationException("A standard account changed DNS or hid the refusal.");
+        Click(OpenTerminal);
         Execute("ping 10.77.30.20");
         if(!Transcript.Text.Contains("PASS  PRN01 replied from 10.77.30.20.",StringComparison.Ordinal))
             throw new InvalidOperationException("PC Terminal did not reach the printer on the simulated network.");
@@ -296,9 +307,15 @@ public partial class PcWindow : Window
             pc.SignedIn=user;RefreshDriveSession();OpenSettingsClick(this,new RoutedEventArgs());
             if(ApplyDns.IsEnabled!=allowed)
                 throw new InvalidOperationException($"DNS Apply was {(ApplyDns.IsEnabled?"enabled":"disabled")} for {user}; expected {(allowed?"enabled":"disabled")}.");
-            if(!allowed)continue;
+            var previous=pc.Network.Dns;
             SettingsDns.Text=address;ApplyDns.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(pc.Network.Dns!=address)throw new InvalidOperationException($"DNS Apply did not save for Domain Admin {user}: {SettingsFeedback.Text}");
+            if(!allowed)
+            {
+                if(pc.Network.Dns!=previous||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
+                    throw new InvalidOperationException($"DNS Apply failed to refuse {user}.");
+            }
+            else if(pc.Network.Dns!=address)
+                throw new InvalidOperationException($"DNS Apply did not save for Domain Admin {user}: {SettingsFeedback.Text}");
         }
         pc.SignedIn="";RefreshDriveSession();
     }
