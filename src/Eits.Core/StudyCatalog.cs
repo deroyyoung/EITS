@@ -163,9 +163,9 @@ public static class StudyCatalog
             """),
         new("Create and share a practice lab","Lab Builder goals Guided No Hints export","Tutorial · works offline",
             """
-            1. On a working topology, open Practice lab → Lab Builder. Enter a learner title and help-desk ticket.
-            2. Add a goal, such as IPv4 reachability from one device to another. Click Check current lab. Add optional hints, one per line.
-            3. Apply the draft, then introduce a fault that breaks a goal. Reopen Lab Builder and export with hints or without hints.
+            1. On a working topology, open Practice lab → Lab Builder. On Brief, enter a learner title and help-desk ticket, then Next.
+            2. On Goals, add a goal, such as IPv4 reachability from one device to another. The pass or fail line updates as you add it. Next, then add optional hints, one per line.
+            3. On Review, apply the draft, then introduce a fault that breaks a goal. Reopen Lab Builder and export with hints or without hints.
             Expected: the separate learner file contains the broken starter. Grade before and after the repair. Exporting without hints leaves all hint text out of the file.
             """),
         new("Troubleshoot DHCP relay across VLANs","DHCP giaddr relay helper scope lease VLAN","Tutorial · works offline",

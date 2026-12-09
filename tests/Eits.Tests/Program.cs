@@ -165,6 +165,7 @@ var tests = new (string Name,Action Test)[] {
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
     ("custom lab export removes author state; guided copy supports repair and grading", CustomLabFlow),
     ("custom lab rejects invalid goals and ignores stale devices during learner grading", CustomLabValidation),
+    ("Lab Builder stepper readiness does not grade or change the lab", LabBuilderStepper),
     ("DNS variants share the ticket but need different repairs and preserve saved progress",DnsOutageVariants),
     ("branch incident separates trunk, lease and DNS faults while keeping guests blocked",BranchIncident),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
@@ -1725,6 +1726,46 @@ static void CustomLabValidation()
     T(!Exercises.Grade(l).Single().Pass);
     T(Exercises.Grade(l).Single().Label.Contains("(missing device)"));
     Reject(()=>LabBuilder.LearnerCopy(l,c,false));
+}
+static void LabBuilderStepper()
+{
+    Eq("Brief|Goals|Hints|Review", string.Join("|", LabBuilder.Steps.Select(LabBuilder.StepTitle)));
+    var lab=new LabState{Name="Author work"};
+    var pc=lab.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.12.1.10";
+    var server=lab.Add(DeviceKind.Server,200,0);server.Network.IPv4="10.12.1.20";
+    var cable=lab.Connect(pc,server);
+    var sw=lab.Add(DeviceKind.Switch,40,40);
+    var goal=new LabGoal(GoalKind.ReachIPv4,pc.Id,server.Id);
+    var goals=new List<LabGoal>{goal};
+    var encoded=Persistence.Encode(lab);
+    string Lines()=>string.Join("|", LabBuilder.Grade(lab, new("Repair link","Restore the workstation connection.",goals,[])).Select(g=>(g.Pass?"P":"-")+g.Label));
+    var before=Lines();
+    T(before.StartsWith("P",StringComparison.Ordinal));
+    T(!LabBuilder.StepReady(LabBuilderStep.Brief,lab,"","Restore the workstation connection.",goals,[]));
+    T(LabBuilder.StepProblem(LabBuilderStep.Brief,lab,"  ","",[],[]) is {Length:>0});
+    T(LabBuilder.StepReady(LabBuilderStep.Brief,lab,"Repair link","Restore the workstation connection.",[],[]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",[],[]));
+    T(LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",goals,[]));
+    T(LabBuilder.StepReady(LabBuilderStep.Hints,lab,"Repair link","Restore the workstation connection.",goals,[]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Hints,lab,"Repair link","Restore the workstation connection.",goals,Enumerable.Repeat("nudge",6).ToArray()));
+    T(!LabBuilder.StepReady(LabBuilderStep.Hints,lab,"Repair link","Restore the workstation connection.",goals,["bad\thint"]));
+    T(LabBuilder.StepReady(LabBuilderStep.Hints,lab,"Repair link","Restore the workstation connection.",goals,["Inspect the physical link."]));
+    Eq<string?>(null, LabBuilder.StepProblem(LabBuilderStep.Review,lab,"Repair link","Restore the workstation connection.",goals,["Inspect the physical link."]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Review,lab,"","Restore the workstation connection.",goals,[]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",[goal,goal],[]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",[new(GoalKind.ReachIPv4,pc.Id,sw.Id)],[]));
+    Eq(before,Lines());
+    Eq(encoded,Persistence.Encode(lab));
+    T(lab.CustomExercise is null);
+    cable.Enabled=false;
+    var failed=Lines();
+    T(failed.StartsWith("-",StringComparison.Ordinal)&&failed.Contains("IPv4",StringComparison.Ordinal));
+    T(failed!=before);
+    T(LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",goals,[]));
+    T(LabBuilder.StepReady(LabBuilderStep.Review,lab,"Repair link","Restore the workstation connection.",goals,["Inspect the physical link."]));
+    cable.Enabled=true;
+    Eq(before,Lines());
+    Eq(encoded,Persistence.Encode(lab));
 }
 static void DnsOutageVariants()
 {

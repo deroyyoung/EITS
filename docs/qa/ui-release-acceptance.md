@@ -25,7 +25,7 @@ Use a clean Windows installer from the exact candidate, a disposable test accoun
 | A06 Switch | Open Ports, inspect connected/disabled status and labels, select a port by keyboard, inspect front-panel/list consistency. |
 | A07 Firewall | Inspect the rule table and default-deny presentation; on a disposable copy reorder two rules, rerun Trace and confirm reading and focus after the move. |
 | A08 Tickets | Open a ticket, navigate list/detail by keyboard and add a note on a copy; reopen and verify selection feedback and note persistence. |
-| A09 Lab Builder | Add/edit a goal, preview pass/fail and export a learner copy. Record whether the approved stepper/live goal feedback is present versus the explicit Preview action. |
+| A09 Lab Builder | Walk Brief, Goals, Hints and Review. Confirm the live pass/fail list updates when a goal is added or removed, Previous/Next and the step list, and that Cancel or Esc applies nothing. Then apply and export a learner copy. Check 100% and 150%, Tab order and Narrator. |
 | A10 Help/Tutorials | Use a fresh app profile. Run Start Here, skip and replay the tour, open each reader, find Tutorial 12, and return to the app without losing lab context. Verify all navigation with keyboard and Narrator. |
 | S01 Server lock | Open SRV01 from topology; confirm lock view, reachable host-bar Send Ctrl+Alt+Del and sign-in focus. No host secure attention action should occur. |
 | S02 Other user | Check local administrator, domain name and UPN presentation, with joined member server and DC as applicable; verify sign-in target and displayed identity. |
