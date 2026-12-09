@@ -143,6 +143,13 @@ public sealed partial class WindowsServices
     {
         Server(s); GuardDns(s); s.Server.DnsEnabled = true; lab.Log(s.Name,"Enabled DNS.");
     }
+    public static bool HostAddressMatches(string kind, string address)
+    {
+        if (!IpMath.Parse(address, out var ip)) return false;
+        if (kind.Equals("AAAA", StringComparison.OrdinalIgnoreCase))
+            return ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+        return kind.Equals("A", StringComparison.OrdinalIgnoreCase) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+    }
     /// <summary>Address leases for one DHCP scope, sorted by address. A reservation is listed once, as active when its client holds that address (as the Windows DHCP console marks it).</summary>
     public static string LeaseReport(LabState lab, DhcpScope? scope)
     {
