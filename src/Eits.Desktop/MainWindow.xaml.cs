@@ -1126,13 +1126,17 @@ public partial class MainWindow : Window
     }
     void SmokeNarrowCanvasToolbar()
     {
-        var saved=(Width,MinWidth,WindowState);
+        var saved=(Width,Height,MinWidth,MinHeight,WindowState);
         try
         {
             WindowState=WindowState.Normal;
             MinWidth=Math.Min(MinWidth,730);
             Width=730;
+            MinHeight=Math.Min(MinHeight,470);
+            Height=470;
             UpdateLayout();
+            if(Viewport.ActualHeight<128)
+                throw new InvalidOperationException($"Canvas viewport is only {Viewport.ActualHeight:0} DIP on a short window.");
 
             var hostBounds=new Rect(0,0,CanvasHost.ActualWidth,CanvasHost.ActualHeight);
             var buttons=new[]{SelectToolButton,CableModeButton,DeleteButton,AddressPlanButton,TraceButton};
@@ -1149,7 +1153,7 @@ public partial class MainWindow : Window
         }
         finally
         {
-            Width=saved.Width;MinWidth=saved.MinWidth;WindowState=saved.WindowState;
+            Width=saved.Width;Height=saved.Height;MinWidth=saved.MinWidth;MinHeight=saved.MinHeight;WindowState=saved.WindowState;
             UpdateLayout();
         }
     }
