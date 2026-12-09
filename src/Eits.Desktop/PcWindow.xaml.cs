@@ -18,7 +18,8 @@ public partial class PcWindow : Window
         nslookup <name>           Query the PC's configured lab DNS server
         whoami                    Show the current simulated user
         join <domain> [OU]        Join a simulated domain
-        signin <user> <password>  Use invented lab credentials only
+        signin-local <user> <pw>  Local student or administrator
+        signin <user> <password>  Domain account on a joined PC
         signout                   End the lab session
         gpresult /r               Show applied simulated policies
         net use \\SERVER\SHARE    Check simulated share access
@@ -238,6 +239,11 @@ public partial class PcWindow : Window
         Click(HelpButton);
         if(!Transcript.Text.Contains("Query the PC's configured lab DNS server",StringComparison.Ordinal))
             throw new InvalidOperationException("PC Terminal did not show its contextual help.");
+        Execute("whoami");
+        if(!Transcript.Text.Contains(pc.Name+@"\student",StringComparison.Ordinal))
+            throw new InvalidOperationException("Local sign-in did not report the standard account.");
+        if(DomainOption.IsEnabled)
+            throw new InvalidOperationException("Domain sign-in was offered on a PC that is not joined.");
         Execute("ipconfig /renew");
         if(!pc.Network.IPv4.StartsWith("10.77.30.",StringComparison.Ordinal)||
            !NetworkStatus.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
