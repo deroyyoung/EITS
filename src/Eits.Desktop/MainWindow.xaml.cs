@@ -1043,6 +1043,7 @@ public partial class MainWindow : Window
         SmokeServiceDeskLab();
         SmokeServerWorkspace();
         SmokeServerWrongPassword();
+        SmokeServerElevation();
         SmokeSwitchWorkspace();
         SmokeWorkspaceMinimize();
         SmokeFirewallWorkspace();
@@ -1293,6 +1294,20 @@ public partial class MainWindow : Window
         svc.SignInConsole(dc,@"CORP\admin1","Admin-123!");
         var desktop=new ServerWindow(project,dc);
         try { desktop.SmokeWrongPasswordKeepsSession(@"CORP\admin1"); }
+        finally { desktop.Close(); }
+    }
+    void SmokeServerElevation()
+    {
+        var project=new LabState();
+        var dc=project.Add(DeviceKind.Server,100,100);dc.Network.IPv4="10.77.30.10";
+        var svc=new WindowsServices(project);
+        svc.CreateDomain(dc,"corp.test");
+        svc.AddUser(dc,"admin1","Users","Admin-123!");
+        svc.AddUser(dc,"std1","Users","Standard-1!");
+        svc.AddGroup(dc,WindowsRights.DomainAdmins);
+        svc.AddMember(dc,WindowsRights.DomainAdmins,"admin1");
+        var desktop=new ServerWindow(project,dc);
+        try { desktop.SmokeElevationPerSession(@"CORP\admin1","Admin-123!",@"CORP\std1","Standard-1!"); }
         finally { desktop.Close(); }
     }
     void SmokeSwitchWorkspace()

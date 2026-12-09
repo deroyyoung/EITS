@@ -184,10 +184,7 @@ public sealed partial class WindowsServices
     void DomainSignIn(Device client, string name, string password, string rejected)
     {
         // An unsuccessful credential check leaves the existing session unchanged.
-        Need(client.Domain.Length > 0, "Join a domain first.");
-        var dc = DnsServer(client); var d = DomainOn(dc);
-        Need(Eq(d.Name, client.Domain) && d.Computers.Any(c=>c.Id==client.Id) && net.Send(client,client.Network.Dns,Traffic.Directory).Success,
-            "Cannot reach a controller for this joined domain.");
+        var d = JoinedController(client);
         var user = d.Users.FirstOrDefault(u=>Eq(u.Name,name));
         var verified = PasswordMatches(user, password);
         if (!verified) lab.Log(client.Name,"Rejected simulated sign-in.");
@@ -196,6 +193,15 @@ public sealed partial class WindowsServices
         client.SignedIn = user!.Name;
         client.DesktopSessionId = Guid.NewGuid();
         lab.Log(client.Name,$"Signed in as {user.Name}.");
+    }
+    /// <summary>The directory of the domain this device is joined to, reached over the simulated network through its DNS server.</summary>
+    DirectoryDomain JoinedController(Device client)
+    {
+        Need(client.Domain.Length > 0, "Join a domain first.");
+        var dc = DnsServer(client); var d = DomainOn(dc);
+        Need(Eq(d.Name, client.Domain) && d.Computers.Any(c=>c.Id==client.Id) && net.Send(client,client.Network.Dns,Traffic.Directory).Success,
+            "Cannot reach a controller for this joined domain.");
+        return d;
     }
     /// <summary>Shown when server console credentials are rejected. The session is left unchanged.</summary>
     public const string IncorrectSignIn = "The user name or password is incorrect.";
@@ -259,13 +265,24 @@ public sealed partial class WindowsServices
                 ? name.SignInTo.Equals(directory.Name, StringComparison.OrdinalIgnoreCase)
                 : name.SignInTo.Equals(ServerLogonName.NetBios(directory), StringComparison.OrdinalIgnoreCase)
                   || name.SignInTo.Equals(directory.Name, StringComparison.OrdinalIgnoreCase);
-            var user = directory.Users.FirstOrDefault(u => Eq(u.Name, name.Account));
-            ok = realmOk && PasswordMatches(user, password) && directory.Groups.Any(g =>
-                g.Name.Equals(WindowsRights.DomainAdmins, StringComparison.OrdinalIgnoreCase) &&
-                g.Users.Contains(user!.Name, StringComparer.OrdinalIgnoreCase));
+            ok = realmOk && IsDomainAdmin(directory, name.Account, password);
+        }
+        else if (server.Domain.Length > 0 && name.NamesDomain(typed ?? "", server.Domain))
+        {
+            // A joined member server checks Domain Admins credentials with its controller, like its console sign-in.
+            DirectoryDomain? joined = null;
+            try { joined = JoinedController(server); } catch (InvalidOperationException) { }
+            ok = joined is not null && IsDomainAdmin(joined, name.Account, password);
         }
         if (!ok) lab.Log(server.Name, "Rejected simulated elevation.");
         return ok;
+    }
+    static bool IsDomainAdmin(DirectoryDomain directory, string account, string password)
+    {
+        var user = directory.Users.FirstOrDefault(u => Eq(u.Name, account));
+        return PasswordMatches(user, password) && directory.Groups.Any(g =>
+            g.Name.Equals(WindowsRights.DomainAdmins, StringComparison.OrdinalIgnoreCase) &&
+            g.Users.Contains(user!.Name, StringComparer.OrdinalIgnoreCase));
     }
     static bool PasswordMatches(DirectoryUser? user, string password)
     {

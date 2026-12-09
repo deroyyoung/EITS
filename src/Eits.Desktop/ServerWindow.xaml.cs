@@ -393,6 +393,47 @@ public partial class ServerWindow : Window
                 throw new InvalidOperationException($"A wrong password for {user} changed the existing server session.");
         }
     }
+    internal void SmokeElevationPerSession(string adminUser,string adminPassword,string standardUser,string standardPassword)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        static void Pick(MenuItem item)=>item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        static void Fail(string message)=>throw new InvalidOperationException(message);
+        // A Domain Admins sign-in offers Server Manager with Yes/No, and one Yes covers this session's tools.
+        Click(SendSecureAttention);Click(OtherUserTile);
+        ServerUser.Text=adminUser;ServerPassword.Password=adminPassword;Click(ServerSignInButton);
+        if(ServerLock.Visibility!=Visibility.Collapsed||UacPrompt.Visibility!=Visibility.Visible
+            ||UacProgram.Text!="Server Manager"||UacConsent.Visibility!=Visibility.Visible)
+            Fail("A Domain Admins sign-in did not offer Server Manager with a Yes/No prompt.");
+        Click(UacYes);
+        if(WorkspaceTabs.Visibility!=Visibility.Visible||WorkspaceTabs.SelectedItem!=OverviewTab)
+            Fail("Approving the Domain Admins prompt did not open Server Manager.");
+        Pick(StartDns);
+        if(UacPrompt.Visibility==Visibility.Visible||WorkspaceTabs.SelectedItem!=DnsTab)
+            Fail("A second tool asked again in the same approved session.");
+        // A standard user's new session asks again, for administrator credentials, and refuses the user's own.
+        services.SignInConsole(server,standardUser,standardPassword);Refresh(true);
+        var session=server.DesktopSessionId;var signedIn=server.SignedIn;
+        Pick(StartManager);
+        if(UacPrompt.Visibility!=Visibility.Visible||UacCredentials.Visibility!=Visibility.Visible||UacConsent.Visibility!=Visibility.Collapsed)
+            Fail("After a standard sign-in, Server Manager did not ask for administrator credentials.");
+        UacUser.Text=standardUser;UacPassword.Password=standardPassword;Click(UacSubmit);
+        if(UacError.Text!=WindowsServices.IncorrectSignIn||UacPassword.Password.Length!=0||UacPrompt.Visibility!=Visibility.Visible
+            ||server.DesktopSessionId!=session||server.SignedIn!=signedIn)
+            Fail("A standard user's own credentials passed the server UAC prompt or changed the session.");
+        UacUser.Text=adminUser;UacPassword.Password=adminPassword;Click(UacSubmit);
+        if(UacPrompt.Visibility!=Visibility.Collapsed||WorkspaceTabs.SelectedItem!=OverviewTab
+            ||server.DesktopSessionId!=session||server.SignedIn!=signedIn)
+            Fail("Administrator credentials did not open Server Manager for the standard session, or changed it.");
+        // Signing out ends the approval: the next session is asked again.
+        WorkstationAccounts.SignOut(server);
+        services.SignInConsole(server,standardUser,standardPassword);Refresh(true);
+        Pick(StartManager);
+        if(UacPrompt.Visibility!=Visibility.Visible||UacCredentials.Visibility!=Visibility.Visible)
+            Fail("An approval survived sign-out.");
+        Click(UacNo);
+        if(UacPrompt.Visibility!=Visibility.Collapsed||UacPassword.Password.Length!=0)
+            Fail("Declining the server UAC prompt left it open or kept the password.");
+    }
     internal void Smoke()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
