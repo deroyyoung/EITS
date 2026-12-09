@@ -84,7 +84,7 @@ Each of those has its own save and reopen tests in the current schema, for examp
 
 ## When to keep an untouched copy
 
-Opening a lab never changes it. **Saving** it in the current build rewrites it in the current form, with any newer settings at their defaults. That form is not guaranteed to open in an older build: no test opens current files in an older one. Keep an untouched copy, or use **Save As** with a new name, before saving when:
+Opening a lab never changes it. **Saving** it in the current build rewrites it in the current form, with any newer settings at their defaults. That form is not guaranteed to open in an older build: no test opens current files in an older one. EITS has no **Save As**: **Save** overwrites the file you opened. So copy the file first (in File Explorer), and open and save the copy, when:
 - the file came from an older build that someone still uses, for example a classroom still on that build;
 - the file is a reference you may need to compare against, such as an instructor's master copy or a learner submission you are marking. Mark a copy, not the submission;
 - the file was refused by this build. Leave it alone and open it with the build that wrote it, or update EITS. Don't edit the JSON to force it open.
