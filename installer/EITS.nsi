@@ -12,6 +12,12 @@ ManifestDPIAware true
 !ifndef UNINSTALL_FILES
   !error "Set UNINSTALL_FILES to the generated NSIS manifest."
 !endif
+!ifndef PRODUCT_VERSION
+  !error "Set PRODUCT_VERSION to the evaluated EITS product version."
+!endif
+!ifndef NUMERIC_FILE_VERSION
+  !error "Set NUMERIC_FILE_VERSION to the evaluated four-part EITS file version."
+!endif
 !define PRODUCT "Enterprise IT Simulator"
 !define APP_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\EITS"
 Name "${PRODUCT}"
@@ -19,11 +25,11 @@ OutFile "${SETUP_EXE}"
 InstallDir "$LOCALAPPDATA\Programs\EITS"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
-VIProductVersion "0.1.0.0"
+VIProductVersion "${NUMERIC_FILE_VERSION}"
 VIAddVersionKey "ProductName" "${PRODUCT}"
 VIAddVersionKey "FileDescription" "Enterprise IT Simulator Setup"
-VIAddVersionKey "ProductVersion" "0.1.0"
-VIAddVersionKey "FileVersion" "0.1.0.0"
+VIAddVersionKey "ProductVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey "FileVersion" "${NUMERIC_FILE_VERSION}"
 VIAddVersionKey "LegalCopyright" "EITS project"
 !define MUI_ICON "../src/Eits.Desktop/Assets/eits.ico"
 !define MUI_UNICON "../src/Eits.Desktop/Assets/eits.ico"
@@ -65,7 +71,7 @@ Section "Enterprise IT Simulator"
   CreateShortCut "$SMPROGRAMS\Enterprise IT Simulator\Enterprise IT Simulator.lnk" "$INSTDIR\EITS.exe"
   CreateShortCut "$SMPROGRAMS\Enterprise IT Simulator\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
   WriteRegStr HKCU "${APP_KEY}" "DisplayName" "${PRODUCT}"
-  WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "0.1.0"
+  WriteRegStr HKCU "${APP_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
   WriteRegStr HKCU "${APP_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${APP_KEY}" "DisplayIcon" "$INSTDIR\EITS.exe"
   WriteRegStr HKCU "${APP_KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
