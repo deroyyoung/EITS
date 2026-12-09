@@ -254,8 +254,10 @@
                 <ComboBoxItem Content="Local account"/><ComboBoxItem x:Name="DomainOption" Content="Domain account"/>
               </ComboBox>
               <TextBlock x:Name="LoginHint" TextWrapping="Wrap" Margin="0,8"/>
-              <TextBox x:Name="DriveUser" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
-              <PasswordBox x:Name="DrivePassword" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
+              <TextBlock x:Name="PcLoginUserLabel" Text="Lab username" Margin="0,0,0,3"/>
+              <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
+              <TextBlock x:Name="PcLoginPasswordLabel" Text="Lab password" Margin="0,0,0,3"/>
+              <PasswordBox x:Name="DrivePassword" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginPasswordLabel}" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
                  Background="{StaticResource Raised}" Foreground="{StaticResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
               <Button x:Name="DriveSignIn" Content="Sign in" Click="DriveSignInClick" Style="{StaticResource Primary}" HorizontalAlignment="Stretch"/>
               <TextBlock x:Name="LoginFeedback" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -277,10 +279,14 @@
             PreviewKeyDown="DnsApprovalKey" KeyboardNavigation.TabNavigation="Cycle"
             AutomationProperties.Name="Simulated User Account Control">
       <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16">
-        <Border Background="#F5F8FD" TextElement.Foreground="#152942" BorderBrush="#93ABC9" BorderThickness="1"
+        <Border x:Name="PcDnsApprovalCard" Background="#F5F8FD" BorderBrush="#93ABC9" BorderThickness="1"
                 Padding="18" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Border.Resources>
+            <!-- The app’s default TextBlock style is light-on-dark; override it on this light card. -->
+            <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#152942"/></Style>
+          </Border.Resources>
           <StackPanel>
-            <TextBlock Text="User Account Control" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock x:Name="DnsApprovalTitle" Text="User Account Control" FontSize="17" FontWeight="SemiBold"/>
             <TextBlock Text="Allow this DNS change on the simulated PC?" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,4"/>
             <TextBlock x:Name="PendingDnsSummary" TextWrapping="Wrap" Margin="0,0,0,4"/>
             <TextBlock Text="Use this lab PC’s local administrator account. This changes neither your sign-in nor your real computer."
@@ -294,10 +300,14 @@
             <TextBlock x:Name="DnsApprovalError" Foreground="#A12425" TextWrapping="Wrap" Margin="0,0,0,6"
                        AutomationProperties.LiveSetting="Polite"/>
             <WrapPanel HorizontalAlignment="Right">
-              <Button x:Name="DnsApprovalYes" Content="Yes" Click="ConfirmDnsApprovalClick"
-                      AutomationProperties.Name="Approve this DNS change" Background="#1D508C" Foreground="White"/>
-              <Button x:Name="DnsApprovalNo" Content="No" Click="CancelDnsApprovalClick"
-                      AutomationProperties.Name="Cancel this DNS change" Background="#E8EEF7" Foreground="#152942" BorderBrush="#58769B"/>
+              <Button x:Name="DnsApprovalYes" Click="ConfirmDnsApprovalClick"
+                      AutomationProperties.Name="Approve this DNS change" Background="#1D508C">
+                <TextBlock Text="Yes" Foreground="White"/>
+              </Button>
+              <Button x:Name="DnsApprovalNo" Click="CancelDnsApprovalClick"
+                      AutomationProperties.Name="Cancel this DNS change" Background="#E8EEF7" BorderBrush="#58769B">
+                <TextBlock Text="No" Foreground="#152942"/>
+              </Button>
             </WrapPanel>
           </StackPanel>
         </Border>

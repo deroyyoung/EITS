@@ -4,10 +4,10 @@ Tracks [#74](https://github.com/deroyyoung/EITS/issues/74) and the [33-screen tr
 
 ## Evidence and priority
 
-- **Current integration:** latest [#138](https://github.com/deroyyoung/EITS/pull/138) head `8aac19b` applied on `main` `1f3c671`. The two source commits only change the topology view, its smoke check, and the traceability rows. Latest source preserves the dark header.
+- **Current integration:** [#138](https://github.com/deroyyoung/EITS/pull/138) landed as `a26da01`. Focused native Windows checks at actual 150% verified that the canvas Fit, toolbar, Address Plan, Grade, and tour spotlight remained usable. This does not verify every topology action or both scales on a release installer.
 - **Prior automated Windows baseline:** [#124](https://github.com/deroyyoung/EITS/pull/124) passed 135/135 tests, Release build, install, WPF startup and uninstall on exact candidate `06f00aae` ([run 48228308999](https://github.com/deroyyoung/EITS/actions/runs/48228308999)). This includes the PC Ethernet/IPv4 and one-shot approval flow (P07/P08), Server Share/NTFS dialogs (S09), and in-app routing walkthrough (A10). It did not include #138.
-- **Prior partial visual evidence:** at 100% on the previous installer, the roughly 730-pixel restored topology clipped Address Plan and Trace; a maximized 1280×800 display showed the toolbar and allowed First Steps and Grade with Address Plan open. None of this signs off the new candidate or 150%.
-- **Run first when the disposable VM is ready:** A01–A04 and A10 at 100% and 150%, including both restored and maximized windows. Then verify newly integrated P07/P08 and S09, sign-in/permissions, and the rest of the matrix below. S06 remains an implementation gap unless the approved wizard or an explicitly accepted replacement is present.
+- **Additional focused native evidence:** [#172](https://github.com/deroyyoung/EITS/pull/172) verified centering of Locked and Other user at 100% and 150%. At 150%, selected checks covered the joined-PC sign-in, Server Manager, DNS New Host, populated DHCP and ADUC views, with a Narrator spot check on DHCP. [#171](https://github.com/deroyyoung/EITS/pull/171) corrected PC sign-in labels and DNS approval contrast. [#173](https://github.com/deroyyoung/EITS/pull/173) verified that both permission actions and Close work in a short window. These were focused checks, not full baseline sign-off.
+- **Remaining checks:** verify untested keyboard and Narrator paths, other scales and layouts where not already covered, and the remaining screens in the matrix. S06 remains an implementation gap unless the approved wizard or an explicitly accepted replacement is present.
 
 ## Setup and record
 

@@ -1,0 +1,1 @@
+- `EITS-Setup-1.0.0-beta.1-x64.exe`

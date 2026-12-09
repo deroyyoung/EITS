@@ -169,7 +169,8 @@
         </DockPanel>
       </Border>
       <Grid Grid.Column="1">
-        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="230" MinHeight="120"/></Grid.RowDefinitions>
+        <!-- Give the canvas most of the available height, even on a short high-DPI display. -->
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="0.38*" MinHeight="120"/></Grid.RowDefinitions>
         <Grid x:Name="CanvasHost">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel Grid.Row="0" Background="#0D1522">
