@@ -5,6 +5,7 @@ param(
     [Parameter(Mandatory=$true)][string]$TargetSetup,
     [Parameter(Mandatory=$true)][ValidatePattern('^[A-Fa-f0-9]{64}$')][string]$TargetSha256,
     [Parameter(Mandatory=$true)][string]$LabFixture,
+    [string]$TargetPayloadDirectory,
     [switch]$DisposableWindowsProfile
 )
 Set-StrictMode -Version Latest
@@ -50,13 +51,48 @@ function Get-Digest([string]$File) { (Get-FileHash -LiteralPath $File -Algorithm
 function Assert-InstallState {
     $metadata = Get-ItemProperty -LiteralPath $Registry
     if ($metadata.InstallLocation -ine $Root -or
+        !(Test-Path -LiteralPath (Join-Path $Root 'Uninstall.exe') -PathType Leaf) -or
         !(Test-Path -LiteralPath (Join-Path $Programs 'Enterprise IT Simulator.lnk') -PathType Leaf) -or
         !(Test-Path -LiteralPath (Join-Path $Programs 'Uninstall.lnk') -PathType Leaf)) {
-        throw 'Expected per-user metadata and shortcuts are missing.'
+        throw 'Expected per-user install metadata, uninstaller, or shortcuts are missing.'
     }
+}
+# When supplied, use the clean win-x64 publish folder that produced the target
+# installer. It does not contain NSIS's generated uninstaller.
+function Get-PayloadPaths([string]$Directory) {
+    $prefix = $Directory.TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+    Get-ChildItem -LiteralPath $Directory -File -Force -Recurse | ForEach-Object {
+        $_.FullName.Substring($prefix.Length)
+    }
+}
+function Assert-TargetPayload([string[]]$Expected) {
+    $ordinal = [StringComparer]::OrdinalIgnoreCase
+    $expectedPaths = [Collections.Generic.HashSet[string]]::new($Expected, $ordinal)
+    $installed = @(Get-PayloadPaths $Root | Where-Object { !$ordinal.Equals($_, 'Uninstall.exe') })
+    $installedPaths = [Collections.Generic.HashSet[string]]::new([string[]]$installed, $ordinal)
+    $missing = @($Expected | Where-Object { !$installedPaths.Contains($_) })
+    $unexpected = @($installed | Where-Object { !$expectedPaths.Contains($_) })
+    if ($missing.Count -or $unexpected.Count) {
+        throw "Installed target payload mismatch. Missing: [$($missing -join ', ')]. Unexpected: [$($unexpected -join ', ')]."
+    }
+}
+function Assert-RemovedInstallState {
+    $leftovers = @(@($Root, $Programs, $Registry) | Where-Object { Test-Path -LiteralPath $_ })
+    if ($leftovers.Count) { throw "EITS left installed state after uninstall: $($leftovers -join '; ')" }
 }
 function Assert-Fixture([string]$Fixture, [string]$Digest) {
     if ((Get-Digest $Fixture) -ine $Digest) { throw 'The saved lab fixture changed during the upgrade test.' }
+}
+
+$expectedPayload = @()
+if ($TargetPayloadDirectory) {
+    $payloadDirectory = Get-Item -LiteralPath $TargetPayloadDirectory
+    if ($payloadDirectory -isnot [IO.DirectoryInfo]) { throw 'TargetPayloadDirectory must be the target Windows publish directory.' }
+    $expectedPayload = @(Get-PayloadPaths $payloadDirectory.FullName)
+    $paths = [Collections.Generic.HashSet[string]]::new([string[]]$expectedPayload, [StringComparer]::OrdinalIgnoreCase)
+    if (!$paths.Contains('EITS.exe') -or !$paths.Contains('EITS.dll') -or $paths.Contains('Uninstall.exe')) {
+        throw 'TargetPayloadDirectory must contain EITS.exe and EITS.dll, and must not contain a generated Uninstall.exe.'
+    }
 }
 
 $Staging = Join-Path ([IO.Path]::GetTempPath()) ('eits-upgrade-' + [Guid]::NewGuid().ToString('N'))
@@ -87,6 +123,7 @@ try {
     Invoke-Nsis $new
     Assert-InstallState
     if ((Get-Digest $assembly) -ieq $baselineDll) { throw 'The installed EITS assembly was not replaced.' }
+    if ($TargetPayloadDirectory) { Assert-TargetPayload $expectedPayload }
     Invoke-Checked $exe '--smoke' 45
     Assert-Fixture $lab $labHash
 } finally {
@@ -99,10 +136,7 @@ try {
         Remove-Item -LiteralPath $Staging -Recurse -Force
     }
 }
-if ((Test-Path -LiteralPath (Join-Path $Root 'EITS.exe')) -or
-    (Test-Path -LiteralPath $Registry) -or
-    (Test-Path -LiteralPath (Join-Path $Programs 'Enterprise IT Simulator.lnk')) -or
-    (Test-Path -LiteralPath (Join-Path $Programs 'Uninstall.lnk'))) {
-    throw 'EITS left installed state after uninstall.'
-}
-Write-Output 'PASS baseline install, in-place upgrade, both WPF smoke runs, fixture byte preservation, and uninstall'
+Assert-RemovedInstallState
+if ($TargetPayloadDirectory) { Write-Output 'PASS installed target file list matches the target publish payload' }
+else { Write-Output 'SKIP target payload inventory: no TargetPayloadDirectory supplied' }
+Write-Output 'PASS baseline install, in-place upgrade, both WPF smoke runs, fixture byte preservation, and complete uninstall'
