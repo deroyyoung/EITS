@@ -35,7 +35,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 | **Dashboard** | See the local server's network settings and role tiles (**Active Directory**, **DNS Server**, **DHCP Server**, **File and Storage Services**). **Add roles** opens DNS or DHCP configuration, or promotes the server to a new lab domain (**Promote server**). |
 | **DNS** | Shows this server's IPv4 address, **Enable DNS**, the record list, and **New Host**. Enter a DNS name and choose **A** for IPv4 or **AAAA** for IPv6. **Cancel** discards the draft. Local administrators, **Domain Admins**, and **Dns Admins** can add records; refused or invalid changes leave the list unchanged. The simulated server console still supports `dns add` with either address family. |
 | **DHCP** | List scopes; select one to edit or click **New scope**. Fields: **First IPv4**, **Last IPv4**, **IPv4 prefix or mask**, **Default gateway (optional)**, **DNS server (optional)**; **Apply scope**. |
-| **File Shares** | **Create share**; set Read allow/deny for a user or group on the **Share** and **NTFS** lists (**Set Share permission**, **Set NTFS permission**). |
+| **File Shares** | **New share…** creates a share with empty permission lists. In **Permissions…**, choose an existing share and set Read allow/deny for a user or group separately with **Set Share permission** and **Set NTFS permission**. |
 | **Drive Policy** | Save an OU-linked mapped drive: **Policy name**, **Target organizational unit (OU)**, **Drive letter**, **Simulated share path** → **Save drive policy**. |
 | **Console** | Simulated PowerShell-style and CMD commands for this server. |
 | **Events** | This lab's event log. |
@@ -56,7 +56,7 @@ A/AAAA records only. Clients use the DNS server in their own settings (static or
 - Not modelled: lease expiry and renewal timing, exclusions, option 82, failover, authorization.
 
 ## File shares and permissions
-A share has two lists, **Share** and **NTFS**. Access needs an Allow on both and is blocked by a Deny on either (deny wins). Rights are Read and Write. Principals are users, groups or `Everyone`. Test from a client with `net use \\SRV01\Sales [read|write]`, the inspector **Check file share access**, or the PC's File Explorer mapped drives.
+A share has two lists, **Share** and **NTFS**. A refused change opens **Access is denied** and leaves both lists unchanged. These are lab-only shares, not folders on your computer. Access needs an Allow on both and is blocked by a Deny on either (deny wins). Rights are Read and Write. Principals are users, groups or `Everyone`. Test from a client with `net use \\SRV01\Sales [read|write]`, the inspector **Check file share access**, or the PC's File Explorer mapped drives.
 
 ## Group Policy
 Two kinds exist in 0.1.0:

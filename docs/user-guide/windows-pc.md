@@ -34,13 +34,13 @@ Enter a lab IP or DNS name (`http://10.77.30.10/`, `http://portal.corp.test/`) a
 Enter the mail server (IP or lab DNS name), **To**, **Subject**, **Message**, then **Send lab mail**; **Refresh inbox** shows newest first. A server administrator must assign this PC a mailbox first.
 
 ## Control Panel
-**Control Panel → Network settings** shows **IPv4**, prefix and gateway (read-only; change those on the topology) and **Simulated DNS server**. **Apply** is enabled for a local `administrator` or a **Domain Admins** member. Standard accounts and **Dns Admins** can view the settings but cannot change the adapter’s DNS.
+**Start → Control Panel** opens **Network Connections**. Select **Ethernet0 → Properties** to see **Internet Protocol Version 4 (TCP/IPv4) Properties**. The address, subnet mask, and default gateway are read-only: change them on the topology or renew the DHCP lease. **OK** saves **Preferred DNS server** only for a local `administrator` or **Domain Admins** member. For standard accounts and **Dns Admins**, ordinary **OK** stays disabled. **Request administrator approval…** opens a simulated User Account Control prompt for just that DNS edit. The local lab administrator can enter `administrator`, `.\administrator`, or `<PC>\administrator` and the lab password, then choose **Yes**. It saves only the displayed DNS edit, keeps the original account signed in, and grants no additional permissions. **No**, **Esc**, or rejected credentials save nothing. These controls never change the real computer. **Cancel** or **Esc** in the IPv4 dialog discards edits that were not saved.
 
 ## Compared with real Windows 11
 | EITS | Real Windows 11 |
 | --- | --- |
 | Terminal | **Windows Terminal** / Command Prompt (only listed commands) |
-| Control Panel → Simulated DNS server | **Settings → Network & internet → Ethernet → DNS server assignment → Edit**, or `ncpa.cpl` → IPv4 properties |
+| Ethernet0 → IPv4 Properties → Preferred DNS server | **Settings → Network & internet → Ethernet → DNS server assignment → Edit**, or `ncpa.cpl` → IPv4 properties |
 | `join corp.test` | **Settings → System → About → Domain or workgroup**, `Add-Computer -DomainName corp.test` |
 | Mapped network drives | File Explorer → **This PC**, drives from Group Policy Preferences, `net use` |
 | Sign in with Domain account | Sign-in screen → **Other user** → `CORP\user` |
