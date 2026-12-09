@@ -103,6 +103,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("seeded fault preview: same seed gives the same repairable fault, the source is never changed or overwritten, and No Hints reveals no fix",SeededFaultPreview),
     ("VLSM planner: prefix boundaries, /31 and /32, non-overlap with full coverage, the capacity rule, stable output and all-or-nothing failures",VlsmPlannerCore),
     ("LACP lab: passive/passive fault, bundle and connectivity before, during and after a member failure, saved and variants",LacpMemberFailureLab),
     ("VLAN trunk lab: mode and allowed-list faults, every quoted output, save/reload/reopen and variants",VlanTrunkLab),
@@ -4517,6 +4518,123 @@ static string RepoFile(string relative)
         if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,relative);
     throw new FileNotFoundException("EITS.sln not found above the test binary.",relative);
 }
+static LabState SeedSourceLab()
+{
+    // A small healthy Lab Builder lab: router-on-a-stick, Staff VLAN 10 with two PCs, server VLAN 20, every goal passing.
+    var lab=new LabState{Name="Seed source"};
+    Device Add(DeviceKind k,string name,double x){var d=lab.Add(k,x,100);d.Name=name;return d;}
+    var rtr=Add(DeviceKind.Router,"RTR01",100);var sw=Add(DeviceKind.Switch,"SW01",300);
+    var srv=Add(DeviceKind.Server,"SRV01",500);var pc1=Add(DeviceKind.Computer,"PC01",700);var pc2=Add(DeviceKind.Computer,"PC02",900);
+    lab.Connect(rtr,sw);lab.Connect(sw,srv);lab.Connect(sw,pc1);lab.Connect(sw,pc2);
+    var sc=new SwitchConsole(lab,sw);
+    foreach(var x in new[]{"enable","configure terminal","interface Gi1/0/1","switchport trunk allowed vlan 10,20","interface Gi1/0/2","switchport access vlan 20","interface Gi1/0/3","switchport access vlan 10","interface Gi1/0/4","switchport access vlan 10","end"})T(sc.Execute(x).Succeeded,x);
+    RCli(lab,rtr,"enable","configure terminal","interface Gi0/0.10","encapsulation dot1q 10","ip address 10.10.10.1 255.255.255.0","interface Gi0/0.20","encapsulation dot1q 20","ip address 10.10.20.1 255.255.255.0","end");
+    srv.Network=new(){IPv4="10.10.20.10",Prefix4=24,Gateway4="10.10.20.1"};
+    pc1.Network=new(){IPv4="10.10.10.21",Prefix4=24,Gateway4="10.10.10.1"};
+    pc2.Network=new(){IPv4="10.10.10.22",Prefix4=24,Gateway4="10.10.10.1"};
+    LabBuilder.Apply(lab,new CustomLab("Seed source","Healthy baseline.",[new(GoalKind.ReachIPv4,pc1.Id,srv.Id),new(GoalKind.ReachIPv4,pc2.Id,srv.Id)],["Author hint that must not leak."]));
+    T(LabBuilder.Grade(lab,lab.CustomExercise!).All(g=>g.Pass));
+    return Persistence.Decode(Persistence.Encode(lab));
+}
+static void SeededFaultPreview()
+{
+    var src=SeedSourceLab();
+    var original=Persistence.Encode(src);
+    bool AllPass(LabState l)=>LabBuilder.Grade(l,l.CustomExercise!).All(g=>g.Pass);
+    string Bare(LabState l){var c=Persistence.Decode(Persistence.Encode(l));c.CustomExercise=null;c.Name="";return Persistence.Encode(c);}
+
+    // Every compatible candidate breaks a goal and is repairable; the order is fixed.
+    var candidates=SeededFaults.Candidates(src);
+    T(candidates.Count==11,string.Join("\n",candidates.Select(c=>c.Summary)));
+    T(new[]{SeededFaults.Cable,SeededFaults.Shutdown,SeededFaults.Gateway,SeededFaults.Vlan}.All(t=>candidates.Any(c=>c.Template==t)));
+    T(candidates.SequenceEqual(SeededFaults.Candidates(Persistence.Decode(original))));
+
+    var seen=new HashSet<string>();
+    for(int seed=0;seed<64;seed++)
+    {
+        var a=SeededFaults.Generate(src,seed,true);
+        var b=SeededFaults.Generate(Persistence.Decode(original),seed,true);
+        // Same source and seed: the same fault, key and learner file.
+        T(a.Key==b.Key&&Persistence.Encode(a.Learner)==Persistence.Encode(b.Learner),$"seed {seed}");
+        T(a.Key.Seed==seed&&candidates.Contains(a.Key with{Seed=-1}));
+        seen.Add(a.Key.Summary);
+        // The learner copy has a fault, a valid exercise, no events, and no author hints; the key repairs it, also after reopen.
+        var learner=a.Learner;
+        T(!AllPass(learner)&&learner.Events.Count==0&&LabBuilder.Valid(learner.CustomExercise)&&learner.CustomExercise!.Hints.Count==2);
+        T(!Persistence.Encode(learner).Contains("Author hint")&&!Persistence.Encode(learner).Contains(a.Key.Template)&&!Persistence.Encode(learner).Contains("Seed\""));
+        var reopened=Persistence.Decode(Persistence.Encode(learner));
+        SeededFaults.Repair(learner,a.Key);SeededFaults.Repair(reopened,a.Key);
+        T(AllPass(learner)&&AllPass(reopened),a.Key.Summary);
+        // No Hints is the same faulted lab and ticket with no hints at all; neither ticket nor hints give the repair value.
+        var plain=SeededFaults.Generate(src,seed,false).Learner;
+        T(plain.CustomExercise!.Hints.Count==0&&plain.CustomExercise.Ticket==a.Learner.CustomExercise!.Ticket);
+        T(Bare(plain)==Bare(SeededFaults.Generate(src,seed,true).Learner),$"seed {seed}");
+        var shown=plain.CustomExercise.Ticket+string.Join(" ",a.Learner.CustomExercise!.Hints);
+        T(!shown.Contains(a.Key.Summary)&&!shown.Contains(a.Key.Repair)&&!shown.Contains(SeededFaults.Gateway)&&!shown.Contains("seed",StringComparison.OrdinalIgnoreCase));
+        if(a.Key.Template==SeededFaults.Gateway)T(!shown.Contains(a.Key.Original),shown);
+    }
+    // Seeds spread over the candidates, and the source was only read.
+    T(seen.Count>=9,seen.Count.ToString());
+    T(Persistence.Encode(src)==original);
+
+    // Pinned seeds: changing the candidate order or the seed mix would silently change published tickets.
+    var pinned=Enumerable.Range(0,4).Select(s=>SeededFaults.Generate(src,s,false).Key.Summary).ToArray();
+    T(pinned.SequenceEqual(new[]{"SW01 Gi1/0/2 (to SRV01) is in access VLAN 10 instead of VLAN 20.","SW01 Gi1/0/2 (to SRV01) is in access VLAN 10 instead of VLAN 20.","The SW01–PC01 cable is disconnected.","The RTR01–SW01 cable is disconnected."}),string.Join("|",pinned));
+
+    // Refusals: a negative seed, a lab without goals, a lab whose goals do not all pass.
+    T(Rejected(()=>SeededFaults.Generate(src,-1,true))=="Enter a seed of 0 or more.");
+    var bare=Persistence.Decode(original);bare.CustomExercise=null;
+    T(Rejected(()=>SeededFaults.Generate(bare,0,true))=="Open a Lab Builder lab with goals first.");
+    var broken=Persistence.Decode(original);broken.Links[0].Enabled=false;
+    T(Rejected(()=>SeededFaults.Generate(broken,0,true))=="Generate from a healthy lab: every goal must pass before a fault is added.");
+
+    // Files: never the source, never an existing file; a new file gets exactly the generated copy.
+    var dir=Path.Combine(Path.GetTempPath(),$"eits-seed-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var source=Path.Combine(dir,"source.eits.json");var saved=Path.Combine(dir,"learner.eits.json");
+        Persistence.Write(source,src);File.WriteAllText(saved,"saved learner work");
+        var bytes=File.ReadAllBytes(source);
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,Path.Combine(dir,".","source.eits.json"),5,true))=="Choose a new file: a generated copy never replaces its source lab.");
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,saved,5,true))=="That file already exists. Choose a new name: a generated copy never overwrites a saved lab.");
+        T(File.ReadAllText(saved)=="saved learner work");
+        var fresh=Path.Combine(dir,"seed5.eits.json");
+        var key=SeededFaults.WriteLearnerCopy(source,fresh,5,true);
+        T(key==SeededFaults.Generate(src,5,true).Key&&File.ReadAllText(fresh)==Persistence.Encode(SeededFaults.Generate(src,5,true).Learner));
+        T(File.ReadAllBytes(source).SequenceEqual(bytes));
+
+        // Race: a competing writer creates the destination after the early check, while the copy is being written. The final
+        // rename refuses it, the competitor's file is untouched, and no temporary file is left. Deterministic: the seam runs
+        // between writing the temporary file and the rename.
+        string[] Temps()=>Directory.GetFiles(dir,"*.tmp");
+        var raced=Path.Combine(dir,"raced.eits.json");
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,raced,5,true,()=>{T(Temps().Length==1);File.WriteAllText(raced,"competing writer");}))
+            =="That file already exists. Choose a new name: a generated copy never overwrites a saved lab.");
+        Eq("competing writer",File.ReadAllText(raced));Eq(0,Temps().Length);
+        // The same race with a folder created at the destination.
+        var folder=Path.Combine(dir,"folder.eits.json");
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,folder,5,true,()=>Directory.CreateDirectory(folder)))!=null);
+        T(Directory.Exists(folder)&&Directory.GetFileSystemEntries(folder).Length==0);Eq(0,Temps().Length);
+        // A failure before the rename (here a crash in the seam) publishes nothing and still cleans up.
+        var crashed=Path.Combine(dir,"crashed.eits.json");
+        try{SeededFaults.WriteLearnerCopy(source,crashed,5,true,()=>throw new IOException("disk full"));T(false,"expected IOException");}
+        catch(IOException e){Eq("disk full",e.Message);}
+        T(!File.Exists(crashed));Eq(0,Temps().Length);
+        // Persistence.WriteNew directly: refuses an existing file or folder, keeps other files' temporaries, writes a new file.
+        var other=Path.Combine(dir,"someone-else.tmp");File.WriteAllText(other,"not ours");
+        T(Rejected(()=>Persistence.WriteNew(saved,src))=="That file already exists. Choose a new name.");
+        Eq("saved learner work",File.ReadAllText(saved));
+        T(Rejected(()=>Persistence.WriteNew(folder,src,"taken"))=="taken");
+        var made=Path.Combine(dir,"new.eits.json");Persistence.WriteNew(made,src);
+        Eq(original,File.ReadAllText(made));
+        T(Temps().SequenceEqual([other])&&File.ReadAllText(other)=="not ours");
+        // Plain Save still replaces its own file (the desktop's Save), so only generated copies take the no-overwrite path.
+        Persistence.Write(made,src);Eq(original,File.ReadAllText(made));
+    }
+    finally{Directory.Delete(dir,true);}
+}
+
 static void EnterpriseCapstoneBaseline()
 {
     var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-baseline.eits.json"));
