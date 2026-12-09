@@ -14,6 +14,7 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `ping <IP|device>` / `Test-Connection <…>` | Simulated ICMP test with the forward and return path |
 | `tracert [-d] [-h maximum_hops] <IP|device>` | Per-hop simulated traceroute: time exceeded from each router, unreachable reports and timeouts ([details](troubleshooting-tools.md#tracert)) |
 | `getmac` | Simulated adapter MAC addresses |
+| `snmpget -v2c -c <community> <router> <oid>` / `snmpwalk -v2c -c <community> <router> [oid]` | Read-only SNMP query to a lab router (see [Routers](routers.md#snmp-read-only)) |
 | `arp -a` | Learned IPv4 neighbours |
 | `nslookup <name> [server]` / `Resolve-DnsName <name> [-Server <address>]` | Query the device's configured DNS server, or the named one. [Reading the result](troubleshooting-tools.md#reading-nslookup) |
 | `whoami` | Signed-in user |
@@ -39,6 +40,7 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `dhcp reserve <IPv4> <client>` | Reserve a pool address for a device |
 | `dhcp remove <first IPv4>` / `get-dhcpserverv4scope` | Remove / list scopes |
 | `gpo link <name> <ou> <key> <value>` | Create and link a key/value policy |
+| `syslog` | Router Syslog messages this server collected, newest first |
 | `share add <name>` | Create a share |
 | `acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>` | Set a permission |
 

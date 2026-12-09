@@ -131,6 +131,8 @@ public partial class MainWindow : Window
     void Replace(LabState next,string? file)
     {
         pcSessions.Clear();
+        // Interactive labs use only elapsed time; smoke labs must stay on the deterministic manual clock.
+        if(!smokeMode)next.Clock.Timer=TimeProvider.System;
         lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
@@ -976,8 +978,8 @@ public partial class MainWindow : Window
         if(!Status.Text.Contains("valid PNG file",StringComparison.Ordinal))
             throw new InvalidOperationException("A malformed PNG did not report an import error.");
         Guard(()=>Persistence.Decode("{\"SchemaVersion\":9}"),showDialog:false);
-        if(!Status.Text.Contains("Unsupported lab version",StringComparison.Ordinal))
-            throw new InvalidOperationException("An invalid lab did not report a load error.");
+        if(!Status.Text.Contains("newer version of EITS",StringComparison.Ordinal))
+            throw new InvalidOperationException("A future-schema lab did not report the update instruction.");
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");
         Workbench.SelectedItem=ConsoleTab;

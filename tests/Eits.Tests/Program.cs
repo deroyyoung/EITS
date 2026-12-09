@@ -95,6 +95,16 @@ var tests = new (string Name,Action Test)[] {
     ("VRRP ARP entries and one-way segments",VrrpArpAndOneWaySegments),
     ("a VRRP virtual gateway enforces the master port inbound ACL before and after takeover",VrrpGatewayAppliesIngressAcl),
     ("VRRP with OSPF uplinks: backup takeover and preemptive restore, real hop addresses in tracert, save/reopen mid-failover, no tracking",VrrpOspfTakeoverAndRestore),
+    ("lab clock and NTP sync routers through the simulated path, fail closed and save only settings and lab time",NtpChain),
+    ("clock set, NTP commands and malformed NTP or lab time in lab files are rejected",NtpRejects),
+    ("routers send Syslog one way to lab servers with their own clock, filter by trap level and report drops",SyslogDelivery),
+    ("Syslog settings and collected messages save, reload from startup-config and reject malformed lab files",SyslogPersistence),
+    ("read-only SNMP answers lab PCs only with the right community over a working round trip",SnmpPolling),
+    ("SNMP dashboard reads leave ARP and port security untouched; console queries are real traffic",SnmpReadsDoNotCommit),
+    ("SNMP agent settings keep their case, save, reload from startup-config and reject malformed lab files",SnmpPersistence),
+    ("SNMP polls over OSPF-learned routes and through static NAT; startup-config and reload keep OSPF and the agent together",SnmpOverOspfAndNat),
+    ("Syslog crosses OSPF-learned routes, leaving router ospf mode logs CONFIG_I, and a collector behind static NAT sees the translated source",SyslogOverOspfAndNat),
+    ("NTP syncs over OSPF-learned routes; running-config, reload and save/reopen keep OSPF and NTP together",NtpOverOspf),
     ("tracert shows per-hop time exceeded, unreachable reports and timeouts",TracertHops),
     ("tracert handles firewalls and routing loops",TracertFirewallAndLoop),
     ("tracert probes stop where their TTL runs out and reach past 24 hops",TracertTtlLimits),
@@ -150,6 +160,8 @@ var tests = new (string Name,Action Test)[] {
     ("effective share/NTFS access, group allows, deny precedence",Shares),
     ("JSON round trip preserves cables, scopes, and directory, not sessions",RoundTrip),
     ("invalid files, schema, broken links, duplicate IDs rejected",InvalidFiles),
+    ("legacy 0.x lab files from five earlier builds open, keep every setting on save, reopen, grade and run as before",LegacyLabFixtures),
+    ("a newer lab schema or an unknown setting is refused with an update message and the file is left unchanged",FutureSchemaRefused),
     ("malformed enum, name, exercise and lease values rejected",MalformedImports),
     ("valid save with every enum value reopens unchanged",ValidImportRoundTrip),
     ("terminal history is bounded, restores drafts and skips credentials",TerminalHistorySafety),
@@ -1128,6 +1140,103 @@ static void RoundTrip()
         var w=new WindowsServices(copy);w.SignIn(copy.Find("PC01")!,"sales1","Demo-Sales-1");T(Exercises.Grade(copy).All(x=>x.Pass));
         copy.Name="Updated";Persistence.Write(file,copy);Eq("Updated",Persistence.Read(file).Name);
     }finally{File.Delete(file);}
+}
+static string LegacyLabFolder()
+{
+    for(var dir=new DirectoryInfo(AppContext.BaseDirectory);dir is not null;dir=dir.Parent)
+        if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,"tests","Eits.Tests","LegacyLabs");
+    throw new InvalidOperationException("EITS.sln not found above the test output folder.");
+}
+static void Keeps(System.Text.Json.Nodes.JsonNode? old,System.Text.Json.Nodes.JsonNode? now,string path)
+{
+    switch(old)
+    {
+        case System.Text.Json.Nodes.JsonObject o:
+            if(now is not System.Text.Json.Nodes.JsonObject n)throw new Exception($"{path} is no longer an object.");
+            foreach(var (key,value) in o){if(!n.ContainsKey(key))throw new Exception($"{path}.{key} was dropped on save.");Keeps(value,n[key],$"{path}.{key}");}
+            break;
+        case System.Text.Json.Nodes.JsonArray a:
+            if(now is not System.Text.Json.Nodes.JsonArray b||a.Count!=b.Count)throw new Exception($"{path} changed length on save.");
+            for(int i=0;i<a.Count;i++)Keeps(a[i],b[i],$"{path}[{i}]");
+            break;
+        default:
+            if(old?.ToJsonString()!=now?.ToJsonString())throw new Exception($"{path} changed on save: {old?.ToJsonString()} became {now?.ToJsonString()}.");
+            break;
+    }
+}
+static void LegacyLabFixtures()
+{
+    // Each file was written by that build's own Persistence before routing (OSPF, NAT) existed. The grade is the one that build gave the file.
+    var expected=new (string File,int Devices,string? Grade)[]{
+        ("2026-11-30-mvp-office-01-solved",3,"111000"),("2026-11-30-mvp-routing-01-solved",5,"111"),("2026-11-30-web-connectivity-01",4,"000"),
+        ("2026-12-01-services-01-solved",5,"111111"),("2026-12-05-services-01",5,"000001"),("2026-12-08-pre-routing-first-steps-01",2,"0000"),
+        ("2026-12-08-pre-routing-branch-outage",9,"110000"),("2026-12-08-pre-routing-dns-outage-01a",3,"1001"),("2026-12-08-pre-routing-sales-drive-solved",3,"11100"),
+        ("2026-12-08-pre-routing-switching-features",6,null)};
+    var folder=LegacyLabFolder();
+    Eq(expected.Length,Directory.GetFiles(folder,"*.eits.json").Length);
+    static string Lf(string text)=>text.Replace("\r\n","\n");
+    foreach(var (file,devices,grade) in expected)
+    {
+        var path=Path.Combine(folder,file+".eits.json");var original=File.ReadAllText(path);
+        var lab=Persistence.Read(path);
+        Eq(devices,lab.Devices.Count);
+        // Saving a legacy lab keeps every setting the old build wrote, with the same value. Later builds may add new settings with defaults.
+        var saved=Persistence.Encode(lab);
+        Keeps(System.Text.Json.Nodes.JsonNode.Parse(original),System.Text.Json.Nodes.JsonNode.Parse(saved),"$");
+        Eq(saved,Persistence.Encode(Persistence.Decode(saved)));
+        if(grade is not null)
+        {
+            Eq(grade,string.Concat(Exercises.Grade(lab).Select(g=>g.Pass?'1':'0')));
+            Eq(saved,Persistence.Encode(lab)); // Grading changes nothing.
+        }
+        // Save to a new file and reopen it, as the desktop does.
+        var copy=Path.Combine(Path.GetTempPath(),$"eits-legacy-{Guid.NewGuid():N}.eits.json");
+        try{Persistence.Write(copy,lab);Eq(Persistence.Encode(lab),Persistence.Encode(Persistence.Read(copy)));}
+        finally{File.Delete(copy);}
+        Eq(Lf(original),Lf(File.ReadAllText(path))); // Opening never rewrites the file.
+    }
+    // The switching lab still behaves as it did: EtherChannel, spanning tree, port security, router-on-a-stick, DHCP relay and DNS.
+    var sw=Persistence.Read(Path.Combine(folder,"2026-12-08-pre-routing-switching-features.eits.json"));
+    Device D(string name)=>sw.Find(name)!;
+    var shell=new LabShell(sw);
+    T(shell.Run(D("PC01"),"ping 10.10.20.10").StartsWith("PASS"),shell.Run(D("PC01"),"ping 10.10.20.10"));
+    Eq("files.branch.test → 10.10.20.10",shell.Run(D("PC01"),"nslookup files.branch.test"));
+    Eq("DHCP lease: 10.10.10.100",shell.Run(D("PC01"),"ipconfig /renew").Split('\n')[0]);
+    string Sw(string device,string command)=>new SwitchConsole(sw,D(device)).Execute(command).Text;
+    T(Sw("SW01","show etherchannel summary").Contains("Po1"),Sw("SW01","show etherchannel summary"));
+    T(Sw("SW01","show spanning-tree").Contains("This bridge is the root"),Sw("SW01","show spanning-tree"));
+    T(Sw("SW02","show port-security").Contains("Restrict"),Sw("SW02","show port-security"));
+    var startup=RShow(sw,D("RTR01"),"show startup-config");
+    T(startup.Contains("interface Gi0/0.10")&&startup.Contains("ip helper-address 10.10.20.10")&&!startup.Contains("router ospf"),startup);
+    T(RShow(sw,D("RTR01"),"show ip ospf").Contains("not"),RShow(sw,D("RTR01"),"show ip ospf"));
+    // New features can be added to a legacy lab, and the result saves and reopens.
+    RCli(sw,D("RTR01"),"enable","configure terminal","router ospf 1","network 10.10.0.0 0.0.255.255 area 0","end","copy running-config startup-config");
+    var upgraded=Persistence.Decode(Persistence.Encode(sw));
+    Eq(Persistence.Encode(sw),Persistence.Encode(upgraded));
+    T(RShow(upgraded,upgraded.Find("RTR01")!,"show startup-config").Contains("router ospf 1"));
+}
+static void FutureSchemaRefused()
+{
+    var text=Persistence.Encode(Exercises.Create(Exercises.Office));
+    string Refusal(string json){try{Persistence.Decode(json);}catch(InvalidDataException e){return e.Message;}throw new Exception("A future lab was accepted.");}
+    var newer=text.Replace("\"SchemaVersion\": 1","\"SchemaVersion\": 2");T(newer!=text);
+    Eq("This lab was saved by a newer version of EITS (lab schema 2). This version opens schema 1. Update EITS to open it; the file was not changed.",Refusal(newer));
+    // A newer schema is reported even when it also has settings this build does not know.
+    Eq(Refusal(newer),Refusal(newer.Replace("\"Name\": ","\"Holograms\": [], \"Name\": ")));
+    // Same schema number but an unknown setting, at the top level or inside a device: refused, not silently dropped on the next save.
+    var top=Refusal(text.Replace("\"SchemaVersion\": 1","\"SchemaVersion\": 1, \"Satellites\": 3"));
+    T(top.StartsWith("This lab has a setting this version of EITS does not know ($.Satellites)."),top);
+    var first=text.IndexOf("\"Devices\": [",StringComparison.Ordinal);var brace=text.IndexOf('{',first);
+    var nested=Refusal(text[..(brace+1)]+"\"Quantum\": true,"+text[(brace+1)..]);
+    T(nested.Contains("($.Devices[0].Quantum)")&&nested.Contains("Update EITS"),nested);
+    // Older or nonsensical numbers stay refused as before.
+    T(Refusal(text.Replace("\"SchemaVersion\": 1","\"SchemaVersion\": 0")).StartsWith("Unsupported lab version"));
+    Reject(()=>Persistence.Decode(text.Replace("\"SchemaVersion\": 1","\"SchemaVersion\": \"2\"")));
+    // The desktop opens files with Read; a refused file is left exactly as it was.
+    var path=Path.Combine(Path.GetTempPath(),$"eits-future-{Guid.NewGuid():N}.eits.json");
+    try{File.WriteAllText(path,newer);Reject(()=>Persistence.Read(path));Eq(newer,File.ReadAllText(path));}
+    finally{File.Delete(path);}
+    Eq(text,Persistence.Encode(Persistence.Decode(text)));
 }
 static void InvalidFiles()
 {
@@ -4325,14 +4434,16 @@ static void SmallOfficeStarterLab()
     T(!RShow(l,D(l,"RTR01"),"show ip nat translations").Contains("203.0.113.10"));
     T(D(l,"SRV01").Network.Gateway4=="");
 
-    // Saving an untouched copy keeps the file byte for byte; reopening keeps the fault and the grade.
-    // (The commands above add event log lines, so the byte comparison uses a fresh copy.)
+    // Save a fresh copy so the commands above do not add event log lines. The save may add fields
+    // with defaults (such as LabTime) but must retain every original value, including the fault.
     var copy=Path.GetTempFileName();
     try
     {
         Persistence.Write(copy,Open());
-        T(File.ReadAllText(copy)==File.ReadAllText(path),"save changed the starter file");
+        var saved=File.ReadAllText(copy);
+        Keeps(System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path)),System.Text.Json.Nodes.JsonNode.Parse(saved),"$");
         var reopened=Persistence.Read(copy);
+        Eq(saved,Persistence.Encode(reopened));
         T(!Cable(reopened,"RTR01","RTR03").Enabled&&Grades(reopened).SequenceEqual(start));
     }
     finally{File.Delete(copy);}
@@ -4403,6 +4514,580 @@ static void TracertTtlLimits()
     // With -h 25 the trace stops at router 25 without a timeout or unreachable report.
     var capped=Hops(new Traceroute(c).Run(host,"10.200.0.10",25));
     T(capped.Length==25&&capped[24]==" 25"+Ok+"10.100.23.2",string.Join("\n",capped));
+}
+static (LabState Lab,Device R1,Device R2,Device R3,FakeTime Time) NtpLab()
+{
+    var lab=new LabState();var time=new FakeTime();lab.Clock.Timer=time;
+    var r1=lab.Add(DeviceKind.Router,100,100);var r2=lab.Add(DeviceKind.Router,300,100);var r3=lab.Add(DeviceKind.Router,500,100);
+    lab.Connect(r1,r2);lab.Connect(r2,r3);
+    void Run(Device r,params string[] lines){var cli=new RouterConsole(lab,r);foreach(var l in lines)T(cli.Execute(l).Succeeded,$"{r.Name}: {l}: {cli.Execute(l).Text}");}
+    Run(r1,"enable","configure terminal","interface Gi0/0","ip address 10.0.12.1 255.255.255.0","end","configure terminal","ip route 10.0.23.0 255.255.255.0 10.0.12.2");
+    Run(r2,"enable","configure terminal","interface Gi0/0","ip address 10.0.12.2 255.255.255.0","interface Gi0/1","ip address 10.0.23.2 255.255.255.0");
+    Run(r3,"enable","configure terminal","interface Gi0/0","ip address 10.0.23.3 255.255.255.0");
+    return (lab,r1,r2,r3,time);
+}
+static string Ios(LabState lab,Device r,params string[] lines)
+{
+    var cli=new RouterConsole(lab,r);string last="";
+    T(cli.Execute("enable").Succeeded);
+    foreach(var l in lines.Where(l=>l!="enable")){var reply=cli.Execute(l);T(reply.Succeeded,$"{r.Name}: {l}: {reply.Text}");last=reply.Text;}
+    return last;
+}
+static void NtpOverOspf()
+{
+    var (lab,r1,r2,r3,_)=NtpLab();
+    const string Unsynced="Clock is unsynchronized, stratum 16, no reference clock";
+    Ios(lab,r1,"enable","configure terminal","no ip route 10.0.23.0 255.255.255.0 10.0.12.2");
+    Ios(lab,r1,"enable","clock set 08:30:00 1 March 2026","configure terminal","ntp master 3");
+    Ios(lab,r3,"enable","configure terminal","ntp server 10.0.12.1");
+    // No route between R3 and R1 yet, so NTP cannot reach the master.
+    Eq(Unsynced,Ios(lab,r3,"show ntp status"));
+    foreach(var(r,id)in new[]{(r1,"1.1.1.1"),(r2,"2.2.2.2"),(r3,"3.3.3.3")})
+        Ios(lab,r,"enable","configure terminal","router ospf 1",$"router-id {id}","network 10.0.0.0 0.255.255.255 area 0","end");
+    T(Ios(lab,r3,"show ip route").Contains("O  10.0.12.0/24"),Ios(lab,r3,"show ip route"));
+    Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(lab,r3,"show ntp status"));
+    Eq("08:30:00.000 UTC Sun Mar 1 2026",Ios(lab,r3,"show clock"));
+    var running=Ios(lab,r3,"show running-config");
+    T(running.Contains("router ospf 1")&&running.Contains("ntp server 10.0.12.1"),running);
+    // Startup config holds both; removing both and reloading brings both back, and the clock syncs again.
+    Ios(lab,r3,"copy running-config startup-config");
+    var startup=Ios(lab,r3,"show startup-config");
+    T(startup.Contains("router ospf 1")&&startup.Contains("ntp server 10.0.12.1"),startup);
+    Ios(lab,r3,"enable","configure terminal","no ntp server 10.0.12.1","no router ospf 1","end");
+    Eq(Unsynced,Ios(lab,r3,"show ntp status"));
+    Ios(lab,r3,"enable","reload confirm");
+    Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(lab,r3,"show ntp status"));
+    // Losing the OSPF path loses the sync; save and reopen keeps OSPF and NTP settings together.
+    var back=Persistence.Decode(Persistence.Encode(lab));
+    Eq(Persistence.Encode(lab),Persistence.Encode(back));
+    var b3=back.Find(r3.Name)!;
+    Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(back,b3,"show ntp status"));
+    lab.Links.Single(k=>k.Has(r1.Id)).Enabled=false;
+    Eq(Unsynced,Ios(lab,r3,"show ntp status"));
+}
+static void NtpChain()
+{
+    var (lab,r1,r2,r3,time)=NtpLab();
+    Eq("*09:00:00.000 UTC Mon Jan 5 2026",Ios(lab,r1,"show clock"));
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r2,"show ntp status"));
+    Eq("No NTP servers are configured.",Ios(lab,r2,"show ntp associations"));
+    // R1 serves its own clock; R2 is one stratum below it; R3 is one stratum below R2.
+    Ios(lab,r1,"enable","clock set 08:30:00 1 March 2026","configure terminal","ntp master 3");
+    Ios(lab,r2,"enable","configure terminal","ntp server 10.0.12.1");
+    Ios(lab,r3,"enable","configure terminal","ntp server 10.0.23.2","ntp server 10.0.12.1");
+    Eq("Clock is synchronized, stratum 3, reference is 127.127.1.1",Ios(lab,r1,"show ntp status"));
+    Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(lab,r2,"show ntp status"));
+    Eq("08:30:00.000 UTC Sun Mar 1 2026",Ios(lab,r2,"show clock"));
+    Eq("Clock is synchronized, stratum 5, reference is 10.0.23.2",Ios(lab,r3,"show ntp status"));
+    var assoc=Ios(lab,r3,"show ntp associations");
+    T(assoc.Contains("*~10.0.23.2") && assoc.Contains(" ~10.0.12.1") && assoc.Contains(".INIT.") && assoc.Contains("EITS: 10.0.12.1:"),assoc);
+    // A route back to R1 gives R3 a lower-stratum server, which it prefers.
+    Ios(lab,r3,"configure terminal","ip route 10.0.12.0 255.255.255.0 10.0.23.2");
+    Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(lab,r3,"show ntp status"));
+    T(Ios(lab,r3,"show ntp associations").Contains("*~10.0.12.1         127.127.1.1       3"));
+    time.Advance(TimeSpan.FromSeconds(90));
+    Eq("08:31:30.000 UTC Sun Mar 1 2026",Ios(lab,r3,"show clock"));
+    Eq("*09:01:30.000 UTC Mon Jan 5 2026",new NetworkTime(lab).ShowClock(lab.Add(DeviceKind.Router,700,100)));
+    // A synchronized router keeps following NTP after clock set.
+    T(Ios(lab,r2,"clock set 23:00:00 1 Jan 2030").Contains("follows 10.0.12.1"));
+    Eq("08:31:30.000 UTC Sun Mar 1 2026",Ios(lab,r2,"show clock"));
+    // Failure: with R2's link to R1 down, R2 and R3 lose their source and show their own clocks again.
+    Ios(lab,r2,"configure terminal","interface Gi0/0","shutdown");
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r2,"show ntp status"));
+    Eq("*23:00:00.000 UTC Tue Jan 1 2030",Ios(lab,r2,"show clock"));
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r3,"show ntp status"));
+    Eq("*09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r3,"show clock"));
+    // Two clients that only poll each other never synchronize.
+    Ios(lab,r2,"configure terminal","ntp server 10.0.23.3");
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r2,"show ntp status"));
+    T(Ios(lab,r2,"show ntp associations").Contains("EITS: 10.0.23.3: RTR03 is not synchronized."));
+    Ios(lab,r2,"configure terminal","no ntp server 10.0.23.3","interface Gi0/0","no shutdown");
+    // A stratum 15 master cannot serve clients, since they would be stratum 16.
+    Ios(lab,r1,"configure terminal","ntp master 15");
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r2,"show ntp status"));
+    T(Ios(lab,r2,"show ntp associations").Contains("stratum 15"));
+    Ios(lab,r1,"configure terminal","ntp master 3");
+    // A firewall between a client and its server must allow NTP, not just ping.
+    {
+        var fl=new LabState();var f1=fl.Add(DeviceKind.Router,100,100);var fw=fl.Add(DeviceKind.Firewall,300,100);var f2=fl.Add(DeviceKind.Router,500,100);
+        var left=fl.Connect(f1,fw);var right=fl.Connect(fw,f2);
+        left.At(fw.Id).Network=new(){IPv4="10.1.1.254",Prefix4=24};right.At(fw.Id).Network=new(){IPv4="10.2.2.254",Prefix4=24};
+        Ios(fl,f1,"configure terminal","interface Gi0/0","ip address 10.1.1.1 255.255.255.0","exit","ip route 10.2.2.0 255.255.255.0 10.1.1.254","ntp master 2");
+        Ios(fl,f2,"configure terminal","interface Gi0/0","ip address 10.2.2.2 255.255.255.0","exit","ip route 10.1.1.0 255.255.255.0 10.2.2.254","ntp server 10.1.1.1");
+        fw.Rules.Add(new FirewallRule("*","*",Traffic.Icmp,true));
+        T(new NetworkEngine(fl).Send(f2,"10.1.1.1").Success);
+        Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(fl,f2,"show ntp status"));
+        T(Ios(fl,f2,"show ntp associations").Contains("EITS: 10.1.1.1: FW01"),Ios(fl,f2,"show ntp associations"));
+        fw.Rules.Add(new FirewallRule("*","*",Traffic.Ntp,true));
+        Eq("Clock is synchronized, stratum 3, reference is 10.1.1.1",Ios(fl,f2,"show ntp status"));
+    }
+
+    var running=Ios(lab,r1,"show running-config");
+    T(running.Contains("ntp master 3"),running);
+    Ios(lab,r1,"configure terminal","ntp master");
+    T(Ios(lab,r1,"show running-config").Contains("ntp master\n"));
+    T(Ios(lab,r3,"show running-config").Contains("ntp server 10.0.23.2\nntp server 10.0.12.1"));
+    // Startup-config keeps NTP settings and a reload clears the router's own clock offset.
+    Ios(lab,r1,"configure terminal","ntp master 3","end","copy running-config startup-config","configure terminal","no ntp master","end");
+    T(r1.Ntp is null);
+    Ios(lab,r1,"reload confirm");
+    Eq(3,r1.Ntp!.Master);
+    Eq("09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r2,"show clock"));
+
+    // Powering a router off and on, as the Inspector does, also starts its clock from the lab time again.
+    Ios(lab,r3,"clock set 14:30:00 1 Jan 2026");
+    Ios(lab,r3,"configure terminal","no ntp server 10.0.23.2","no ntp server 10.0.12.1");
+    Eq("*14:30:00.000 UTC Thu Jan 1 2026",Ios(lab,r3,"show clock"));
+    r3.Online=false;r3.Online=true;
+    Eq("*09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r3,"show clock"));
+    // Setting Online again while it is already on is not a power cycle.
+    Ios(lab,r3,"clock set 14:30:00 1 Jan 2026");r3.Online=true;
+    Eq("*14:30:00.000 UTC Thu Jan 1 2026",Ios(lab,r3,"show clock"));
+    // A master's clock set by hand is lost the same way, and its clients follow the lab time again.
+    Ios(lab,r1,"clock set 07:00:00 3 Jan 2026");Eq("07:00:00.000 UTC Sat Jan 3 2026",Ios(lab,r2,"show clock"));
+    r1.Online=false;r1.Online=true;
+    Eq("09:01:30.000 UTC Mon Jan 5 2026",Ios(lab,r2,"show clock"));
+    Ios(lab,r3,"configure terminal","ntp server 10.0.23.2","ntp server 10.0.12.1");
+    // Save and reopen: settings and the lab time survive; clocks set by hand do not.
+    Ios(lab,r1,"enable","clock set 07:00:00 2 Feb 2026");
+    time.Advance(TimeSpan.FromMinutes(10));
+    var path=Path.Combine(Path.GetTempPath(),$"eits-ntp-{Guid.NewGuid():N}.json");
+    try
+    {
+        Persistence.Write(path,lab);
+        var text=File.ReadAllText(path);
+        T(text.Contains("\"LabTime\": \"2026-01-05T09:11:30+00:00\""),text[..Math.Min(400,text.Length)]);
+        var reopened=Persistence.Read(path);var fresh=new FakeTime();reopened.Clock.Timer=fresh;
+        var o1=reopened.Get(r1.Id);var o3=reopened.Get(r3.Id);
+        Eq(3,o1.Ntp!.Master);Eq(2,o3.Ntp!.Servers.Count);
+        Eq("09:11:30.000 UTC Mon Jan 5 2026",Ios(reopened,o3,"show clock"));
+        Eq("Clock is synchronized, stratum 4, reference is 10.0.12.1",Ios(reopened,o3,"show ntp status"));
+        fresh.Advance(TimeSpan.FromSeconds(5));
+        Eq("09:11:35.000 UTC Mon Jan 5 2026",Ios(reopened,o1,"show clock"));
+    }
+    finally{File.Delete(path);}
+    // Labs saved before the lab clock existed start at the fixed lab epoch, not the host time.
+    var legacy=System.Text.RegularExpressions.Regex.Replace(Persistence.Encode(new LabState()),@",\s*""LabTime"": ""[^""]*""","");
+    T(!legacy.Contains("LabTime"));
+    Eq(LabClock.Epoch,Persistence.Decode(legacy).LabTime);
+}
+static void NtpRejects()
+{
+    var (lab,r1,r2,_,_)=NtpLab();
+    var cli=new RouterConsole(lab,r1);
+    T(!cli.Execute("clock set 10:00:00 1 March 2026").Succeeded);
+    T(cli.Execute("enable").Succeeded);
+    foreach(var bad in new[]{"clock set 24:00:00 1 March 2026","clock set 10:00 1 March 2026","clock set 10:00:00 31 February 2026",
+        "clock set 10:00:00 1 March 2036","clock set 10:00:00 1 Ma 2026","clock set 10:00:00 March March 2026","clock set 10:00:00 0 March 2026"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    T(cli.Execute("clock set 10:00:00 March 1 2026").Succeeded);
+    Eq("*10:00:00.000 UTC Sun Mar 1 2026",cli.Execute("show clock").Text);
+    T(!cli.Execute("ntp master").Succeeded);
+    T(cli.Execute("configure terminal").Succeeded);
+    foreach(var bad in new[]{"ntp master 0","ntp master 16","ntp master x","ntp server 224.0.0.1","ntp server 10.0.12.01","ntp server 2001:db8::1","no ntp server 10.0.12.9","no ntp master"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    foreach(var ok in new[]{"ntp server 10.0.12.2","ntp server 10.0.12.3","ntp server 10.0.12.4","ntp server 10.0.12.5","ntp server 10.0.12.5"})
+        T(cli.Execute(ok).Succeeded,ok);
+    T(!cli.Execute("ntp server 10.0.12.6").Succeeded);
+    Eq(4,r1.Ntp!.Servers.Count);
+    foreach(var ip in new[]{"2","3","4","5"})T(cli.Execute($"no ntp server 10.0.12.{ip}").Succeeded);
+    T(r1.Ntp is null);
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r1,"show ntp status"));
+    // A server address of the router itself never counts as a server.
+    Ios(lab,r1,"enable","configure terminal","ntp server 10.0.12.1");
+    T(Ios(lab,r1,"show ntp associations").Contains("own address"));
+    Eq("Clock is unsynchronized, stratum 16, no reference clock",Ios(lab,r1,"show ntp status"));
+
+    var good=Persistence.Encode(lab);
+    void Bad(Action<LabState> change){var copy=Persistence.Decode(good);change(copy);Reject(()=>Persistence.Decode(Persistence.Encode(copy)));}
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers.Add("10.0.12.1"));
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers[0]="10.0.12.01");
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers[0]="255.255.255.255");
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers[0]=null!);
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers=null!);
+    Bad(l=>l.Find("RTR01")!.Ntp!.Servers.AddRange(["10.0.0.2","10.0.0.3","10.0.0.4","10.0.0.5"]));
+    Bad(l=>l.Find("RTR01")!.Ntp=new());
+    Bad(l=>l.Find("RTR01")!.Ntp!.Master=0);
+    Bad(l=>l.Find("RTR01")!.Ntp!.Master=16);
+    Bad(l=>{var sw=l.Add(DeviceKind.Switch,50,50);sw.Ntp=new(){Master=3};});
+    Bad(l=>{var pc=l.Add(DeviceKind.Computer,50,50);pc.Ntp=new(){Servers=["10.0.12.1"]};});
+    Bad(l=>{var r=l.Find("RTR01")!;r.StartupConfig=new(r.Name,[],[],null,Ntp:new(){Master=99});});
+    Bad(l=>{var r=l.Find("RTR01")!;r.StartupConfig=new(r.Name,[],[],null,Ntp:new(){Servers=["1.1.1.1","1.1.1.1"]});});
+    var startup=Persistence.Decode(good);var sr=startup.Find("RTR01")!;sr.StartupConfig=new(sr.Name,[],[],null,Ntp:new(){Master=3});
+    Eq(3,Persistence.Decode(Persistence.Encode(startup)).Find("RTR01")!.StartupConfig!.Ntp!.Master);
+    foreach(var when in new[]{"1999-12-31T23:59:59+00:00","2100-01-01T00:00:00+00:00"})
+        Reject(()=>Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"",$"\"LabTime\": \"{when}\"")));
+    Reject(()=>Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": \"soon\"")));
+    Reject(()=>Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": null")));
+    Eq(new DateTimeOffset(2026,1,5,4,0,0,TimeSpan.Zero),Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": \"2026-01-05T09:00:00+05:00\"")).LabTime);
+}
+static (LabState Lab,Device R1,Device R2,Device R3,Device Srv) SyslogLab()
+{
+    var lab=new LabState();lab.Clock.Timer=new FakeTime();
+    var r1=lab.Add(DeviceKind.Router,100,100);var r2=lab.Add(DeviceKind.Router,300,100);var r3=lab.Add(DeviceKind.Router,500,100);
+    var srv=lab.Add(DeviceKind.Server,100,300);
+    lab.Connect(r1,srv);lab.Connect(r1,r2);lab.Connect(r2,r3);
+    // The server has no gateway, so nothing it sends can reach R2: Syslog must still arrive, since it is one way.
+    srv.Network=new(){IPv4="10.0.1.10",Prefix4=24};
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip address 10.0.1.1 255.255.255.0","interface Gi0/1","ip address 10.0.12.1 255.255.255.0");
+    Ios(lab,r2,"configure terminal","interface Gi0/0","ip address 10.0.12.2 255.255.255.0","interface Gi0/1","ip address 10.0.23.2 255.255.255.0","exit","ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    Ios(lab,r3,"configure terminal","interface Gi0/0","ip address 10.0.23.3 255.255.255.0");
+    return (lab,r1,r2,r3,srv);
+}
+static void SyslogOverOspfAndNat()
+{
+    var (lab,r1,r2,_,srv)=SyslogLab();var log=new Syslog(lab);
+    Ios(lab,r2,"configure terminal","no ip route 10.0.1.0 255.255.255.0 10.0.12.1","logging host 10.0.1.10","end");
+    Eq(0,log.Collected(srv).Count); // No route yet: dropped and counted.
+    T(Ios(lab,r2,"show logging").Contains("1 message lines dropped"));
+    Ios(lab,r1,"configure terminal","router ospf 1","network 10.0.0.0 0.255.255.255 area 0","passive-interface Gi0/0","end");
+    // Leaving router ospf mode with end is a console configuration, sent over the route OSPF just learned.
+    Ios(lab,r2,"configure terminal","router ospf 1","network 10.0.12.0 0.0.0.255 area 0","end");
+    T(Ios(lab,r2,"show ip route").Contains("O  10.0.1.0/24"));
+    var seen=log.Collected(srv).Single();
+    Eq("10.0.12.2",seen.Address);Eq("%SYS-5-CONFIG_I: Configured from console by console",Syslog.Body(seen));
+    // exit from router ospf mode stays in configuration mode, so nothing more is logged until it leaves.
+    Ios(lab,r2,"configure terminal","router ospf 1","exit");
+    Eq(1,log.Collected(srv).Count);
+    // R1 translates R2's address on the way to the collector; the collector records what arrives.
+    Ios(lab,r1,"configure terminal","interface Gi0/1","ip nat inside","interface Gi0/0","ip nat outside","exit","ip nat inside source static 10.0.12.2 10.0.1.50","end");
+    Ios(lab,r2,"configure terminal","end");
+    var translated=log.Collected(srv)[^1];
+    Eq(2,log.Collected(srv).Count);Eq("10.0.1.50",translated.Address);Eq("RTR02",translated.Host);
+    var back=Persistence.Decode(Persistence.Encode(lab));Eq(Persistence.Encode(lab),Persistence.Encode(back));
+    Eq("10.0.1.50",new Syslog(back).Collected(back.Find(srv.Name)!)[^1].Address);
+}
+static void SyslogDelivery()
+{
+    var (lab,r1,r2,r3,srv)=SyslogLab();var log=new Syslog(lab);
+    Eq(0,log.Collected(srv).Count);
+    T(!new NetworkEngine(lab).Send(r2,"10.0.1.10").Success);
+    Ios(lab,r2,"configure terminal","logging host 10.0.1.10","end");
+    var first=log.Collected(srv).Single();
+    Eq("RTR02",first.Host);Eq("10.0.12.2",first.Address);Eq(5,first.Severity);T(!first.Synchronized);
+    Eq("*Jan 5 09:00:00.000  RTR02 (10.0.12.2)  %SYS-5-CONFIG_I: Configured from console by console",first.ToString());
+    // Trap warnings (4): an administrative shutdown (5) stays in the local buffer; a link coming up (3) is sent.
+    Ios(lab,r2,"configure terminal","logging trap warnings","interface Gi0/1","shutdown");
+    Eq(1,log.Collected(srv).Count);
+    Ios(lab,r2,"configure terminal","interface Gi0/1","no shutdown");
+    Eq("%LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to up",Syslog.Body(log.Collected(srv)[^1]));
+    Eq(2,log.Collected(srv).Count);
+    var shown=Ios(lab,r2,"show logging");
+    T(shown.Contains("Trap logging: level warnings, 2 message lines logged")&&shown.Contains("%LINK-5-CHANGED: Interface GigabitEthernet0/1, changed state to administratively down"),shown);
+    // After NTP synchronizes R2, its messages carry R1's clock without the * mark.
+    Ios(lab,r1,"clock set 12:00:00 1 June 2026","configure terminal","ntp master 4");
+    Ios(lab,r2,"configure terminal","ntp server 10.0.12.1","logging trap 7","end");
+    var synced=log.Collected(srv)[^1];T(synced.Synchronized);
+    Eq("Jun 1 12:00:00.000",Syslog.Stamp(synced.Time,synced.Synchronized));
+    // Failures: no device at the address, a router that is not a collector, and a lost route are each counted and explained.
+    Ios(lab,r2,"configure terminal","logging host 10.0.1.99","logging host 10.0.12.1","no ip route 10.0.1.0 255.255.255.0 10.0.12.1","end");
+    shown=Ios(lab,r2,"show logging");
+    T(shown.Contains("Logging to 10.0.12.1 (udp port 514), 0 message lines logged, 1 message lines dropped")&&shown.Contains("RTR01 does not run a Syslog collector."),shown);
+    T(shown.Contains("Logging to 10.0.1.10 (udp port 514), 3 message lines logged, 1 message lines dropped")&&shown.Contains("EITS: last drop: RTR02 has no usable IPv4 address or route."),shown);
+    // The clock set message records the old and new times.
+    Ios(lab,r2,"configure terminal","ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    Ios(lab,r3,"configure terminal","ip route 10.0.1.0 255.255.255.0 10.0.23.2","logging host 10.0.1.10","end");
+    Ios(lab,r3,"clock set 08:00:00 2 Jan 2026");
+    var update=log.Collected(srv)[^1];
+    Eq("RTR03 (10.0.23.3)  %SYS-6-CLOCKUPDATE: System clock has been updated from 09:00:00 UTC Mon Jan 5 2026 to 08:00:00 UTC Fri Jan 2 2026, configured from console by console.",
+        update.ToString()[(update.ToString().IndexOf("RTR03"))..]);
+    // Each message is stamped with its sender's clock: R3's new time, not the lab time.
+    Eq("*Jan 2 08:00:00.000",Syslog.Stamp(update.Time,update.Synchronized));
+    var before=log.Collected(srv).Count;
+    // An offline router sends nothing, and the server console lists what it collected, newest first.
+    var r3cli=new RouterConsole(lab,r3);T(r3cli.Execute("enable").Succeeded);T(r3cli.Execute("configure terminal").Succeeded);
+    r3.Online=false;T(!r3cli.Execute("end").Succeeded);Eq(before,log.Collected(srv).Count);r3.Online=true;
+    var shell=new LabShell(lab);
+    var listed=shell.Run(srv,"syslog");
+    T(listed.StartsWith("*Jan 2 08:00:00.000  RTR03 (10.0.23.3)  %SYS-6-CLOCKUPDATE")&&listed.Contains("Jun 1 12:00:00.000  RTR02 (10.0.12.2)  %SYS-5-CONFIG_I"),listed);
+    T(shell.Run(r1,"syslog").StartsWith("Select a lab server"));
+    // Collectors keep at most the newest 300 messages.
+    Ios(lab,r2,"configure terminal","no logging host 10.0.1.99","no logging host 10.0.12.1","end");
+    var cli=new RouterConsole(lab,r2);cli.Execute("enable");
+    for(int i=0;i<310;i++){cli.Execute("configure terminal");cli.Execute("end");}
+    Eq(Syslog.MaxCollected,lab.Syslog!.Count);
+    // The 300-message limit is shared by the lab: a busy collector pushes out another collector's older messages.
+    Eq(0,log.Collected(srv).Count(m=>m.Host=="RTR03"));
+    Eq(Syslog.MaxCollected,log.Collected(srv).Count);
+    Eq(Syslog.BufferLines,Ios(lab,r2,"show logging").Split('\n').Count(l=>l.Contains("%SYS-5-CONFIG_I")));
+}
+static void SyslogPersistence()
+{
+    var (lab,r1,r2,_,srv)=SyslogLab();
+    Ios(lab,r2,"configure terminal","logging host 10.0.1.10","logging trap notifications","end");
+    var running=Ios(lab,r2,"show running-config");
+    T(running.Contains("logging trap notifications\nlogging host 10.0.1.10"),running);
+    Ios(lab,r2,"copy running-config startup-config","configure terminal","no logging host 10.0.1.10","no logging trap","end");
+    T(r2.Logging is null);
+    Ios(lab,r2,"reload confirm");
+    Eq(5,r2.Logging!.Trap);
+    Eq("%SYS-5-RESTART: System restarted --",Syslog.Body(new Syslog(lab).Collected(srv)[^1]));
+    T(Ios(lab,r2,"show logging").EndsWith("Log Buffer (50 lines):\n*Jan 5 09:00:00.000: %SYS-5-RESTART: System restarted --"),Ios(lab,r2,"show logging"));
+    // Turning the router off and on empties its buffer too, but not what the collector already has.
+    var kept=new Syslog(lab).Collected(srv).Count;
+    r2.Online=false;r2.Online=true;
+    T(Ios(lab,r2,"show logging").EndsWith("Log Buffer (50 lines):"));
+    Eq(kept,new Syslog(lab).Collected(srv).Count);
+    var count=new Syslog(lab).Collected(srv).Count;
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    Eq(count,new Syslog(reopened).Collected(reopened.Get(srv.Id)).Count);
+    Eq("10.0.1.10",reopened.Get(r2.Id).Logging!.Hosts.Single());
+    T(Ios(reopened,reopened.Get(r2.Id),"show logging").EndsWith("Log Buffer (50 lines):"));
+    // A deleted collector leaves messages that still open but are never listed.
+    var orphan=Persistence.Decode(Persistence.Encode(lab));orphan.Devices.RemoveAll(d=>d.Id==srv.Id);orphan.Links.RemoveAll(l=>l.Has(srv.Id));
+    Eq(count,Persistence.Decode(Persistence.Encode(orphan)).Syslog!.Count);
+
+    // A second collector keeps its own messages within the shared limit.
+    {
+        var (two,t1,t2,_,s1)=SyslogLab();
+        var s2=two.Add(DeviceKind.Server,300,300);two.Connect(t1,s2);s2.Network=new(){IPv4="10.0.4.10",Prefix4=24};
+        Ios(two,t1,"configure terminal","interface Gi0/2","ip address 10.0.4.1 255.255.255.0");
+        Ios(two,t2,"configure terminal","ip route 10.0.4.0 255.255.255.0 10.0.12.1","logging host 10.0.1.10","logging host 10.0.4.10","end");
+        var both=new Syslog(two);
+        Eq(1,both.Collected(s1).Count);Eq(1,both.Collected(s2).Count);
+        Eq(both.Collected(s1)[0] with {Collector=s2.Id},both.Collected(s2)[0]);
+        var t2cli=new RouterConsole(two,t2);t2cli.Execute("enable");
+        for(int i=0;i<200;i++){t2cli.Execute("configure terminal");t2cli.Execute("end");}
+        Eq(Syslog.MaxCollected,two.Syslog!.Count);Eq(150,both.Collected(s1).Count);Eq(150,both.Collected(s2).Count);
+        var reopenedTwo=Persistence.Decode(Persistence.Encode(two));
+        Eq(150,new Syslog(reopenedTwo).Collected(reopenedTwo.Get(s2.Id)).Count);
+    }
+    // A legacy router name with a control character opens, logs, saves and reopens; the message shows it as '?'.
+    {
+        var (legacy,_,l2,_,ls)=SyslogLab();
+        var text=Persistence.Encode(legacy).Replace("\"Name\": \"RTR02\"","\"Name\": \"RTR\\u000702\"");
+        var opened=Persistence.Decode(text);var o2=opened.Get(l2.Id);
+        Eq("RTR\u000702",o2.Name);
+        Ios(opened,o2,"configure terminal","logging host 10.0.1.10","end");
+        var again=Persistence.Decode(Persistence.Encode(opened));
+        Eq("RTR?02",new Syslog(again).Collected(again.Get(ls.Id)).Single().Host);
+    }
+    var cli=new RouterConsole(lab,r1);cli.Execute("enable");cli.Execute("configure terminal");
+    foreach(var bad in new[]{"logging host 224.0.0.5","logging host 10.0.1.010","logging host x","logging trap 8","logging trap loud","no logging host 10.0.1.10"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    T(cli.Execute("no logging trap").Succeeded);T(r1.Logging is null);
+    foreach(var h in new[]{"1","2","3","4"})T(cli.Execute($"logging host 10.0.9.{h}").Succeeded);
+    T(!cli.Execute("logging host 10.0.9.5").Succeeded);
+    T(cli.Execute("logging trap 0").Succeeded);Eq(0,r1.Logging!.Trap);
+
+    var good=Persistence.Encode(lab);
+    void Bad(Action<LabState> change){var copy=Persistence.Decode(good);change(copy);Reject(()=>Persistence.Decode(Persistence.Encode(copy)));}
+    Bad(l=>l.Find("RTR01")!.Logging!.Trap=8);
+    Bad(l=>l.Find("RTR01")!.Logging!.Hosts.Add("10.0.9.6"));
+    Bad(l=>l.Find("RTR01")!.Logging!.Hosts[1]="10.0.9.1");
+    Bad(l=>l.Find("RTR01")!.Logging!.Hosts[0]="10.0.9.01");
+    Bad(l=>l.Find("RTR01")!.Logging!.Hosts=null!);
+    Bad(l=>l.Find("RTR01")!.Logging=new());
+    Bad(l=>l.Find("SRV01")!.Logging=new(){Trap=3});
+    Bad(l=>{var r=l.Find("RTR01")!;r.StartupConfig=new(r.Name,[],[],null,Ntp:null,Logging:new(){Trap=-1});});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Severity=8});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Text=null!});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Text="a\nb"});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Host=""});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Address="10.0.12.02"});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Mnemonic="CONFIG-I"});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Collector=Guid.Empty});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Time=new DateTimeOffset(1990,1,1,0,0,0,TimeSpan.Zero)});
+    Bad(l=>l.Syslog![0]=null!);
+    Bad(l=>l.Syslog!.AddRange(Enumerable.Repeat(l.Syslog[0],Syslog.MaxCollected)));
+}
+static (LabState Lab,Device Pc,Device R1,Device R2,Device R3) SnmpLab()
+{
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,100,300);var r1=lab.Add(DeviceKind.Router,100,100);var r2=lab.Add(DeviceKind.Router,300,100);var r3=lab.Add(DeviceKind.Router,500,100);
+    lab.Connect(pc,r1);lab.Connect(r1,r2);lab.Connect(r2,r3);
+    pc.Network=new(){IPv4="10.0.1.20",Prefix4=24,Gateway4="10.0.1.1"};
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip address 10.0.1.1 255.255.255.0","interface Gi0/1","ip address 10.0.12.1 255.255.255.0");
+    Ios(lab,r2,"configure terminal","interface Gi0/0","ip address 10.0.12.2 255.255.255.0","interface Gi0/1","ip address 10.0.23.2 255.255.255.0","exit","ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    return (lab,pc,r1,r2,r3);
+}
+static void SnmpOverOspfAndNat()
+{
+    var (lab,pc,r1,r2,r3)=SnmpLab();var shell=new LabShell(lab);
+    string Q(string line)=>shell.Run(pc,line);
+    const string Get="snmpget -v2c -c Lab-RO 10.0.23.3 sysName.0", Name="SNMPv2-MIB::sysName.0 = STRING: RTR03";
+    Ios(lab,r2,"configure terminal","no ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    Ios(lab,r3,"configure terminal","interface Gi0/0","ip address 10.0.23.3 255.255.255.0","exit","snmp-server community Lab-RO ro","end");
+    T(Q(Get).StartsWith("Timeout: No Response from 10.0.23.3."),Q(Get));
+    // OSPF on every router: the poll and its reply both use learned routes.
+    foreach(var r in new[]{r1,r2,r3})Ios(lab,r,"configure terminal","router ospf 1","network 10.0.0.0 0.255.255.255 area 0","end");
+    Eq(Name,Q(Get));
+    // R1 stops advertising the PC LAN, so R3 has no way back to 10.0.1.20 ...
+    Ios(lab,r1,"configure terminal","router ospf 1","no network 10.0.0.0 0.255.255.255 area 0","network 10.0.12.0 0.0.0.255 area 0","end");
+    T(Q(Get).StartsWith("Timeout: No Response"),Q(Get));
+    // ... until static NAT gives the PC an address on the advertised link, and the reply is translated back.
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip nat inside","interface Gi0/1","ip nat outside","exit","ip nat inside source static 10.0.1.20 10.0.12.50","end");
+    Eq(Name,Q(Get));
+    T(Ios(lab,r1,"show ip nat translations").Contains("10.0.12.50"));
+    // Startup config keeps OSPF and the agent; reload after removing both restores the poll.
+    Ios(lab,r3,"copy running-config startup-config");
+    Ios(lab,r3,"configure terminal","no snmp-server community Lab-RO","no router ospf 1","end");
+    T(Q(Get).StartsWith("Timeout: No Response"),Q(Get));
+    Ios(lab,r3,"reload confirm");
+    Eq(Name,Q(Get));
+    var back=Persistence.Decode(Persistence.Encode(lab));Eq(Persistence.Encode(lab),Persistence.Encode(back));
+    Eq(Name,new LabShell(back).Run(back.Find(pc.Name)!,Get));
+}
+static void SnmpPolling()
+{
+    var (lab,pc,r1,r2,r3)=SnmpLab();var shell=new LabShell(lab);
+    string Q(string line)=>shell.Run(pc,line);
+    var none=Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0");
+    T(none.StartsWith("Timeout: No Response from 10.0.12.2.")&&none.Contains("RTR02 does not run an SNMP agent."),none);
+    Ios(lab,r2,"configure terminal","snmp-server community Lab-RO ro","snmp-server contact Net Ops x100","snmp-server location Rack 4");
+    Eq("SNMPv2-MIB::sysName.0 = STRING: RTR02",Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0"));
+    Eq("SNMPv2-MIB::sysName.0 = STRING: RTR02",Q("snmpget -v 2c -c Lab-RO 10.0.12.2 .1.3.6.1.2.1.1.5.0"));
+    // Community strings are case-sensitive; a wrong one is dropped, so the manager only sees a timeout.
+    var wrong=Q("snmpget -v2c -c lab-ro 10.0.12.2 sysName.0");
+    T(wrong.StartsWith("Timeout: No Response")&&wrong.Contains("does not accept that community string"),wrong);
+    Eq("SNMPv2-MIB::sysDescr.0 = STRING: EITS simulated router\nSNMPv2-MIB::sysContact.0 = STRING: Net Ops x100\nSNMPv2-MIB::sysName.0 = STRING: RTR02\nSNMPv2-MIB::sysLocation.0 = STRING: Rack 4",
+        Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 system").Replace("\r\n","\n"));
+    // The interface table follows the router's ports: shut Gi0/1 and both statuses go down; Gi0/0 stays up.
+    Ios(lab,r2,"configure terminal","interface Gi0/1","shutdown");
+    var table=Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 IF-MIB::ifTable").Replace("\r\n","\n");
+    T(table.Contains("IF-MIB::ifDescr.2 = STRING: GigabitEthernet0/1")&&table.Contains("IF-MIB::ifAdminStatus.2 = INTEGER: down(2)")&&
+      table.Contains("IF-MIB::ifOperStatus.2 = INTEGER: down(2)")&&table.Contains("IF-MIB::ifOperStatus.1 = INTEGER: up(1)"),table);
+    T(table.IndexOf("ifIndex.2")<table.IndexOf("ifDescr.1"),table);
+    Ios(lab,r2,"configure terminal","interface Gi0/1","no shutdown");r3.Online=false;
+    var down=Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 ifOperStatus");
+    T(down.Contains("IF-MIB::ifOperStatus.2 = INTEGER: down(2)")&&Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifAdminStatus.2").EndsWith("up(1)"),down);
+    Eq("IF-MIB::ifNumber.0 = INTEGER: 2",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifNumber.0"));
+    Eq("1.3.6.1.2.1.1.9.0 = No Such Object available on this agent at this OID",Q("snmpget -v2c -c Lab-RO 10.0.12.2 1.3.6.1.2.1.1.9.0"));
+    Eq("1.3.6.1.4 = No more variables left in this MIB View",Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 1.3.6.1.4"));
+    T(Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysUptime.0").StartsWith("ERROR: Unknown object identifier"));
+    T(Q("snmpget -v2c -c Lab-RO 10.0.12.2 1.3.x").StartsWith("ERROR:"));
+    // A full walk: four system objects, ifNumber, and four objects for each of the two ports.
+    Eq(13,Q("snmpwalk -v2c -c Lab-RO 10.0.12.2").Split('\n').Length);
+    // Interface indexes are stable: adding or removing a subinterface never renumbers another interface.
+    var gi01=Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2");
+    Ios(lab,r2,"configure terminal","interface Gi0/0.10","encapsulation dot1q 10");
+    Eq(gi01,Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2"));
+    Eq("IF-MIB::ifDescr.10010 = STRING: GigabitEthernet0/0.10",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.10010"));
+    Ios(lab,r2,"configure terminal","interface Gi0/1.20","encapsulation dot1q 20");
+    Eq("IF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.20020"));
+    Ios(lab,r2,"configure terminal","no interface Gi0/0.10");
+    Eq(gi01,Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2"));
+    Eq("IF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.20020"));
+    T(Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.10010").EndsWith("No Such Object available on this agent at this OID"));
+    var order=Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 ifDescr").Replace("\r\n","\n");
+    Eq("IF-MIB::ifDescr.1 = STRING: GigabitEthernet0/0\nIF-MIB::ifDescr.2 = STRING: GigabitEthernet0/1\nIF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",order);
+    Eq("IF-MIB::ifNumber.0 = INTEGER: 3",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifNumber.0"));
+    Ios(lab,r2,"configure terminal","no interface Gi0/1.20");
+    // Disconnecting the earlier cable renames Gi0/1 to Gi0/0, but its ifIndex stays 2; a new cable gets a new index.
+    {
+        var (cl,cpc,c1,c2,c3)=SnmpLab();var csh=new LabShell(cl);
+        string C(string l)=>csh.Run(cpc,l);
+        Ios(cl,c2,"configure terminal","snmp-server community ro1 ro","interface Gi0/1.30","encapsulation dot1q 30");
+        Eq("IF-MIB::ifDescr.20030 = STRING: GigabitEthernet0/1.30",C("snmpget -v2c -c ro1 10.0.12.2 ifDescr.20030"));
+        var c4=cl.Add(DeviceKind.Router,300,300);cl.Connect(c2,c4);
+        T(C("snmpget -v2c -c ro1 10.0.12.2 ifIndex.3").EndsWith("INTEGER: 3"));
+        // Removing R2's first cable cuts the PC off, so read the agent's table directly from here on.
+        cl.Links.Remove(cl.Links.First(l=>l.Has(c1.Id)&&l.Has(c2.Id)));
+        var api=new Snmp(cl);var objects=api.Objects(c2);
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.2"&&v.Value=="GigabitEthernet0/0"),string.Join("; ",objects.Select(v=>v.Name+"="+v.Value)));
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.20030"&&v.Value=="GigabitEthernet0/0.30"));
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.3"&&v.Value=="GigabitEthernet0/1"));
+        T(!objects.Any(v=>v.Name=="IF-MIB::ifDescr.1"));
+        // A new cable never reuses a removed index.
+        var c5=cl.Add(DeviceKind.Router,500,300);cl.Connect(c2,c5);
+        T(api.Objects(c2).Any(v=>v.Name=="IF-MIB::ifDescr.4"&&v.Value=="GigabitEthernet0/2"));
+        // A power cycle reinitializes the agent: interfaces are numbered afresh in cable order.
+        c2.Online=false;c2.Online=true;
+        var renumbered=api.Objects(c2);
+        T(renumbered.Any(v=>v.Name=="IF-MIB::ifDescr.1"&&v.Value=="GigabitEthernet0/0")&&renumbered.Any(v=>v.Name=="IF-MIB::ifDescr.3"&&v.Value=="GigabitEthernet0/2"));
+    }
+    // The response must come back: without R2's route to the PC the request times out.
+    Ios(lab,r2,"configure terminal","no ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    var lost=Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0");T(lost.StartsWith("Timeout")&&lost.Contains("Reply failed"),lost);
+    // A firewall between the PC and the router must allow Snmp.
+    {
+        var fl=new LabState();var fpc=fl.Add(DeviceKind.Computer,0,0);var fw=fl.Add(DeviceKind.Firewall,200,0);var fr=fl.Add(DeviceKind.Router,400,0);
+        var left=fl.Connect(fpc,fw);var right=fl.Connect(fw,fr);
+        fpc.Network=new(){IPv4="10.1.1.20",Prefix4=24,Gateway4="10.1.1.254"};
+        left.At(fw.Id).Network=new(){IPv4="10.1.1.254",Prefix4=24};right.At(fw.Id).Network=new(){IPv4="10.2.2.254",Prefix4=24};
+        Ios(fl,fr,"configure terminal","interface Gi0/0","ip address 10.2.2.1 255.255.255.0","exit","ip route 10.1.1.0 255.255.255.0 10.2.2.254","snmp-server community public ro");
+        fw.Rules.Add(new FirewallRule("*","*",Traffic.Icmp,true));
+        var fsh=new LabShell(fl);
+        T(fsh.Run(fpc,"snmpget -v2c -c public 10.2.2.1 sysName.0").StartsWith("Timeout"));
+        fw.Rules.Add(new FirewallRule("*","*",Traffic.Snmp,true));
+        Eq("SNMPv2-MIB::sysName.0 = STRING: RTR01",fsh.Run(fpc,"snmpget -v2c -c public 10.2.2.1 sysName.0"));
+    }
+    // Usage: SNMPv2c only, a community, a host and (for get) an object; queries come from PCs or servers.
+    foreach(var bad in new[]{"snmpget -c Lab-RO 10.0.12.2 sysName.0","snmpget -v1 -c Lab-RO 10.0.12.2 sysName.0","snmpget -v2c 10.0.12.2 sysName.0",
+        "snmpget -v2c -c Lab-RO 10.0.12.2","snmpwalk -v2c -c Lab-RO","snmpget -v2c -c Lab-RO 10.0.12.2 a b","snmpwalk -v3 -c x 10.0.12.2","snmpget -v2c -c Lab-RO -x 10.0.12.2 sysName.0"})
+        T(Q(bad).StartsWith("Use snmp"),bad+": "+Q(bad));
+    Eq("Run SNMP queries from a lab PC or server.",shell.Run(r1,"snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0"));
+    // The event log never records the community string.
+    T(lab.Events.All(e=>!e.Message.Contains("Lab-RO")));
+}
+static void SnmpReadsDoNotCommit()
+{
+    // PC01 - SW01 - RTR01. Dashboard reads (the Snmp API's default) must not change ARP or port-security state;
+    // a console query is real traffic and may.
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,0,200);var sw=lab.Add(DeviceKind.Switch,200,200);var r1=lab.Add(DeviceKind.Router,400,200);
+    var access=lab.Connect(pc,sw);lab.Connect(sw,r1);
+    pc.Network=new(){IPv4="10.0.1.20",Prefix4=24,Gateway4="10.0.1.1"};
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip address 10.0.1.1 255.255.255.0","exit","snmp-server community public ro");
+    var net=new NetworkEngine(lab);var snmp=new Snmp(lab);
+    T(snmp.Get(pc,"10.0.1.1","public","sysName.0").Answered);
+    T(snmp.Walk(pc,"10.0.1.1","public").Answered);
+    Eq(0,net.ArpEntries(pc).Count);Eq(0,net.ArpEntries(r1).Count);
+    T(new LabShell(lab).Run(pc,"snmpget -v2c -c public 10.0.1.1 sysName.0").EndsWith("RTR01"));
+    T(net.ArpEntries(pc).Count>0);
+    // Port security on the PC's switch port admits only another MAC: a dashboard poll must not err-disable it.
+    var other=Persistence.Decode(Persistence.Encode(lab));var opc=other.Get(pc.Id);var osw=other.Get(sw.Id);var olink=other.Links.First(l=>l.Has(pc.Id));
+    Cli(other,osw,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security mac-address 0200.0000.0001","end");
+    var security=new PortSecurity(other);var osnmp=new Snmp(other);
+    osnmp.Get(opc,"10.0.1.1","public","sysName.0");osnmp.Walk(opc,"10.0.1.1","public","system");
+    T(!security.ErrDisabled(osw,olink));
+    T(Secure(other,osw).Contains("Gi1/0/1")&&!Secure(other,osw).Contains("Err-disabled"),Secure(other,osw));
+    var before=Secure(other,osw);
+    osnmp.Get(opc,"10.0.1.1","public","ifNumber.0");Eq(before,Secure(other,osw));
+    new LabShell(other).Run(opc,"snmpget -v2c -c public 10.0.1.1 sysName.0");
+    T(security.ErrDisabled(osw,olink));
+}
+static void SnmpPersistence()
+{
+    var (lab,pc,r1,r2,_)=SnmpLab();
+    var cli=new RouterConsole(lab,r2);cli.Execute("enable");cli.Execute("configure terminal");
+    foreach(var bad in new[]{"snmp-server community Lab-RW rw","no snmp-server community Missing","snmp-server community has\u0001ctl ro"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    T(cli.Execute("no snmp-server contact").Succeeded);
+    T(r2.Snmp is null);
+    foreach(var ok in new[]{"snmp-server community One ro","snmp-server community two RO","snmp-server community Three","snmp-server community FOUR ro","snmp-server community One ro"})
+        T(cli.Execute(ok).Succeeded,ok);
+    T(!cli.Execute("snmp-server community Five ro").Succeeded);
+    Eq("One,two,Three,FOUR",string.Join(",",r2.Snmp!.Communities));
+    T(cli.Execute("no snmp-server community two ro").Succeeded&&cli.Execute("no snmp-server community Three").Succeeded&&cli.Execute("no snmp-server community FOUR").Succeeded);
+    T(cli.Execute("snmp-server location Building A, Floor 2").Succeeded);
+    var running=Ios(lab,r2,"show running-config");
+    T(running.Contains("snmp-server community One RO\nsnmp-server location Building A, Floor 2"),running);
+    Ios(lab,r2,"copy running-config startup-config","configure terminal","no snmp-server community One","no snmp-server location");
+    T(r2.Snmp is null);
+    Ios(lab,r2,"reload confirm");
+    Eq("One",r2.Snmp!.Communities.Single());Eq("Building A, Floor 2",r2.Snmp.Location);
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    Eq("SNMPv2-MIB::sysLocation.0 = STRING: Building A, Floor 2",new LabShell(reopened).Run(reopened.Get(pc.Id),"snmpget -v2c -c One 10.0.12.2 sysLocation.0"));
+    T(new LabShell(reopened).Run(reopened.Get(pc.Id),"snmpget -v2c -c one 10.0.12.2 sysLocation.0").StartsWith("Timeout"));
+
+    var good=Persistence.Encode(lab);
+    void Bad(Action<LabState> change){var copy=Persistence.Decode(good);change(copy);Reject(()=>Persistence.Decode(Persistence.Encode(copy)));}
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.Add("One"));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.Add(""));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.Add("has space"));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.Add(new string('x',33)));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.AddRange(["a","b","c","d"]));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities=null!);
+    Bad(l=>l.Find("RTR02")!.Snmp!.Location="tab\there");
+    Bad(l=>l.Find("RTR02")!.Snmp!.Contact=new string('x',256));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Contact="");
+    Bad(l=>l.Find("RTR02")!.Snmp=new());
+    Bad(l=>l.Find("PC01")!.Snmp=new(){Communities=["public"]});
+    Bad(l=>{var r=l.Find("RTR02")!;r.StartupConfig=new(r.Name,[],[],null,Snmp:new(){Communities=["bad one"]});});
+    // Case variants are distinct community strings.
+    var cased=Persistence.Decode(good);cased.Find("RTR02")!.Snmp!.Communities.Add("ONE");
+    Eq(2,Persistence.Decode(Persistence.Encode(cased)).Find("RTR02")!.Snmp!.Communities.Count);
 }
 static void CableInspectorKeepsSettings()
 {
@@ -5337,4 +6022,12 @@ static void WorkspaceMinimizeStatus()
     T(!device.Contains("where you left it",StringComparison.Ordinal),device);
     pc.Online=false;
     T(!WorkspaceMinimize.Status(pc).Contains("where you left it",StringComparison.Ordinal));
+}
+
+sealed class FakeTime : TimeProvider
+{
+    long ticks;
+    public override long GetTimestamp() => ticks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public void Advance(TimeSpan by) => ticks += by.Ticks;
 }
