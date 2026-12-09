@@ -15,10 +15,10 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Set up .NET 8
+      - name: Set up pinned .NET SDK
         uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
         with:
-          dotnet-version: 8.0.428
+          global-json-file: global.json
       - name: Run acceptance tests and build on Windows
         run: |
           dotnet run --project tests/Eits.Tests -c Release

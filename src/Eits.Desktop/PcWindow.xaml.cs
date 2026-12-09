@@ -15,7 +15,7 @@ public partial class PcWindow : Window
         ipconfig /renew           Request a simulated DHCP lease
         ping <IP|device>          Test reachability in the topology
         tracert <IP|device>       Explain the simulated packet path
-        nslookup <name>           Query the PC's configured lab DNS server
+        nslookup <name> [server]  Query the PC's configured lab DNS server, or specify one
         whoami                    Show the current simulated user
         join <domain> [OU]        Join a simulated domain
         signin-local <user> <pw>  Local student or administrator
