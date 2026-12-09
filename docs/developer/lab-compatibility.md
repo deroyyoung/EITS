@@ -62,9 +62,10 @@ The historical files predate these features, so no file *from an older build* ex
 - the ticket queue;
 - simulated PC files;
 - web images;
-- OSPF, static NAT, router ACLs, VRRP and DHCP snooping.
+- OSPF, static NAT, router ACLs, VRRP and DHCP snooping;
+- NTP, Syslog and SNMP.
 
-Each of those has its own save and reopen tests in the current schema, for example `CustomLabFlow`, `Tickets`, `WorkstationDisk`, `WebImageHttp`, `OspfPersistence`, `NatPersistence`, `RouterAclConfigAndFiles`, `VrrpConfigAndFiles` and `DhcpSnoopingConfigAndFiles`. Features still on review branches, such as NTP, syslog and SNMP, are not on main and are not covered here. When a change touches the file format, capture a new fixture from the last build before the change, as `LegacyLabs/README.md` and the DNS-goal fixture do. Don't hand-edit an old file.
+Each of those has its own save and reopen tests in the current schema, for example `CustomLabFlow`, `Tickets`, `WorkstationDisk`, `WebImageHttp`, `OspfPersistence`, `NatPersistence`, `RouterAclConfigAndFiles`, `VrrpConfigAndFiles`, `DhcpSnoopingConfigAndFiles`, `NtpChain`, `SyslogPersistence` and `SnmpPersistence`. NTP, Syslog and SNMP landed in #130. A lab saves `LabTime` only when it uses them, so labs without them still save byte-identically. Builds from e8866ee (#131) up to, but not including, a88d125 (#130) refuse a lab that has these settings; builds before e8866ee drop them on their next save. When a change touches the file format, capture a new fixture from the last build before the change, as `LegacyLabs/README.md` and the DNS-goal fixture do. Don't hand-edit an old file.
 
 ## Files that are refused
 
