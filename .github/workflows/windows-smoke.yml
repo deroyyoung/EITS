@@ -1,7 +1,8 @@
-name: Windows installer smoke
+name: Hosted Windows redesign verification
 
 on:
-  workflow_dispatch:
+  push:
+    branches: ['qa/hosted-windows-redesign-20261209']
 
 permissions:
   contents: read
@@ -9,12 +10,26 @@ permissions:
 jobs:
   windows-smoke:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: network-settings
+            source_sha: 0e14e8a752866b45885a4cdf7dc795dd9ff40721
+          - name: server-signin
+            source_sha: b834515ddb2e078819ee5fd2a96b624bd097e7b7
     steps:
       - name: Check out EITS
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: ${{ matrix.source_sha }}
+      - name: Verify exact candidate
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '${{ matrix.source_sha }}') { throw 'Source commit mismatch.' }
+          Write-Host "Verified $actual"
       - name: Set up .NET 8
         uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
         with:
@@ -55,7 +70,7 @@ jobs:
       - name: Upload verified installer and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: EITS-windows-x64-${{ github.sha }}-${{ github.run_attempt }}
+          name: EITS-${{ matrix.name }}-${{ matrix.source_sha }}-${{ github.run_attempt }}
           path: |
             artifacts/EITS-Setup-0.1.0-x64.exe
             artifacts/SHA256SUMS.txt
