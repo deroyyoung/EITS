@@ -150,6 +150,27 @@ public sealed partial class WindowsServices
             return ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
         return kind.Equals("A", StringComparison.OrdinalIgnoreCase) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
     }
+    /// <summary>Address leases for one DHCP scope, sorted by address. A reservation is listed once, as active when its client holds that address (as the Windows DHCP console marks it).</summary>
+    public static string LeaseReport(LabState lab, DhcpScope? scope)
+    {
+        if (scope is null) return "Select a scope to see its address leases.";
+        var reserved = scope.Reservations ?? [];
+        var rows = new List<(string Address, string Line)>();
+        foreach (var (id, address) in scope.Leases)
+            if (!(reserved.TryGetValue(id, out var r) && r == address))
+                rows.Add((address, $"{address}  {ClientName(lab, id)}  lease"));
+        foreach (var (id, address) in reserved)
+        {
+            var active = scope.Leases.TryGetValue(id, out var held) && held == address;
+            rows.Add((address, $"{address}  {ClientName(lab, id)}  reservation ({(active ? "active" : "inactive")})"));
+        }
+        return rows.Count == 0 ? "No address leases in this scope." : string.Join(Environment.NewLine,
+            rows.OrderBy(x => AddressOrder(x.Address)).ThenBy(x => x.Line, StringComparer.Ordinal).Select(x => x.Line));
+    }
+    static ulong AddressOrder(string address) =>
+        System.Net.IPAddress.TryParse(address, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+            ? System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(ip.GetAddressBytes()) : ulong.MaxValue;
+    static string ClientName(LabState lab, Guid id) => lab.Devices.FirstOrDefault(d => d.Id == id)?.Name ?? "unknown client";
     public void DnsAdd(Device s, string host, string ip)
     {
         Server(s); GuardDns(s);
