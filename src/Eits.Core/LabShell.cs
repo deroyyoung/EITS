@@ -10,7 +10,7 @@ public sealed class LabShell(LabState lab)
     public const string Help = """
         EITS command console • No host commands or network traffic are executed.
         Select a topology device before running a command. Quote names with spaces.
-        CMD: ipconfig | ipconfig /all | ipconfig /renew | ping <IP|device> | tracert <IP|device>
+        CMD: ipconfig | ipconfig /all | ipconfig /renew | ping <IP|device> | tracert [-d] [-h n] <IP|device>
              getmac | arp -a | nslookup <DNS name> | whoami | gpresult /r | net use \\SERVER\SHARE [read|write]
              signin-local <user> <password>    Local student or administrator on a PC; administrator on a server
              signin <user> <password>          Domain account. On a server, .\ or the server name is local
@@ -124,7 +124,15 @@ public sealed class LabShell(LabState lab)
                 case "touch" when p.Count==2: new WorkstationFiles(lab,d).Touch(p[1]); return "File ready.";
                 case "cp" when p.Count==3: new WorkstationFiles(lab,d).Copy(p[1],p[2]); return "File copied.";
                 case "cat" when p.Count==2: return new WorkstationFiles(lab,d).Read(p[1]);
-                case "ping" or "tracert" or "test-connection" when p.Count == 2:
+                case "tracert" when p.Count >= 2:
+                    int hops = Traceroute.DefaultMaxHops;
+                    for (int i = 1; i < p.Count - 1; i++)
+                        if (p[i].Equals("-d", StringComparison.OrdinalIgnoreCase)) continue;
+                        else if (p[i].Equals("-h", StringComparison.OrdinalIgnoreCase) && i + 1 < p.Count - 1 && int.TryParse(p[i + 1], out hops) && hops is >= 1 and <= 255) i++;
+                        else return "Usage: tracert [-d] [-h maximum_hops] <IP|device>  (maximum_hops 1-255)";
+                    var route = new Traceroute(lab).Run(d, p[^1], hops); lab.Log(d.Name, $"tracert {p[^1]}: {route.FirstOrDefault()}");
+                    return List(route);
+                case "ping" or "test-connection" when p.Count == 2:
                     var packet = net.Send(d,p[1],learnArp:true); lab.Log(d.Name,packet.ToString());
                     return packet + Environment.NewLine + List(packet.Trace);
                 case "ipconfig" when p.Count == 2 && Token(1)=="/renew":
