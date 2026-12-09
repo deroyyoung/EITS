@@ -4109,7 +4109,7 @@ static void SmallOfficeStarterLab()
     try
     {
         Persistence.Write(copy,Open());
-        T(File.ReadAllText(copy)==File.ReadAllText(path),"save changed the starter file");
+        T(File.ReadAllText(copy).Replace("\r\n","\n")==File.ReadAllText(path).Replace("\r\n","\n"),"save changed the starter file beyond line endings");
         var reopened=Persistence.Read(copy);
         T(!Cable(reopened,"RTR01","RTR03").Enabled&&Grades(reopened).SequenceEqual(start));
     }
