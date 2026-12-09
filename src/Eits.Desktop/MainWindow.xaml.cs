@@ -52,8 +52,11 @@ public partial class MainWindow : Window
     static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix or mask","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
     static readonly string[] Addresses = ["","24","","","64","",""];
 
+    readonly bool smokeMode;
+
     public MainWindow(bool isolatedSettings=false)
     {
+        smokeMode=isolatedSettings;
         InitializeComponent();
         // CenterScreen centers 1440×900 and does not shrink it, so a smaller work area (or 125%/150%)
         // opens the window partly off-screen and clips the tour. Fit before the HWND is created.
@@ -97,7 +100,8 @@ public partial class MainWindow : Window
         var firstRun=AppSettings.Load(settingsPath).ShouldShowTour;
         Replace(Exercises.OpenAtLaunch(firstRun),null);
         Status.Text=firstRun?StartHere.FirstRunStatus:StartHere.ReturningStatus;
-        Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
+        // An isolated smoke run owns a disposable lab; shutdown must never wait for user input.
+        Closing += (_,e)=> {if (!smokeMode && !CanReplace()) e.Cancel=true;};
         RegisterShortcuts();
         UpdateToolState();
     }
@@ -143,8 +147,12 @@ public partial class MainWindow : Window
         var confirmed=!unsaved||(confirmDiscard??ConfirmDiscard)();
         return StartHere.AllowReplace(unsaved,confirmed);
     }
-    bool ConfirmDiscard()=>MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
-        "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+    bool ConfirmDiscard()
+    {
+        if(smokeMode)throw new InvalidOperationException("Smoke unexpectedly tried to discard an unsaved lab without an explicit test response.");
+        return MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
+            "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+    }
     void NewClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(new(),null); }
     void FirstStepsClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(StartHere.Open(),null); }
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
@@ -1100,7 +1108,11 @@ public partial class MainWindow : Window
         try { documentation.Smoke("CIDR default gateway","IPv4 subnets and CIDR",true); }
         finally { documentation.Close(); }
         var tutorials=new StudyWindow(StudySection.Tutorials);
-        try { tutorials.Smoke("save reopen","Save a lab and reopen it",false); }
+        try
+        {
+            tutorials.Smoke("save reopen","Save a lab and reopen it",false);
+            tutorials.Smoke("OSPF NAT tracert","Small-office routing: repair a link and verify static NAT",false);
+        }
         finally { tutorials.Close(); }
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);

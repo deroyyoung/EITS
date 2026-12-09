@@ -46,7 +46,7 @@ public static class Persistence
         if (lab.SchemaVersion != CurrentSchema || lab.Name is null || lab.Exercise is null || lab.Devices is null || lab.Links is null || lab.Events is null || lab.Devices.Count > 128 || lab.Links.Count > 512 || lab.Events.Count > 300)
             throw new InvalidDataException("Unsupported lab version or size.");
         if (lab.Devices.Any(d => d is null || d.Id == Guid.Empty || string.IsNullOrWhiteSpace(d.Name) || d.Name.Length > 64 || !double.IsFinite(d.X) || !double.IsFinite(d.Y) || d.X < 0 || d.Y < 0 || d.X > 3700 || d.Y > 2600
-            || d.Network is null || d.Server is null || d.Routes is null || d.Rules is null || d.Domain is null || !ValidAddress(d.Network) || d.Network.DhcpHelper is not null || !SpanningTree.ValidBridgePriority(d.BridgePriority) || !OspfProcess.Valid(d.Ospf) || (d.Ospf is not null && d.Kind != DeviceKind.Router) || !Nat.Valid(d.NatStatics) || (d.NatStatics is not null && d.Kind != DeviceKind.Router) || (d.BridgePriority is not null && d.Kind != DeviceKind.Switch) || !d.Server.Valid() || !StartupConfiguration.Valid(d.Kind,d.StartupConfig) || ((d.Server.WebHome is not null || d.Server.Mail is not null || d.Server.DhcpScopes.Any()) && d.Kind != DeviceKind.Server) || d.Routes.Any(r => r is null || r.Network is null || r.NextHop is null) || d.Rules.Any(r => r is null || r.Source is null || r.Destination is null)))
+            || d.Network is null || d.Server is null || d.Routes is null || d.Rules is null || d.Domain is null || !ValidAddress(d.Network) || d.Network.DhcpHelper is not null || d.Network.Vrrp is not null || !RouterAcl.Unbound(d.Network) || !RouterAcl.Valid(d.AccessLists,d.Kind == DeviceKind.Router) || !SpanningTree.ValidBridgePriority(d.BridgePriority) || !OspfProcess.Valid(d.Ospf) || (d.Ospf is not null && d.Kind != DeviceKind.Router) || !Nat.Valid(d.NatStatics) || (d.NatStatics is not null && d.Kind != DeviceKind.Router) || (d.BridgePriority is not null && d.Kind != DeviceKind.Switch) || !DhcpSnooping.Valid(d.DhcpSnooping,d.SnoopingVlans,d.Kind == DeviceKind.Switch) || !d.Server.Valid() || !StartupConfiguration.Valid(d.Kind,d.StartupConfig) || ((d.Server.WebHome is not null || d.Server.Mail is not null || d.Server.DhcpScopes.Any()) && d.Kind != DeviceKind.Server) || d.Routes.Any(r => r is null || r.Network is null || r.NextHop is null) || d.Rules.Any(r => r is null || r.Source is null || r.Destination is null)))
             throw new InvalidDataException("Lab contains an invalid device.");
         if(lab.Devices.Sum(d=>(long)(d.Server.WebImage?.Bgra.Length??0))>WebImage.MaxLabBytes)
             throw new InvalidDataException("This lab can hold up to 2 MiB of decoded image pixels.");
@@ -74,7 +74,7 @@ public static class Persistence
         return lab;
     }
     static bool ValidPort(Port? p,bool router,bool bridge) => p is not null && p.AccessVlan is >= 1 and <= 4094 &&
-        SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) && (bridge || p.StpCost is null && p.StpPriority is null) && p.TaggedVlans is not null && p.TaggedVlans.All(v => v is >= 1 and <= 4094) && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,bridge) && p.Network is not null && ValidAddress(p.Network) && (router || p.Network.DhcpHelper is null) && OspfInterface.Valid(p.Ospf) && (router || p.Ospf is null) && Nat.ValidRole(p.Nat) && (router || p.Nat is null) &&
+        SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) && (bridge || p.StpCost is null && p.StpPriority is null) && p.TaggedVlans is not null && p.TaggedVlans.All(v => v is >= 1 and <= 4094) && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,bridge) && DhcpSnooping.ValidTrust(p.SnoopingTrust,bridge) && p.Network is not null && ValidAddress(p.Network) && (router || p.Network.DhcpHelper is null && p.Network.Vrrp is null && RouterAcl.Unbound(p.Network)) && OspfInterface.Valid(p.Ospf) && (router || p.Ospf is null) && Nat.ValidRole(p.Nat) && (router || p.Nat is null) &&
         (p.Subinterfaces is null || router && p.Subinterfaces.Count<=VlanSubinterface.MaxPerPort &&
          p.Subinterfaces.All(s=>s is not null && s.Vlan is >=1 and <=4094 && s.Network is not null && ValidTaggedAddress(s.Network) && OspfInterface.Valid(s.Ospf) && Nat.ValidRole(s.Nat)) &&
          p.Subinterfaces.Select(s=>s.Vlan).Distinct().Count()==p.Subinterfaces.Count);
@@ -89,14 +89,14 @@ public static class Persistence
             OptionalIp(a.Gateway6,System.Net.Sockets.AddressFamily.InterNetworkV6) &&
             (a.Dns.Length==0 || IpMath.Parse(a.Dns,out _));
     }
-    static bool ValidAddress(Addressing a) => a.IPv4 is not null && a.IPv6 is not null && a.Gateway4 is not null && a.Gateway6 is not null && a.Dns is not null && a.Prefix4 is >= 0 and <= 32 && a.Prefix6 is >= 0 and <= 128 && Addressing.ValidDhcpHelper(a.DhcpHelper);
+    static bool ValidAddress(Addressing a) => a.IPv4 is not null && a.IPv6 is not null && a.Gateway4 is not null && a.Gateway6 is not null && a.Dns is not null && a.Prefix4 is >= 0 and <= 32 && a.Prefix6 is >= 0 and <= 128 && Addressing.ValidDhcpHelper(a.DhcpHelper) && RouterAcl.ValidBinding(a) && Vrrp.Valid(a.Vrrp);
     /// <summary>The top-level SchemaVersion, read before the full lab so a newer file gets an update message instead of a field error. Null when absent or unreadable.</summary>
     static int? SchemaOf(string text)
     {
         try
         {
             using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 64 });
-            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("SchemaVersion", out var v) && v.TryGetInt32(out var n) ? n : null;
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("SchemaVersion", out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
         }
         catch (JsonException) { return null; }
     }
