@@ -81,6 +81,7 @@
 ## Unreleased: router route table
 - [x] Shared IPv4/IPv6 table for connected, static, and default routes with next-hop eligibility.
 - [x] Added acceptance tests and compiled WPF smoke for route removal after interface shutdown.
+- [x] VRRP gateway redundancy (first part of #50): `vrrp <group> ip|priority|preempt` on router interfaces and VLAN subinterfaces. Priority election with address owner 255, preemption, instant failover. The master answers ARP with the virtual MAC, so hosts keep their gateway and ARP entry. When every router in a group is down, the failure says so. Adds `show vrrp [brief]`. Saved in labs and startup-config. No timers, tracking, authentication or HSRP. A native Windows check is pending.
 - [ ] Native Windows runtime and visual checks.
 
 ## Unreleased: offline help desk tickets

@@ -13,10 +13,10 @@ A small IOS-style CLI. Type `?` at any prompt for the commands available in that
 
 | Mode (prompt) | Commands |
 | --- | --- |
-| User `RTR01>` | `enable`, `show ip interface brief`, `show ip route` |
+| User `RTR01>` | `enable`, `show ip interface brief`, `show ip route`, `show vrrp`, `show vrrp brief` |
 | Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm` |
 | Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `exit`, `end` |
-| Interface `RTR01(config-if)#` | `ip address <IPv4> <mask>`, `no ip address`, `shutdown`, `no shutdown`, `ip helper-address <IPv4>`, `no ip helper-address <IPv4>`, `encapsulation dot1q <VLAN>` (subinterfaces), `exit`, `end` |
+| Interface `RTR01(config-if)#` | `ip address <IPv4> <mask>`, `no ip address`, `shutdown`, `no shutdown`, `ip helper-address <IPv4>`, `no ip helper-address <IPv4>`, `encapsulation dot1q <VLAN>` (subinterfaces), `vrrp <1-255> ip <IPv4>`, `vrrp <1-255> priority <1-254>`, `vrrp <1-255> preempt`, `no vrrp <1-255> preempt`, `no vrrp <1-255>`, `exit`, `end` |
 
 Example:
 ```text
@@ -123,8 +123,39 @@ Use one cable to a switch port that is a trunk for the VLANs. On the router: `in
 ## DHCP relay
 Under the client-facing interface or subinterface: `ip helper-address <DHCP server IPv4>`. One helper per interface. The interface's address (giaddr) chooses the DHCP scope, and the server needs a route back. Walkthrough: [free build D](../tutorials/08-free-build.md#d-dhcp-relay-across-vlans-15-minutes).
 
+## Gateway redundancy (VRRP)
+VRRP lets two or more routers share one virtual gateway address, so PCs keep working when a router fails. Give each router its own address on the LAN, then the same group and virtual address. PCs use the virtual address as their default gateway.
+
+```text
+configure terminal
+interface Gi0/0
+ip address 10.50.10.2 255.255.255.0
+vrrp 1 ip 10.50.10.1
+vrrp 1 priority 110
+end
+show vrrp brief
+```
+
+- **Election:** one router per group is **Master** and answers ARP for the virtual address with the virtual MAC `00-00-5E-00-01-<group>`. The others are **Backup**. The highest priority wins (default 100) and the higher interface address breaks a tie. A router whose own interface address is the virtual address is the *address owner* and counts as priority 255.
+- **Failover:** when the master's router powers off, its interface is shut down, or its cable goes down, a backup takes over at once. PCs keep the same gateway, and their ARP entry keeps the same virtual MAC, so `arp -a` doesn't change. The packet trace shows which router answered, for example `R02 [VRRP 1 master]`.
+- **Preemption:** with preemption on (the default), a recovered higher-priority router takes the master role back. `no vrrp <group> preempt` makes it wait as backup until the current master fails. The address owner always preempts. Each backup decides for itself: a higher-priority backup that may not preempt does not stop a lower one that may.
+- **One election per LAN:** routers elect only with the group members they share a layer 2 segment with. Separate LANs can reuse the same group number and virtual address without affecting each other. EITS counts two routers as sharing a segment only when frames pass both ways between them. If something blocks one direction, such as port security dropping one router's frames, EITS splits them into separate elections and both become master. This is a simplification: with one-way loss, a real router that still hears the other's advertisements can stay backup.
+- **All routers down:** when no router in the group is up on the PC's LAN, a ping fails with `ARP for 10.50.10.1 got no reply. VRRP group 1 (10.50.10.1) has no router available to answer: no router configured for it is up on this LAN.`
+- **tracert and OSPF:** hop 1 of `tracert` shows the master's own interface address, not the virtual address, because a real router sources its replies from its own address. After a failover hop 1 changes to the backup's address. With OSPF on the uplinks, the far router's route back to the LAN follows the router whose LAN link is up, so return traffic moves too.
+- **Pinging the virtual address:** the master answers. This models RFC 9568's `Accept_Mode` set to true; the RFC's default is false.
+- `show vrrp brief` lists each group with priority, owner, preempt, state (Master, Backup, or Init when the interface is down or lacks an address in that subnet), the master's address and the virtual address. `show vrrp` adds the virtual MAC and which router is master.
+
+Groups work on VLAN subinterfaces too. They appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, are kept by the cable inspector, and are saved with the lab. Labs without them save exactly as before. An interface holds up to 16 groups.
+
+Simplifications, compared with VRRP version 3 (RFC 9568) and Cisco IOS:
+- Elections are instant. There are no advertisements, timers or skew.
+- One virtual address per group. No authentication, IPv6 groups or HSRP.
+- Which router is master is runtime state. Reopening a lab starts a fresh election.
+- The election is worked out when something looks at the LAN (a ping, trace or `show vrrp`). If the master fails and recovers with nothing looking in between, EITS never saw the failover, so a backup with preemption off does not keep the role.
+- **Object tracking is not simulated.** If the master loses its *other* interface, it stays master and traffic fails with `has no route`. Lower its priority by hand, as tracking would, or let the routers form an OSPF neighborship across the LAN (`no passive-interface` on it) so the master reroutes through the backup.
+
 ## Startup configuration
-`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
+`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, VRRP groups, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
 
 ## Real Cisco IOS differences
 EITS accepts only the commands above, abbreviations are not supported, and dynamic routing is single-area OSPF only (see [OSPF](#ospf)), NAT is static one-to-one only (see [Static NAT](#static-nat)), and there are no ACLs on routers (use a firewall device).

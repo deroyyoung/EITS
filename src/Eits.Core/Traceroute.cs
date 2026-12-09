@@ -85,7 +85,7 @@ public sealed class Traceroute(LabState lab)
         bool Probe(NetworkEngine.Interface arrival, bool last)
         {
             var device = arrival.Device;
-            IpMath.Parse(arrival.Address.Ip(v6), out var address);
+            IpMath.Parse(Real(arrival).Ip(v6), out var address);
             if (last && reached is not null)
             {
                 var echo = Back(reached, seenTo, seenFrom);
@@ -132,7 +132,7 @@ public sealed class Traceroute(LabState lab)
         var stopped = failedAt is { } id ? lab.Devices.FirstOrDefault(d => d.Id == id) : null;
         if (stopped is not null && (stopped == source || arrivals.Count > 0 && arrivals[^1].Device == stopped) && !Silent(stopped, failure))
         {
-            var reporter = stopped == source ? origin : IpMath.Parse(arrivals[^1].Address.Ip(v6), out var ingress) ? ingress : origin;
+            var reporter = stopped == source ? origin : IpMath.Parse(Real(arrivals[^1]).Ip(v6), out var ingress) ? ingress : origin;
             var kind = net.Select(stopped, destination, v6) is null ? "net" : "host";
             var report = stopped == source ? null : Back(stopped, reporter, SourceAt(arrivals[^1]));
             if (report is null)
@@ -151,6 +151,14 @@ public sealed class Traceroute(LabState lab)
             "  Round-trip times are not simulated: every answer shows <1 ms."];
     }
 
+    // A probe for a VRRP virtual gateway arrives on the master's virtual address, but a router sources time exceeded and
+    // unreachable messages from its own interface address, so the trace shows which router is master.
+    static Addressing Real(NetworkEngine.Interface arrival)
+    {
+        if (arrival.Vrid is null || arrival.Cable is null) return arrival.Address;
+        var port = arrival.Cable.At(arrival.Device.Id);
+        return arrival.Vlan is int vlan && port.Subinterfaces?.FirstOrDefault(x => x.Vlan == vlan) is { } sub ? sub.Network : port.Network;
+    }
     // Firewalls drop denied traffic silently, and a host that does not route drops transit packets without answering.
     static bool Silent(Device device, string failure) =>
         failure.StartsWith($"{device.Name} blocked ", StringComparison.Ordinal) ||
