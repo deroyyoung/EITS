@@ -29,6 +29,7 @@ var tests = new (string Name,Action Test)[] {
     ("offline help searches and allows only bundled official references",StudyHelp),
     ("Workstation local roles, monotonic session boundaries and restricted settings", WorkstationRoles),
     ("a standard account cannot change PC DNS and the address stays",StandardCannotChangePcDns),
+    ("PC DNS approval validates the current session and changes only DNS",PcDnsApprovalTest.Run),
     ("a standard sign-in on a server cannot change DNS and the record list stays",StandardOnServerCannotChangeDns),
     ("a standard sign-in on a server cannot change directory objects and the user list stays",StandardOnServerCannotChangeDirectory),
     ("Dns Admins can change server DNS but not a PC adapter or users",DnsAdminsCanChangeDnsButNotUsers),

@@ -22,6 +22,8 @@ public partial class PcWindow
         RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
         var canChangeDns=WindowsRights.CanChangeClientDns(lab,pc);
         ApplyDns.IsEnabled=Ready&&canChangeDns;
+        RequestDnsApproval.Visibility=Ready&&!canChangeDns?Visibility.Visible:Visibility.Collapsed;
+        RequestDnsApproval.IsEnabled=pc.DesktopSessionId!=Guid.Empty;
         static string Present(string value)=>value.Length>0?value:"not set";
         SettingsAddress.Text=Present(pc.Network.IPv4);
         SettingsMask.Text=pc.Network.IPv4.Length==0?"not set":IpMath.IPv4Mask(pc.Network.Prefix4);

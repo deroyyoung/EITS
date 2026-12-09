@@ -87,7 +87,8 @@ public partial class PcWindow : Window
         OpenTerminal.IsEnabled=Terminal.IsEnabled=OpenBrowser.IsEnabled=Browser.IsEnabled=OpenMail.IsEnabled=MailTab.IsEnabled=Ready;
         Taskbar.Visibility=Ready?Visibility.Visible:Visibility.Collapsed;
         LockScreen.Visibility=Ready?Visibility.Collapsed:Visibility.Visible;
-        Apps.IsEnabled=Ready;
+        Apps.IsEnabled=Ready&&pendingDnsApproval is null;
+        Taskbar.IsEnabled=Apps.IsEnabled;
         SettingsTab.IsEnabled=Ready;
         RefreshDriveSession();
         static string Present(string value)=>value.Length>0?value:"Not configured";
@@ -273,6 +274,7 @@ public partial class PcWindow : Window
         Click(ApplyDns); // Exercise the handler directly as well as the disabled UI.
         if(pc.Network.Dns!=dns||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
             throw new InvalidOperationException("A standard account changed DNS or hid the refusal.");
+        SmokeDnsApproval(dns);
         Click(OpenTerminal);
         Execute("ping 10.77.30.20");
         if(!Transcript.Text.Contains("PASS  PRN01 replied from 10.77.30.20.",StringComparison.Ordinal))

@@ -217,6 +217,8 @@
                     <Button x:Name="ApplyDns" Click="ApplyDnsClick" Content="OK" DockPanel.Dock="Right" AutomationProperties.Name="Save DNS server"/>
                     <Button x:Name="CancelIpv4" Content="Cancel" Click="CancelIpv4Click" HorizontalAlignment="Left"/>
                   </DockPanel>
+                  <Button x:Name="RequestDnsApproval" Content="Request administrator approval…" HorizontalAlignment="Left" Margin="0,8,0,0"
+                          Click="RequestDnsApprovalClick" AutomationProperties.HelpText="Ask this simulated PC's local administrator to approve only this DNS change."/>
                   <TextBlock x:Name="SettingsFeedback" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
               </Border>
@@ -270,6 +272,36 @@
         <Button x:Name="OpenMail" Click="OpenMailClick" ToolTip="Email" AutomationProperties.Name="Email" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#C5B3FF" StrokeThickness="2" Data="{StaticResource MailGlyph}"/></Button>
         <Button x:Name="OpenDrives" Click="OpenDrivesClick" ToolTip="File Explorer" AutomationProperties.Name="File Explorer" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#FFCE78" StrokeThickness="2" Data="{StaticResource FolderGlyph}"/></Button>
       </StackPanel>
+    </Border>
+    <Border x:Name="PcDnsApproval" Grid.RowSpan="3" Visibility="Collapsed" Background="#B0172438"
+            PreviewKeyDown="DnsApprovalKey" KeyboardNavigation.TabNavigation="Cycle"
+            AutomationProperties.Name="Simulated User Account Control">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16">
+        <Border Background="#F5F8FD" TextElement.Foreground="#152942" BorderBrush="#93ABC9" BorderThickness="1"
+                Padding="18" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <StackPanel>
+            <TextBlock Text="User Account Control" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock Text="Allow this DNS change on the simulated PC?" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,4"/>
+            <TextBlock x:Name="PendingDnsSummary" TextWrapping="Wrap" Margin="0,0,0,4"/>
+            <TextBlock Text="Use this lab PC’s local administrator account. This changes neither your sign-in nor your real computer."
+                       TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <TextBlock Text="Administrator account"/>
+            <TextBox x:Name="PcDnsAdminUser" MaxLength="120" AutomationProperties.Name="Simulated administrator account"
+                     Background="White" Foreground="#152942" CaretBrush="#152942" BorderBrush="#58769B" Margin="0,2,0,6"/>
+            <TextBlock Text="Administrator password"/>
+            <PasswordBox x:Name="PcDnsAdminPassword" MaxLength="120" AutomationProperties.Name="Simulated administrator password"
+                         Background="White" Foreground="#152942" CaretBrush="#152942" BorderBrush="#58769B" Margin="0,2,0,6"/>
+            <TextBlock x:Name="DnsApprovalError" Foreground="#A12425" TextWrapping="Wrap" Margin="0,0,0,6"
+                       AutomationProperties.LiveSetting="Polite"/>
+            <WrapPanel HorizontalAlignment="Right">
+              <Button x:Name="DnsApprovalYes" Content="Yes" Click="ConfirmDnsApprovalClick"
+                      AutomationProperties.Name="Approve this DNS change" Background="#1D508C" Foreground="White"/>
+              <Button x:Name="DnsApprovalNo" Content="No" Click="CancelDnsApprovalClick"
+                      AutomationProperties.Name="Cancel this DNS change" Background="#E8EEF7" Foreground="#152942" BorderBrush="#58769B"/>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
     </Border>
   </Grid>
 </Window>

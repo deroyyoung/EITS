@@ -127,6 +127,7 @@ public partial class PcWindow
     void UpdatePrompt() => Prompt.Text=$"{pc.WorkingFolder}>";
     void ResetApps()
     {
+        CloseDnsApproval();
         Apps.SelectedIndex=0;StartPanel.Visibility=Visibility.Collapsed;
         history=new(); Command.Clear();
         Transcript.Text="EITS Simulated Command Prompt"+Environment.NewLine+
