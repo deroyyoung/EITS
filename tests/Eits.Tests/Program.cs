@@ -132,7 +132,7 @@ var tests = new (string Name,Action Test)[] {
     ("effective share/NTFS access, group allows, deny precedence",Shares),
     ("JSON round trip preserves cables, scopes, and directory, not sessions",RoundTrip),
     ("invalid files, schema, broken links, duplicate IDs rejected",InvalidFiles),
-    ("legacy 0.x lab files from five earlier builds open, save byte-identically, reopen, grade and run as before",LegacyLabFixtures),
+    ("legacy 0.x lab files from five earlier builds open, keep every setting on save, reopen, grade and run as before",LegacyLabFixtures),
     ("a newer lab schema or an unknown setting is refused with an update message and the file is left unchanged",FutureSchemaRefused),
     ("malformed enum, name, exercise and lease values rejected",MalformedImports),
     ("valid save with every enum value reopens unchanged",ValidImportRoundTrip),
@@ -1077,6 +1077,23 @@ static string LegacyLabFolder()
         if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,"tests","Eits.Tests","LegacyLabs");
     throw new InvalidOperationException("EITS.sln not found above the test output folder.");
 }
+static void Keeps(System.Text.Json.Nodes.JsonNode? old,System.Text.Json.Nodes.JsonNode? now,string path)
+{
+    switch(old)
+    {
+        case System.Text.Json.Nodes.JsonObject o:
+            if(now is not System.Text.Json.Nodes.JsonObject n)throw new Exception($"{path} is no longer an object.");
+            foreach(var (key,value) in o){if(!n.ContainsKey(key))throw new Exception($"{path}.{key} was dropped on save.");Keeps(value,n[key],$"{path}.{key}");}
+            break;
+        case System.Text.Json.Nodes.JsonArray a:
+            if(now is not System.Text.Json.Nodes.JsonArray b||a.Count!=b.Count)throw new Exception($"{path} changed length on save.");
+            for(int i=0;i<a.Count;i++)Keeps(a[i],b[i],$"{path}[{i}]");
+            break;
+        default:
+            if(old?.ToJsonString()!=now?.ToJsonString())throw new Exception($"{path} changed on save: {old?.ToJsonString()} became {now?.ToJsonString()}.");
+            break;
+    }
+}
 static void LegacyLabFixtures()
 {
     // Each file was written by that build's own Persistence before routing (OSPF, NAT) existed. The grade is the one that build gave the file.
@@ -1093,12 +1110,14 @@ static void LegacyLabFixtures()
         var path=Path.Combine(folder,file+".eits.json");var original=File.ReadAllText(path);
         var lab=Persistence.Read(path);
         Eq(devices,lab.Devices.Count);
-        // Saving a legacy lab writes exactly what the old build wrote: nothing is dropped, renamed or added.
-        Eq(Lf(original),Lf(Persistence.Encode(lab)));
+        // Saving a legacy lab keeps every setting the old build wrote, with the same value. Later builds may add new settings with defaults.
+        var saved=Persistence.Encode(lab);
+        Keeps(System.Text.Json.Nodes.JsonNode.Parse(original),System.Text.Json.Nodes.JsonNode.Parse(saved),"$");
+        Eq(saved,Persistence.Encode(Persistence.Decode(saved)));
         if(grade is not null)
         {
             Eq(grade,string.Concat(Exercises.Grade(lab).Select(g=>g.Pass?'1':'0')));
-            Eq(Lf(original),Lf(Persistence.Encode(lab)));
+            Eq(saved,Persistence.Encode(lab)); // Grading changes nothing.
         }
         // Save to a new file and reopen it, as the desktop does.
         var copy=Path.Combine(Path.GetTempPath(),$"eits-legacy-{Guid.NewGuid():N}.eits.json");

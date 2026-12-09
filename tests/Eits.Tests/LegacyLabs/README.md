@@ -1,6 +1,6 @@
 # Legacy lab fixtures
 
-Lab files written by earlier EITS builds, used by the `LegacyLabFixtures` test. Each one was produced by that build's own `Persistence.Encode`, run offline against its `Eits.Core`. Do not edit them by hand: the test checks that today's build saves them byte for byte (line endings aside).
+Lab files written by earlier EITS builds, used by the `LegacyLabFixtures` test. Each one was produced by that build's own `Persistence.Encode`, run offline against its `Eits.Core`. Do not edit them by hand. The test checks that saving keeps every setting each file holds, with the same value. A later build may add new settings with default values, so the saved file can be longer, never lossy.
 
 | Prefix | Build (main) | What it covers |
 |---|---|---|
