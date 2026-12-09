@@ -1,6 +1,7 @@
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -42,17 +43,26 @@ def snapshot(root: Path):
 class Normalize(unittest.TestCase):
     def test_equivalent_spellings(self):
         for raw in ["de\\x.dll", "de/x.dll", ".\\de\\x.dll", "./de/x.dll", "de\\\\x.dll",
-                    "de/./x.dll", '  "de\\x.dll"  ', "$INSTDIR\\de\\x.dll", "$instdir/de/x.dll"]:
+                    "de/./x.dll", '"de\\x.dll"', "$INSTDIR\\de\\x.dll", "$instdir/de/x.dll"]:
             with self.subTest(raw=raw):
                 self.assertEqual("de/x.dll", cpm.normalize(raw))
 
-    def test_unicode_nfc(self):
-        self.assertEqual(cpm.normalize("caf\u00e9.txt"), cpm.normalize("cafe\u0301.txt"))
+    def test_names_are_kept_as_written(self):
+        # No Unicode normalization: the precomposed and decomposed spellings stay distinct code points.
+        self.assertEqual("caf\u00e9.dll", cpm.normalize("caf\u00e9.dll"))
+        self.assertEqual("cafe\u0301.dll", cpm.normalize("cafe\u0301.dll"))
 
     def test_rejects_paths_outside_the_install_folder(self):
         for raw in ["..\\x.dll", "de/../../x.dll", "C:\\EITS\\x.dll", "c:x.dll", "/etc/x",
                     "\\\\server\\share\\x.dll", "\\x.dll", "", "   ", ".", ".\\", "de\\x.dll.",
-                    "de \\x.dll"]:
+                    "de \\x.dll",
+                    # validated before anything is trimmed
+                    "a.dll ", " a.dll", "a.dll\t", '"a.dll "', '  "de\\x.dll"  ',
+                    # a drive, stream or reserved character in any segment
+                    "./C:/outside.dll", ".\\C:\\outside.dll", "de/C:x.dll", "a.dll:stream", "a<b.dll", "a|b.dll",
+                    "a?.dll", "a*.dll", 'a"b.dll', "a\tb.dll", "a\x00.dll",
+                    # an unpaired surrogate (an undecodable byte in a folder name)
+                    "bad\udcff.dll"]:
             with self.subTest(raw=raw):
                 with self.assertRaises(cpm.ManifestError):
                     cpm.normalize(raw)
@@ -67,6 +77,92 @@ class Normalize(unittest.TestCase):
         report = cpm.compare(["De/X.DLL"], ["de/x.dll"], case_sensitive=True)
         self.assertEqual({"De": ["X.DLL"]}, report["stale"])
         self.assertEqual({"de": ["x.dll"]}, report["added"])
+
+
+class UnicodeIdentity(unittest.TestCase):
+    """Distinct Unicode names are never collapsed; only ASCII case is folded."""
+
+    def test_precomposed_and_decomposed_are_different_files(self):
+        report = cpm.compare(["caf\u00e9.dll"], ["cafe\u0301.dll"])
+        self.assertEqual((1, 1, 0), (report["stale_count"], report["added_count"], report["kept_count"]))
+        self.assertEqual([["cafe\u0301.dll", "caf\u00e9.dll"]], report["ambiguous"])
+
+    def test_no_expanding_case_folding(self):
+        report = cpm.compare(["Stra\u00dfe.dll"], ["Strasse.dll"])
+        self.assertEqual({".": ["Stra\u00dfe.dll"]}, report["stale"])
+        self.assertEqual([], report["ambiguous"])
+
+    def test_non_ascii_case_is_kept_apart_and_flagged(self):
+        report = cpm.compare(["\u00c4rger.dll", "de/X.dll"], ["\u00e4rger.dll", "de/x.dll"])
+        self.assertEqual({".": ["\u00c4rger.dll"]}, report["stale"])
+        self.assertEqual([["\u00c4rger.dll", "\u00e4rger.dll"]], report["ambiguous"])
+        self.assertEqual([["de/X.dll", "de/x.dll"]], report["case_changed"])
+
+    def test_fail_on_stale_sees_unicode_differences(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for old, new in [("caf\u00e9.dll", "cafe\u0301.dll"), ("Stra\u00dfe.dll", "Strasse.dll")]:
+                with self.subTest(old=old):
+                    (root / "old.txt").write_text(old + "\n", encoding="utf-8")
+                    (root / "new.txt").write_text(new + "\n", encoding="utf-8")
+                    code, out, _ = run(root / "old.txt", root / "new.txt", "--fail-on-stale")
+                    self.assertEqual(1, code, out)
+                    self.assertIn("stale: 1", out)
+            (root / "new.txt").write_text("caf\u00c9.dll\n", encoding="utf-8")
+            (root / "old.txt").write_text("caf\u00e9.dll\n", encoding="utf-8")
+            code, out, _ = run(root / "old.txt", root / "new.txt", "--fail-on-stale")
+            self.assertEqual(1, code)
+            self.assertIn("Ambiguous names, kept as different files (check by hand on Windows):\n  caf\u00c9.dll | caf\u00e9.dll", out)
+
+
+class InputErrors(unittest.TestCase):
+    """Bad input exits 2 with a message, never 1 and never a traceback."""
+
+    def check(self, data: bytes, message: str):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad, good = Path(tmp) / "bad.txt", Path(tmp) / "good.txt"
+            bad.write_bytes(data)
+            good.write_text("a.dll\n", encoding="utf-8")
+            for args in ([bad, good], [good, bad], [bad, good, "--fail-on-stale"]):
+                code, out, err = run(*args)
+                self.assertEqual((2, ""), (code, out), err)
+                self.assertIn(message, err)
+                self.assertNotIn("Traceback", err)
+
+    def test_invalid_bytes(self):
+        self.check(b"a.dll\n\x80bad.dll\n", "not valid UTF-8 or UTF-16 text")
+        self.check(b"\xff\xfea\x00.\x00d", "not valid UTF-8 or UTF-16 text")   # UTF-16 with an odd byte count
+        self.check(b"\xef\xbb\xbf\xc3(\n", "not valid UTF-8 or UTF-16 text")
+
+    def test_whitespace_is_not_trimmed(self):
+        self.check(b"a.dll \n", ":1: leading or trailing whitespace")
+        self.check(b"b.dll\n  a.dll\n", ":2: leading or trailing whitespace")
+
+    def test_drive_after_dot_segment(self):
+        self.check(b"./C:/outside.dll\n", ":1: character not allowed in a Windows name")
+
+    def test_malformed_delete_directives(self):
+        for line in [b"Delete\t$INSTDIR\\x.dll", b'Delete\t"$INSTDIR\\x.dll', b'Delete /REBOOTOK "$INSTDIR\\x.dll"',
+                     b'Delete "$INSTDIR\\x.dll" extra', b"Delete"]:
+            with self.subTest(line=line):
+                self.check(line + b"\n", ":1: malformed Delete line")
+        self.check(b'delete\t"x.dll"\n', ":1: Delete line outside $INSTDIR")
+
+    def test_tab_delimited_delete_is_read(self):
+        path = Compare._list(self, 'Delete\t"$INSTDIR\\de\\x.dll"\n\tRMDir\t"$INSTDIR\\de"\n')
+        self.assertEqual(["de/x.dll"], cpm.read_text_manifest(path))
+
+    def test_folder_names_are_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ["a.dll ", b"bad\xff.dll"]:
+                with self.subTest(name=name):
+                    folder = Path(tmp) / ("f" + str(len(list(Path(tmp).iterdir()))))
+                    folder.mkdir()
+                    target = os.path.join(os.fsencode(folder), name) if isinstance(name, bytes) else folder / name
+                    open(target, "wb").close()
+                    code, out, err = run(folder, folder)
+                    self.assertEqual((2, ""), (code, out), err)
+                    self.assertNotIn("Traceback", err)
 
 
 class Compare(unittest.TestCase):

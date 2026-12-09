@@ -12,7 +12,16 @@ Each side may be:
   * a plain list with one relative path per line, such as the output of
     `Get-ChildItem -Recurse -File | Resolve-Path -Relative`.
 
-Paths are compared without case by default, as Windows does.
+Names are kept exactly as written: no Unicode normalization and no trimming.
+By default they are compared without case for ASCII letters only. Any other
+pair that Windows might or might not treat as one name (non-ASCII case, such
+as Ä/ä, or canonically equivalent spellings, such as a precomposed é and e plus
+a combining accent) is kept as two different files, so the old one counts as
+stale, and the pair is listed as ambiguous for a person to check. Folding that
+expands a character, such as ß to ss, is never applied.
+
+Exit status: 0 = report printed, 1 = only with --fail-on-stale, a stale file
+was found, 2 = input error (unreadable or undecodable file, or an invalid path).
 """
 from __future__ import annotations
 
@@ -24,9 +33,12 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-DELETE_LINE = re.compile(r'^\s*Delete\s+"\$INSTDIR\\(?P<path>[^"]+)"\s*$', re.IGNORECASE)
-RMDIR_LINE = re.compile(r'^\s*RMDir\s', re.IGNORECASE)
+DELETE_LINE = re.compile(r'^[ \t]*Delete[ \t]+"\$INSTDIR\\(?P<path>[^"]+)"[ \t]*$', re.IGNORECASE)
+QUOTED_DELETE = re.compile(r'^[ \t]*Delete[ \t]+"[^"]*"[ \t]*$', re.IGNORECASE)
+DIRECTIVE = re.compile(r"^[ \t]*(?P<word>[A-Za-z]+)(?:[ \t]|$)")
 DRIVE = re.compile(r"^[A-Za-z]:")
+# Characters Windows does not allow in a file or folder name (':' also blocks drive letters and streams).
+INVALID = re.compile(r'[\x00-\x1f<>:"|?*\x7f]')
 ROOT = "."
 
 
@@ -35,62 +47,106 @@ class ManifestError(ValueError):
 
 
 def normalize(raw: str) -> str:
-    """Return a canonical relative path with forward slashes, or raise ManifestError.
+    """Return a relative path with forward slashes, or raise ManifestError.
 
-    Accepts either separator, a leading `.\\` or `./`, a leading `$INSTDIR\\`,
-    repeated separators, `.` segments, surrounding whitespace and quotes.
-    Rejects absolute paths, drive letters, UNC paths and `..` segments, so a
-    manifest can never name a file outside the install folder.
+    The path is validated as written: nothing is trimmed and Unicode is not
+    normalized. Accepts either separator, one pair of surrounding double
+    quotes, a leading `.\\` or `./`, a leading `$INSTDIR\\`, repeated
+    separators and `.` segments. Rejects leading or trailing whitespace,
+    absolute paths, drive letters (in any segment), UNC paths, `..` segments,
+    characters Windows forbids in names, control characters, unpaired
+    surrogates, and segments ending in a dot or a space, so a manifest can
+    never name a file outside the install folder or a name Windows can't hold.
     """
-    text = unicodedata.normalize("NFC", raw.strip().strip('"').strip())
-    if not text:
-        raise ManifestError("empty path")
+    shown = repr(raw)
+    text = raw
+    if len(text) >= 2 and text[0] == '"' and text[-1] == '"':
+        text = text[1:-1]
+    if not text.strip():
+        raise ManifestError(f"empty path: {shown}")
+    if text != text.strip():
+        raise ManifestError(f"leading or trailing whitespace: {shown}")
+    if any(0xD800 <= ord(ch) <= 0xDFFF for ch in text):
+        raise ManifestError(f"not valid Unicode: {shown}")
     text = text.replace("\\", "/")
     if text.lower().startswith("$instdir/"):
         text = text[len("$instdir/"):]
     if text.startswith("/") or DRIVE.match(text):
-        raise ManifestError(f"absolute path not allowed: {raw.strip()!r}")
-    parts = [p for p in text.split("/") if p not in ("", ".")]
+        raise ManifestError(f"absolute path not allowed: {shown}")
+    parts = [part for part in text.split("/") if part not in ("", ".")]
     if not parts:
-        raise ManifestError(f"path names the folder itself: {raw.strip()!r}")
-    if any(p == ".." for p in parts):
-        raise ManifestError(f"'..' not allowed: {raw.strip()!r}")
-    if any(p != p.rstrip(" .") for p in parts):
-        raise ManifestError(f"trailing dot or space in a segment: {raw.strip()!r}")
+        raise ManifestError(f"path names the folder itself: {shown}")
+    if any(part == ".." for part in parts):
+        raise ManifestError(f"'..' not allowed: {shown}")
+    if any(INVALID.search(part) for part in parts):
+        raise ManifestError(f"character not allowed in a Windows name (drive, stream, control or reserved): {shown}")
+    if any(part != part.rstrip(" .") for part in parts):
+        raise ManifestError(f"trailing dot or space in a segment: {shown}")
     return "/".join(parts)
 
 
+def ascii_fold(path: str) -> str:
+    """Fold A-Z only. Every other code point is compared as written."""
+    return path.translate(ASCII_LOWER)
+
+
+ASCII_LOWER = {c: c + 32 for c in range(ord("A"), ord("Z") + 1)}
+
+
 def key(path: str, case_sensitive: bool) -> str:
-    return path if case_sensitive else path.casefold()
+    return path if case_sensitive else ascii_fold(path)
+
+
+def lookalike(path: str) -> str:
+    """A loose key for spotting names Windows may or may not treat as one: NFC plus non-expanding upper case."""
+    text = unicodedata.normalize("NFC", path)
+    return "".join(u if len(u := ch.upper()) == 1 else ch for ch in text)
+
+
+def decode(path: Path) -> str:
+    data = path.read_bytes()
+    try:
+        if data.startswith(b"\xef\xbb\xbf"):
+            return data[3:].decode("utf-8")
+        if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+            return data.decode("utf-16")
+        return data.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ManifestError(f"{path}: not valid UTF-8 or UTF-16 text (byte {error.start})") from None
 
 
 def read_text_manifest(path: Path) -> list[str]:
-    try:
-        text = path.read_text(encoding="utf-8-sig")
-    except UnicodeDecodeError:
-        text = path.read_text(encoding="utf-16")
     entries: list[str] = []
-    for number, line in enumerate(text.splitlines(), 1):
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or stripped.startswith(";"):
+    for number, line in enumerate(decode(path).splitlines(), 1):
+        if not line.strip() or line.lstrip(" \t").startswith(("#", ";")):
             continue
-        if RMDIR_LINE.match(stripped):
+        directive = DIRECTIVE.match(line)
+        word = directive.group("word").lower() if directive else ""
+        if word == "rmdir":
             continue
-        match = DELETE_LINE.match(stripped)
-        if match:
-            stripped = match.group("path")
-        elif stripped.lower().startswith("delete "):
-            raise ManifestError(f"{path}:{number}: Delete line outside $INSTDIR")
+        if word == "delete":
+            match = DELETE_LINE.match(line)
+            if not match and QUOTED_DELETE.match(line):
+                raise ManifestError(f"{path}:{number}: Delete line outside $INSTDIR")
+            if not match:
+                raise ManifestError(f'{path}:{number}: malformed Delete line; expected Delete "$INSTDIR\\..."')
+            line = match.group("path")
         try:
-            entries.append(normalize(stripped))
+            entries.append(normalize(line))
         except ManifestError as error:
             raise ManifestError(f"{path}:{number}: {error}") from None
     return entries
 
 
 def read_folder(path: Path) -> list[str]:
-    return [normalize(item.relative_to(path).as_posix())
-            for item in sorted(path.rglob("*")) if item.is_file()]
+    entries = []
+    for item in sorted(path.rglob("*")):
+        if item.is_file():
+            try:
+                entries.append(normalize(item.relative_to(path).as_posix()))
+            except ManifestError as error:
+                raise ManifestError(f"{path}: {error}") from None
+    return entries
 
 
 def load(path: Path) -> list[str]:
@@ -135,6 +191,11 @@ def compare(old: list[str], new: list[str], case_sensitive: bool = False) -> dic
     a, b = index(old, case_sensitive), index(new, case_sensitive)
     stale = [a.files[k] for k in a.files if k not in b.files]
     added = [b.files[k] for k in b.files if k not in a.files]
+    # Different names that Windows may treat as one (non-ASCII case or Unicode normalization). Kept apart: never matched.
+    loose: dict[str, list[str]] = {}
+    for p in [*stale, *added]:
+        loose.setdefault(lookalike(p) if not case_sensitive else unicodedata.normalize("NFC", p), []).append(p)
+    ambiguous = sorted(sorted(group_) for group_ in loose.values() if len(group_) > 1)
     kept = [b.files[k] for k in b.files if k in a.files]
     case_changed = sorted((a.files[k], b.files[k]) for k in a.files
                           if k in b.files and a.files[k] != b.files[k])
@@ -149,6 +210,7 @@ def compare(old: list[str], new: list[str], case_sensitive: bool = False) -> dic
         "added": group(added),
         "case_changed": [list(pair) for pair in case_changed],
         "duplicates": {"old": sorted(a.duplicates), "new": sorted(b.duplicates)},
+        "ambiguous": ambiguous,
     }
 
 
@@ -172,6 +234,10 @@ def render(report: dict, show_added: bool) -> str:
         lines.append("")
         lines.append("Same file, different case (not stale on Windows):")
         lines.extend(f"  {old} -> {new}" for old, new in report["case_changed"])
+    if report["ambiguous"]:
+        lines.append("")
+        lines.append("Ambiguous names, kept as different files (check by hand on Windows):")
+        lines.extend("  " + " | ".join(names) for names in report["ambiguous"])
     for side in ("old", "new"):
         if report["duplicates"][side]:
             lines.append("")
@@ -186,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("old", type=Path, help="baseline publish folder, uninstall manifest or path list")
     parser.add_argument("new", type=Path, help="target publish folder, uninstall manifest or path list")
     parser.add_argument("--case-sensitive", action="store_true",
-                        help="compare paths with case (default: ignore case, as Windows does)")
+                        help="compare paths with case (default: ignore ASCII case only)")
     parser.add_argument("--added", action="store_true", help="also list files only in NEW")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     parser.add_argument("--fail-on-stale", action="store_true",
@@ -194,7 +260,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         report = compare(load(args.old), load(args.new), args.case_sensitive)
-    except (ManifestError, OSError) as error:
+    except (ManifestError, OSError, UnicodeError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     sys.stdout.write(json.dumps(report, indent=2) + "\n" if args.json else render(report, args.added))
