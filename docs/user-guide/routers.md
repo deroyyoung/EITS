@@ -124,6 +124,11 @@ Use one cable to a switch port that is a trunk for the VLANs. On the router: `in
 ## DHCP relay
 Under the client-facing interface or subinterface: `ip helper-address <DHCP server IPv4>`. One helper per interface. The interface's address (giaddr) chooses the DHCP scope, and the server needs a route back. Walkthrough: [free build D](../tutorials/08-free-build.md#d-dhcp-relay-across-vlans-15-minutes).
 
+When a relayed `ipconfig /renew` fails, the `No DHCP offer:` message says how far the relay got:
+- **`<server> (<address>) answered the relay, but it runs no DHCP service: it has no DHCP scopes.`** The helper reached a server, but that server has no DHCP role. Check that the helper points at the right server.
+- **`<server>: no matching DHCP scope for <giaddr>.`** The server runs DHCP but has no scope for this interface's subnet. Add a scope, or check the interface address.
+- **`Helper destination is not a simulated DHCP server.`** The helper address belongs to a device that isn't a server.
+- **`<router> <interface> to <helper>: …`** The relayed request or the reply didn't get through. The rest of the message is the routing or ARP failure.
 ## Access lists (ACLs)
 A router access list filters IPv4 traffic on one interface or VLAN subinterface. Use it to keep a guest VLAN away from staff subnets while still letting it reach shared servers.
 
