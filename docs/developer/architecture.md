@@ -2,9 +2,9 @@
 
 ```text
 EITS.sln
-├─ src/Eits.Core      net8.0 class library: all simulation logic, no WPF, no host networking or shell
-├─ src/Eits.Desktop   net8.0-windows WPF app (EITS.exe): windows, inspector, canvas
-├─ tests/Eits.Tests   console acceptance runner
+├─ src/Eits.Core      net10.0 class library: all simulation logic, no WPF, no host networking or shell
+├─ src/Eits.Desktop   net10.0-windows WPF app (EITS.exe): windows, inspector, canvas
+├─ tests/Eits.Tests   net10.0 console acceptance runner
 ├─ installer/EITS.nsi per-user NSIS installer
 └─ scripts/           packaging and Windows verification
 ```
