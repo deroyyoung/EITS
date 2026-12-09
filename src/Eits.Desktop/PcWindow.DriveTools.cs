@@ -22,11 +22,12 @@ public partial class PcWindow
         RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
         var canChangeDns=WindowsRights.CanChangeClientDns(lab,pc);
         ApplyDns.IsEnabled=Ready&&canChangeDns;
-        var address=pc.Network.IPv4.Length>0?$"{pc.Network.IPv4}/{pc.Network.Prefix4}":"not set";
-        var gateway=pc.Network.Gateway4.Length>0?pc.Network.Gateway4:"not set";
-        SettingsAddress.Text=$"IPv4: {address}    Gateway: {gateway}";
+        static string Present(string value)=>value.Length>0?value:"not set";
+        SettingsAddress.Text=Present(pc.Network.IPv4);
+        SettingsMask.Text=pc.Network.IPv4.Length==0?"not set":IpMath.IPv4Mask(pc.Network.Prefix4);
+        SettingsGateway.Text=Present(pc.Network.Gateway4);
         SettingsRights.Text=canChangeDns
-            ? "This sign-in can change DNS. Change IPv4 address and gateway on the topology."
+            ? "This sign-in can change DNS. The address, mask, and gateway are read-only here."
             : "Only a local lab administrator or a Domain Admins sign-in can change DNS.";
         UpdateDriveSelection();
     }

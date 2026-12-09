@@ -31,12 +31,61 @@ public partial class PcWindow
     {
         if(!Ready)return;
         OpenApp(SettingsTab);
+        ShowNetworkConnections();
+    }
+    void FocusNetworkControl(Control control)
+    {
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input,new Action(()=>{
+            if(Apps.SelectedItem==SettingsTab && control.IsVisible)control.Focus();
+        }));
+    }
+    void ShowNetworkConnections()
+    {
+        NetworkConnections.Visibility=Visibility.Visible;
+        EthernetProperties.Visibility=Ipv4Dialog.Visibility=Visibility.Collapsed;
+        FocusNetworkControl(Ethernet0);
+    }
+    void EthernetPropertiesClick(object sender,RoutedEventArgs e)
+    {
+        NetworkConnections.Visibility=Ipv4Dialog.Visibility=Visibility.Collapsed;
+        EthernetProperties.Visibility=Visibility.Visible;
+        FocusNetworkControl(Ipv4Properties);
+    }
+    void Ipv4PropertiesClick(object sender,RoutedEventArgs e)
+    {
+        RefreshDriveSession();
         SettingsDns.Text=pc.Network.Dns;
         SettingsFeedback.Text="";
+        EthernetProperties.Visibility=Visibility.Collapsed;
+        Ipv4Dialog.Visibility=Visibility.Visible;
+        FocusNetworkControl(SettingsDns);
+    }
+    void CloseEthernetClick(object sender,RoutedEventArgs e)=>ShowNetworkConnections();
+    void CancelIpv4Click(object sender,RoutedEventArgs e)
+    {
+        SettingsDns.Text=pc.Network.Dns;
+        SettingsFeedback.Text="";
+        EthernetProperties.Visibility=Visibility.Visible;
+        Ipv4Dialog.Visibility=Visibility.Collapsed;
+        FocusNetworkControl(Ipv4Properties);
+    }
+    void NetworkSettingsKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key!=Key.Escape)return;
+        if(Ipv4Dialog.Visibility==Visibility.Visible)CancelIpv4Click(sender,e);
+        else if(EthernetProperties.Visibility==Visibility.Visible)CloseEthernetClick(sender,e);
+        else return;
+        e.Handled=true;
     }
     void ApplyDnsClick(object sender,RoutedEventArgs e)
     {
-        try { WorkstationAccounts.SetDns(lab,pc,SettingsDns.Text.Trim()); SettingsFeedback.Text="Saved in this simulated PC."; }
+        try
+        {
+            WorkstationAccounts.SetDns(lab,pc,SettingsDns.Text.Trim());
+            SettingsDns.Text=pc.Network.Dns;
+            RefreshStatus();
+            SettingsFeedback.Text="Saved in this simulated PC.";
+        }
         catch(InvalidOperationException ex){SettingsFeedback.Text=ex.Message;}
     }
 

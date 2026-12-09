@@ -34,13 +34,13 @@ Enter a lab IP or DNS name (`http://10.77.30.10/`, `http://portal.corp.test/`) a
 Enter the mail server (IP or lab DNS name), **To**, **Subject**, **Message**, then **Send lab mail**; **Refresh inbox** shows newest first. A server administrator must assign this PC a mailbox first.
 
 ## Control Panel
-**Control Panel → Network settings** shows **IPv4**, prefix and gateway (read-only; change those on the topology) and **Simulated DNS server**. **Apply** is enabled for a local `administrator` or a **Domain Admins** member. Standard accounts and **Dns Admins** can view the settings but cannot change the adapter’s DNS.
+**Start → Control Panel** opens **Network Connections**. Select **Ethernet0 → Properties** to see **Internet Protocol Version 4 (TCP/IPv4) Properties**. The address, subnet mask, and default gateway are read-only: change them on the topology or renew the DHCP lease. **OK** saves **Preferred DNS server** only for a local `administrator` or **Domain Admins** member. Standard accounts and **Dns Admins** can view the settings but cannot save DNS changes. **Cancel** or **Esc** discards edits that were not saved.
 
 ## Compared with real Windows 11
 | EITS | Real Windows 11 |
 | --- | --- |
 | Terminal | **Windows Terminal** / Command Prompt (only listed commands) |
-| Control Panel → Simulated DNS server | **Settings → Network & internet → Ethernet → DNS server assignment → Edit**, or `ncpa.cpl` → IPv4 properties |
+| Ethernet0 → IPv4 Properties → Preferred DNS server | **Settings → Network & internet → Ethernet → DNS server assignment → Edit**, or `ncpa.cpl` → IPv4 properties |
 | `join corp.test` | **Settings → System → About → Domain or workgroup**, `Add-Computer -DomainName corp.test` |
 | Mapped network drives | File Explorer → **This PC**, drives from Group Policy Preferences, `net use` |
 | Sign in with Domain account | Sign-in screen → **Other user** → `CORP\user` |

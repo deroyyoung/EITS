@@ -25,7 +25,7 @@ PC01 10.44.10.10 ── FW01 ── SRV01 10.44.20.10 (DNS + portal.example.test
 
 PC01's DNS server is `10.44.20.99`. Set it to `10.44.20.10`:
 - Inspector: select **PC01** → **Configure** → **DNS server (optional)** `10.44.20.10` → **Apply device configuration**; or
-- PC desktop: sign in as `administrator` / `Practice123!` → **Start → Control Panel** → **Simulated DNS server** → **Apply**; or in its Terminal `dnsclient 10.44.20.10`. A `student` account is refused, as on real Windows.
+- PC desktop: sign in as `administrator` / `Practice123!` → **Start → Control Panel → Ethernet0 → Properties** → **Preferred DNS server** → **OK**; or in its Terminal `dnsclient 10.44.20.10`. A `student` account can view the settings but cannot save DNS changes.
 </details>
 
 <details>
