@@ -90,8 +90,9 @@ var tests = new (string Name,Action Test)[] {
     ("tracert probes stop where their TTL runs out and reach past 24 hops",TracertTtlLimits),
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
-    ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
+    ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("DNS-result goal: correct name and wrong IP, unreachable DNS, save/reopen, validation and older labs unchanged",DnsResultGoal),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
@@ -3883,6 +3884,132 @@ static void DnsOrConnectivityLab()
     Repaired(Reopen(l));
 }
 
+static void DnsResultGoal()
+{
+    const string Site="intranet.corp.test";
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-dnsgoal-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    LabGoal Resolve(LabState lab,string pc,string target,string name=Site)=>new(GoalKind.ResolveName,D(lab,pc).Id,D(lab,target).Id,name);
+    // The shipped DNS lab, with the two DNS goals the design proposes added in memory. The file on disk is not changed.
+    LabState Lab()
+    {
+        var lab=Persistence.Read(RepoFile(Path.Combine("docs","labs","dns-or-connectivity.eits.json")));
+        var c=lab.CustomExercise!;
+        lab.CustomExercise=c with{Goals=[..c.Goals,Resolve(lab,"ACC-PC01","WEB01"),Resolve(lab,"HR-PC01","WEB01")]};
+        T(LabBuilder.Valid(lab.CustomExercise));LabBuilder.Check(lab,lab.CustomExercise);
+        return lab;
+    }
+    void FixAcc(LabState lab)=>D(lab,"ACC-PC01").Network.Dns="10.10.20.10";
+    void FixHr(LabState lab)=>D(lab,"HR-PC01").Network.Gateway4="10.10.30.1";
+
+    // Labels, and the false pass closed: HR-only is 4 / 5, not 3 / 3.
+    var l=Lab();
+    Eq(LabBuilder.Describe(l,l.CustomExercise!.Goals[3]),"ACC-PC01 resolves intranet.corp.test to WEB01");
+    Eq(G(l),"P----");                     // ACC's DNS points at 10.10.20.11; HR cannot reach DNS01 through the wrong gateway
+    FixHr(l);Eq(G(l),"PPP-P");                     // HR fixed only: 4 / 5, ACC still cannot resolve
+    FixAcc(l);Eq(G(l),"PPPPP");
+
+    // Correct name, wrong IP: a record pointing at another device fails, and so does a mixed answer.
+    var dns=D(l,"DNS01").Server.Records;
+    dns.RemoveAll(r=>r.Name==Site);dns.Add(new(Site,"10.10.20.10"));
+    Eq(G(l),"PPP--");
+    dns.Add(new(Site,"10.10.20.40"));
+    Eq(G(l),"PPP--");                     // one right, one stale: still TODO
+    dns.RemoveAll(r=>r.Name==Site&&r.Address=="10.10.20.10");
+    Eq(G(l),"PPPPP");
+    dns.RemoveAll(r=>r.Name==Site);       // no record at all (NXDOMAIN equivalent)
+    Eq(G(l),"PPP--");
+    dns.Add(new("INTRANET.Corp.Test","10.10.20.40"));
+    Eq(G(l),"PPPPP");                     // names match without case
+
+    // Unreachable or missing DNS never throws from Grade; each is a TODO line.
+    var acc=D(l,"ACC-PC01");
+    acc.Network.Dns="";Eq(G(l),"PPP-P");                 // no DNS server configured
+    acc.Network.Dns="10.10.20.40";Eq(G(l),"PPP-P");      // WEB01 is not a DNS server
+    acc.Network.Dns="10.10.20.10";
+    D(l,"DNS01").Online=false;Eq(G(l),"PP---");          // DNS server off: both lookups and HR-to-DNS01 fail
+    D(l,"DNS01").Online=true;
+    acc.Network.Gateway4="10.10.10.254";Eq(G(l),"-PP-P"); // server unreachable from ACC
+    acc.Network.Gateway4="10.10.10.1";Eq(G(l),"PPPPP");
+    acc.Online=false;Eq(G(l),"-PP-P");acc.Online=true;  // client off
+
+    // The target need not be online: a DNS answer does not involve it. Its reachability goals still fail.
+    D(l,"WEB01").Online=false;Eq(G(l),"--PPP");D(l,"WEB01").Online=true;
+    // A deleted target is a TODO with the usual "(missing device)" label.
+    var gone=l.CustomExercise!.Goals[3] with{Target=Guid.NewGuid()};
+    var only=new CustomLab("t","t",[gone],[]);
+    Eq(LabBuilder.Grade(l,only).Single().Label,"ACC-PC01 resolves intranet.corp.test to (missing device)");
+    T(!LabBuilder.Grade(l,only).Single().Pass);
+
+    // Save and reopen keeps the name and the grade; so does a learner export.
+    var start=Lab();
+    var back=Reopen(start);
+    Eq(back.CustomExercise!.Goals.Count,5);Eq(back.CustomExercise.Goals[4].Name,Site);
+    T(back.CustomExercise.Goals.SequenceEqual(start.CustomExercise!.Goals));
+    Eq(G(back),"P----");
+    var text=Persistence.Encode(start);
+    Eq(3,System.Text.RegularExpressions.Regex.Matches(text,"\"Name\": \"intranet.corp.test\"").Count); // two goals plus the DNS01 record
+    T(!text.Contains("\"Name\": null"));
+    var learner=Reopen(LabBuilder.LearnerCopy(start,start.CustomExercise!,true));
+    T(learner.CustomExercise!.Goals.SequenceEqual(start.CustomExercise.Goals));Eq(G(learner),"P----");
+    FixHr(learner);FixAcc(learner);learner=Reopen(learner);Eq(G(learner),"PPPPP");
+
+    // Validation: a DNS goal needs a host name; other kinds must not carry one.
+    Guid a=D(start,"ACC-PC01").Id,w=D(start,"WEB01").Id,r=D(start,"RTR01").Id,sw=D(start,"SW01").Id;
+    bool Ok(LabGoal g)=>LabBuilder.Valid(new("t","t",[g],[]));
+    T(Ok(new(GoalKind.ResolveName,a,w,"intranet")));
+    T(Ok(new(GoalKind.ResolveName,a,w,new string('a',63)+"."+new string('b',63)+"."+new string('c',63)+"."+new string('d',61))));
+    foreach(var bad in new string?[]{null,"","10.10.20.40","::1","intranet corp","intranet\n.test","http://intranet.corp.test","a_b..test",new string('a',254)})
+        T(!Ok(new(GoalKind.ResolveName,a,w,bad)),bad??"(null)");
+    T(!Ok(new(GoalKind.ReachIPv4,a,w,Site)));
+    T(!Ok(new(GoalKind.ReachIPv4,a,w,"")));
+    T(Ok(new(GoalKind.ReachIPv4,a,w)));
+    // Two lookups from one PC to one target under different names are distinct; the same name twice is not.
+    T(LabBuilder.Valid(new("t","t",[new(GoalKind.ResolveName,a,w,Site),new(GoalKind.ResolveName,a,w,"www.corp.test")],[])));
+    T(!LabBuilder.Valid(new("t","t",[new(GoalKind.ResolveName,a,w,Site),new(GoalKind.ResolveName,a,w,Site)],[])));
+    // Lookup ignores case, so the same name in different case is a duplicate too (it would score one check twice).
+    T(!LabBuilder.Valid(new("t","t",[new(GoalKind.ResolveName,a,w,Site),new(GoalKind.ResolveName,a,w,"INTRANET.Corp.Test")],[])));
+    T(LabBuilder.Valid(new("t","t",[new(GoalKind.ResolveName,a,w,Site),new(GoalKind.ResolveName,D(start,"HR-PC01").Id,w,"INTRANET.Corp.Test")],[])));
+    T(!LabBuilder.Valid(new("t","t",[new(GoalKind.ReachIPv4,a,w),new(GoalKind.ReachIPv4,a,w)],[])));
+    T(LabBuilder.Valid(new("t","t",[new(GoalKind.ReachIPv4,a,w),new(GoalKind.ReachIPv6,a,w)],[])));
+    // A saved file with such a pair is refused on open rather than graded twice.
+    var dup=Lab();
+    dup.CustomExercise=dup.CustomExercise! with{Goals=[..dup.CustomExercise.Goals,dup.CustomExercise.Goals[3] with{Name="INTRANET.Corp.Test"}]};
+    T(!LabBuilder.Valid(dup.CustomExercise));T(Refused(Persistence.Encode(dup)));
+    // Only a Computer or Server looks names up; a router can own the answer; a switch can be neither.
+    string Checked(LabGoal g){try{LabBuilder.Check(start,new("t","t",[g],[]));return "ok";}catch(InvalidOperationException e){return e.Message;}}
+    Eq(Checked(new(GoalKind.ResolveName,a,r,Site)),"ok");
+    T(Checked(new(GoalKind.ResolveName,r,w,Site))!="ok");
+    T(Checked(new(GoalKind.ResolveName,a,sw,Site))!="ok");
+    // A file with a name on a reachability goal, or an unknown goal kind (what an older build sees), is refused on open.
+    var json=Persistence.Encode(start);
+    var named=json.Replace("\"Kind\": \"ReachIPv4\",","\"Kind\": \"ReachIPv4\", \"Name\": \"x.test\",");
+    bool Refused(string text){try{Persistence.Decode(text);return false;}catch(Exception e) when(e is InvalidDataException or System.Text.Json.JsonException){return true;}}
+    T(named!=json);T(Refused(named));
+    var future=json.Replace("\"Kind\": \"ResolveName\"","\"Kind\": \"ResolveMx\"");
+    T(future!=json);T(Refused(future));
+
+    // Older labs: a fixture captured with the pre-feature Core (main 6bac7d4), pinned by hash (of the LF text, so a CRLF checkout still matches) so later classroom labs, which may
+    // use ResolveName, never become "legacy" input. It has every older goal kind and a learner fault; it loads, grades as it did
+    // then, and re-saves byte-identical (no "Name": null is added to its goals).
+    var legacyPath=RepoFile(Path.Combine("tests","Eits.Tests","Fixtures","pre-dns-goal","all-older-goal-kinds.eits.json"));
+    var original=File.ReadAllText(legacyPath);
+    Eq("55b442f38755da542498f141d54e758f4bb2c95a83b0e6e5546b81feffb681a4",
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(original.Replace("\r\n","\n")))).ToLowerInvariant());
+    var legacy=Persistence.Decode(original);
+    T(legacy.CustomExercise!.Goals.Select(g=>g.Kind).Distinct().Order().SequenceEqual([GoalKind.ReachIPv4,GoalKind.ReachIPv6,GoalKind.DomainMembership]));
+    T(legacy.CustomExercise.Goals.All(g=>g.Name is null)&&!original.Contains("\"Name\": null"));
+    Eq("P----",G(legacy));
+    Eq(original.Replace("\r\n","\n").TrimEnd(),Persistence.Encode(legacy).Replace("\r\n","\n").TrimEnd());
+    Eq(original.Replace("\r\n","\n").TrimEnd(),Persistence.Encode(Reopen(legacy)).Replace("\r\n","\n").TrimEnd());
+    // The desktop goal-type list maps by index; the existing kinds keep their numbers.
+    Eq((int)GoalKind.ReachIPv4,0);Eq((int)GoalKind.ReachIPv6,1);Eq((int)GoalKind.DomainMembership,2);Eq((int)GoalKind.ResolveName,3);
+}
 static void LabCatalog()
 {
     var catalog=RepoFile(Path.Combine("docs","instructor","lab-catalog.md"));
@@ -3932,9 +4059,6 @@ static void LabCatalog()
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
 }
-// A corpus of valid labs that hold deliberate learner faults. Loading, re-saving, grading, exporting and
-// reading them must never repair a fault, and a legacy copy that omits every default-valued property
-// (as an older build that did not know those properties would have written it) must load to the same state.
 static void LegacyFaultCorpus()
 {
     LabState Shipped(string file)=>Persistence.Read(RepoFile(Path.Combine("docs","labs",file)));
