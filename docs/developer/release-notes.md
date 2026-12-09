@@ -14,7 +14,7 @@ EITS uses SemVer 2.0 product versions without build metadata. The commit is reco
 | --- | --- | --- | --- |
 | Beta | `X.Y.Z-beta.N` (N = 1, 2, …) | `vX.Y.Z-beta.N` | Feature-complete enough to try. Known issues are allowed. Lab files and labs may still change before the final release. |
 | Release candidate | `X.Y.Z-rc.N` | `vX.Y.Z-rc.N` | No new features. Fixes only. The notes are complete, and the [installer upgrade checklist](#5-verify-the-notes-against-the-build) has passed. |
-| Final | `X.Y.Z` | `vX.Y.Z` | The last RC's source plus only the version change and these notes. Anything more needs a new RC. |
+| Final | `X.Y.Z` | `vX.Y.Z` | The last RC's code plus the final version and release-note changes. Build and retest the exact final installer before promoting it. Anything more needs a new RC. |
 
 Rules:
 - The tag is exactly `v` followed by the product version. There's one tag per version, and a tag is never moved or reused.
@@ -24,13 +24,13 @@ Rules:
 
 ## 2. Where notes live
 
-Put one Markdown file per version at `docs/releases/<version>.md`, for example `docs/releases/1.0.0-beta.1.md`. The folder doesn't exist yet: create it with the first release. Never edit a file after its tag exists. Corrections go in the next version's notes, under **Changed since the previous notes**.
+Put the source-controlled changes and compatibility notes at `docs/releases/<version>.md`, for example `docs/releases/1.0.0-beta.1.md`. Create the folder with the first release. Do not put the commit's own SHA or the resulting installer hash in a file that belongs to that commit: editing it changes the SHA and requires a new build. After freezing the source and building the installer, copy these notes into the release record and fill in its commit SHA, date, installer name and SHA-256 there. Publish only after approval. Do not replace released binaries or move tags; amend the next release's notes if needed.
 
 Each beta and RC has its own file. The final release's file repeats everything since the previous final release. Readers of a final release shouldn't need the beta notes.
 
 ## 3. Template
 
-Copy this and fill in every field. Leave a section in with "None." rather than deleting it, so reviewers can see it was considered.
+Copy the narrative sections into the source-controlled notes. Fill in the metadata table in the release record after building the frozen source. Leave a section in with "None." rather than deleting it, so reviewers can see it was considered.
 
 ````markdown
 # EITS <version>
@@ -44,7 +44,7 @@ Copy this and fill in every field. Leave a section in with "None." rather than d
 | Release date | YYYY-MM-DD |
 | Installer | EITS-Setup-<version>-x64.exe |
 | Installer SHA-256 | <64 hex characters, from SHA256SUMS.txt> |
-| Platform | Windows 10 or 11, x64, per-user install. The .NET runtime is included (self-contained). |
+| Platform | <Tested and supported Windows editions/builds>, x64, per-user install. The .NET runtime is included (self-contained). |
 | Previous version | <version, or "first release"> |
 
 ## Summary
@@ -85,13 +85,13 @@ Compare the installer's SHA-256 with the value above:
 
 **Accuracy.**
 - Every entry must be true of the tagged commit. Don't mention planned work, draft PRs or anything in review.
-- Every link must point to a file that exists at the tag. Use links relative to the repository, or links pinned to the tag. Never link a branch.
+- Repository file links must resolve at the tag. Use relative links in source-controlled notes and tag-pinned links in the release record. General references can link to their official pages.
 - Say what is simulated and what isn't. If a feature is partial, say which part, the way [Limitations](../user-guide/limitations.md) does.
 
 **Safety.**
 - Learner-facing notes never link into `docs/instructor/`, quote an answer key, or give the fix for a classroom lab's fault.
 - No credentials, internal hostnames, personal machines or home-network details.
-- EITS is offline. Don't suggest that a feature sends real traffic, runs real commands or contacts a server.
+- Simulated labs are offline. Don't suggest that simulated devices send real traffic, run real commands, or contact external servers.
 
 **Update manifest text.** The `notes` field in an update manifest is shown as plain text. The verifier enforces:
 - at most 12 entries;
@@ -107,7 +107,7 @@ Use one sentence per entry, with no Markdown. Take them from **Summary** and the
 | Lab files | The lab schema, a goal type or a saved field changed | "Labs saved in <version> can't be opened by <previous version> or earlier. EITS shows an open error rather than losing data. Labs from earlier versions open unchanged." |
 | Lab files (no change) | Nothing in the file format changed | "Lab files are unchanged. Labs open in both <previous version> and <version>." |
 | Settings | `%LOCALAPPDATA%\EITS\settings.json` changed, or the first-run tour version changed | "The first-run tour shows once more after upgrading." |
-| Installer and upgrade | The payload dropped files, the install folder changed, or the upgrade path is untested | "Upgrading over <previous version> may leave old runtime files in the install folder. They aren't used. Uninstall and reinstall removes them." |
+| Installer and upgrade | The payload dropped files, the install folder changed, or the upgrade path is untested | "In-place upgrade from <previous version> is not supported until the clean-profile upgrade test passes. Follow the verified fallback procedure and back up labs first." |
 | Platform | The Windows minimum, architecture or .NET runtime changed | "This version includes .NET 10. Nothing extra needs to be installed." |
 
 Always check the lab-file line against `Persistence` and `GoalKind` in the tagged source. An older build refuses a file with an unknown goal kind or schema, and the notes must say so whenever the newer build can write one.
@@ -119,13 +119,13 @@ Do this for every beta, RC and final release before the tag is pushed, and recor
 | # | Check | How | Pass when |
 | --- | --- | --- | --- |
 | 1 | Product version | `dotnet msbuild src/Eits.Desktop -getProperty:Version` on the release commit | It equals the version in the notes' title, table and file name |
-| 2 | Tag | `git rev-parse "v<version>^{commit}"` once the tag exists | It equals **Source commit** |
+| 2 | Tag | `git rev-parse "v<version>^{commit}"` once the tag exists | The local tag resolves to the exact recorded **Source commit** before any remote tag is pushed |
 | 3 | Source commit | `git rev-parse HEAD` and `git status --porcelain --untracked-files=no` in the checkout that was built | HEAD equals **Source commit**, and there are no tracked changes |
 | 4 | Assembly | Read the built `EITS.dll` *Product version*: file **Properties → Details** on Windows, or `[System.Diagnostics.FileVersionInfo]::GetVersionInfo(path).ProductVersion` | It equals `<version>+<source commit>` |
-| 5 | Installer | The file name and the `SHA256SUMS.txt` uploaded by the Windows workflow run **for the source commit** | The name is `EITS-Setup-<version>-x64.exe`, and its SHA-256 equals the table. Don't hash a local rebuild: rebuilds aren't byte-identical. |
+| 5 | Installer | The file name and the `SHA256SUMS.txt` uploaded by the Windows workflow run **for the source commit** | The name is `EITS-Setup-<version>-x64.exe`, and its SHA-256 equals the table. Run `Get-FileHash` against the exact signed installer intended for distribution and compare it with the published checksum; don't substitute a rebuild. |
 | 6 | Version consistency | The read-only release version checker, once merged (see #143): `python3 scripts/check-release-version.py --tag v<version> --commit <sha> --informational-version <version>+<sha>` | Every check passes. Until it merges, do checks 1–5 by hand. |
 | 7 | Links | Every relative link in the notes resolves at the tag. The lab audit tool (#146), once merged, checks this for files under `docs/`. | No broken links, and no learner-facing link into `docs/instructor/` |
-| 8 | Compatibility | Open each lab in `docs/labs/` and one lab saved by the previous version in the new build, and compare **Grade** with the previous version. Record the result of the installer upgrade acceptance checklist (#153) once it merges. | The results match the **Compatibility notices** |
+| 8 | Compatibility | Open each lab in `docs/labs/` and one lab saved by the previous version in the new build, and compare **Grade** with the previous version for fixtures that both versions support; for candidate-only labs, compare with their documented expected Grade. Record the result of the installer upgrade acceptance checklist (#153) once it merges. | The results match the **Compatibility notices** |
 | 9 | Known issues | Re-read [Limitations](../user-guide/limitations.md) and the open issues labelled for this version | Every known blocker is listed under **Known issues** |
 | 10 | Review | A second person reads the notes against the diff since the previous tag (`git log --oneline v<previous>..v<version>`) | Every user-visible change is listed, and nothing is listed that isn't in the diff |
 
