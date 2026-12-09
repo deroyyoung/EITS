@@ -88,6 +88,9 @@ var tests = new (string Name,Action Test)[] {
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
     ("OSPF CLI rejects bad input; settings save, reopen, reload from startup-config and reject bad lab files",OspfPersistence),
     ("OSPF withdraws routes when links, routers or switches fail, recovers them exactly, and survives save and reopen mid-failure",OspfWithdrawalAndRecovery),
+    ("static NAT translates inside sources and outside destinations, both directions, only across inside/outside",NatTranslates),
+    ("static NAT CLI rejects conflicts; settings save, reopen, reload from startup-config and reject bad lab files",NatPersistence),
+    ("static NAT keeps the router's own addresses, explains a clashing global, works over OSPF through a link failure, and reopens from a file",NatConflictsOspfAndReopen),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
@@ -3612,6 +3615,205 @@ static void OspfPersistence()
     // Numeric or misspelled JSON values are rejected by the strict reader.
     var text=Persistence.Encode(l);
     Reject(()=>Persistence.Decode(text.Replace("\"ProcessId\": 1","\"ProcessId\": \"1\"")));
+}
+/// <summary>
+/// PC01 10.1.0.10 and PC02 10.1.0.11 sit behind RTR01 (Gi0/0 10.1.0.1/24 via SWI). RTR01 Gi0/1 203.0.113.1/24 faces the ISP
+/// router RTR02 (Gi0/0 203.0.113.2/24), whose Gi0/1 198.51.100.1/24 serves SRV01 198.51.100.10 through SWO. RTR01 has a default
+/// route to the ISP; the ISP has no route to the private 10.1.0.0/24.
+/// </summary>
+static (LabState l,Device edge,Device isp,Device pc1,Device pc2,Device srv) NatLab(bool nat=true)
+{
+    var l=new LabState();
+    var edge=l.Add(DeviceKind.Router,0,0);var isp=l.Add(DeviceKind.Router,0,0);
+    var swi=l.Add(DeviceKind.Switch,0,0);var swo=l.Add(DeviceKind.Switch,0,0);
+    var pc1=l.Add(DeviceKind.Computer,0,0);var pc2=l.Add(DeviceKind.Computer,0,0);var srv=l.Add(DeviceKind.Server,0,0);
+    l.Connect(edge,swi);l.Connect(edge,isp);l.Connect(isp,swo);
+    l.Connect(pc1,swi);l.Connect(pc2,swi);l.Connect(srv,swo);
+    pc1.Network.IPv4="10.1.0.10";pc1.Network.Gateway4="10.1.0.1";
+    pc2.Network.IPv4="10.1.0.11";pc2.Network.Gateway4="10.1.0.1";
+    srv.Network.IPv4="198.51.100.10";srv.Network.Gateway4="198.51.100.1";
+    RCli(l,edge,"enable","configure terminal","interface Gi0/0","ip address 10.1.0.1 255.255.255.0","interface Gi0/1","ip address 203.0.113.1 255.255.255.0",
+        "exit","ip route 0.0.0.0 0.0.0.0 203.0.113.2","end");
+    RCli(l,isp,"enable","configure terminal","interface Gi0/0","ip address 203.0.113.2 255.255.255.0","interface Gi0/1","ip address 198.51.100.1 255.255.255.0","end");
+    if(nat)RCli(l,edge,"enable","configure terminal","interface Gi0/0","ip nat inside","interface Gi0/1","ip nat outside","exit",
+        "ip nat inside source static 10.1.0.10 203.0.113.10","end");
+    return(l,edge,isp,pc1,pc2,srv);
+}
+static void NatTranslates()
+{
+    // Without NAT the private source has no return route at the ISP.
+    var(plain,_,_,ppc1,_,psrv)=NatLab(false);
+    var lost=new NetworkEngine(plain).Send(ppc1,psrv.Network.IPv4);
+    T(!lost.Success&&lost.Message.Contains("RTR02 has no route to 10.1.0.10"),lost.Message);
+    var(l,edge,isp,pc1,pc2,srv)=NatLab();
+    var engine=new NetworkEngine(l);
+    var before=Persistence.Encode(l);
+    // Inside to outside: the source becomes the global address, and the reply is translated back (RFC 3022 §2.1).
+    var outbound=engine.Send(pc1,srv.Network.IPv4);
+    T(outbound.Success,outbound.Message);
+    T(outbound.Trace.Contains("RTR01: NAT inside source 10.1.0.10 → 203.0.113.10")&&outbound.Trace.Contains("RTR01: NAT destination 203.0.113.10 → 10.1.0.10"),string.Join("\n",outbound.Trace));
+    T(outbound.Trace.Contains("SRV01  198.51.100.10 → 203.0.113.10  Icmp")||outbound.Trace.Any(t=>t.Contains("ARP 203.0.113.10")),string.Join("\n",outbound.Trace));
+    // Outside to inside: the global address reaches PC01, because RTR01 answers ARP for it on the outside subnet.
+    var inbound=engine.Send(srv,"203.0.113.10");
+    T(inbound.Success&&inbound.ResponderId==pc1.Id&&inbound.Message=="PC01 replied from 203.0.113.10.",inbound.Message);
+    // The inside local address stays unreachable from outside, and PC02 has no mapping.
+    T(!engine.Send(srv,"10.1.0.10").Success);
+    var unmapped=engine.Send(pc2,srv.Network.IPv4);
+    T(!unmapped.Success&&unmapped.Message.Contains("RTR02 has no route to 10.1.0.11"),unmapped.Message);
+    // Inside-to-inside traffic is not translated.
+    var local=engine.Send(pc1,pc2.Network.IPv4);
+    T(local.Success&&!local.Trace.Any(t=>t.Contains("NAT")),string.Join("\n",local.Trace));
+    // Pings and checks never change the lab.
+    Eq(before,Persistence.Encode(l));
+    // Translation needs both roles: no outside interface, or swapped roles, break it.
+    RCli(l,edge,"enable","configure terminal","interface Gi0/1","no ip nat outside","end");
+    T(!engine.Send(pc1,srv.Network.IPv4).Success&&!engine.Send(srv,"203.0.113.10").Success);
+    RCli(l,edge,"enable","configure terminal","interface Gi0/1","ip nat inside","interface Gi0/0","ip nat outside","end");
+    T(!engine.Send(pc1,srv.Network.IPv4).Success);
+    RCli(l,edge,"enable","configure terminal","interface Gi0/0","ip nat inside","interface Gi0/1","ip nat outside","end");
+    T(engine.Send(pc1,srv.Network.IPv4).Success);
+    // A global address outside the outside subnet needs a route to the NAT router; no ARP is answered for it.
+    RCli(l,edge,"enable","configure terminal","no ip nat inside source static 10.1.0.10 203.0.113.10","ip nat inside source static 10.1.0.10 192.0.2.10","end");
+    T(!engine.Send(pc1,srv.Network.IPv4).Success);
+    RCli(l,isp,"enable","configure terminal","ip route 192.0.2.0 255.255.255.0 203.0.113.1","end");
+    var routed=engine.Send(pc1,srv.Network.IPv4);
+    T(routed.Success&&routed.Trace.Contains("RTR01: NAT inside source 10.1.0.10 → 192.0.2.10"),routed.Message);
+    T(engine.Send(srv,"192.0.2.10").ResponderId==pc1.Id);
+    // A console ping learns the translated neighbor in ARP without storing any NAT state.
+    RCli(l,edge,"enable","configure terminal","no ip nat inside source static 10.1.0.10 192.0.2.10","ip nat inside source static 10.1.0.10 203.0.113.10","end");
+    T(engine.Send(srv,"203.0.113.10",learnArp:true).Success);
+    var arp=new NetworkEngine(l).ArpEntries(isp);
+    T(arp.Any(a=>a.Address=="203.0.113.10"),string.Join(",",arp.Select(a=>a.Address)));
+    // A second mapping works for PC02, and OSPF-learned or static routing is unaffected.
+    RCli(l,edge,"enable","configure terminal","ip nat inside source static 10.1.0.11 203.0.113.11","end");
+    T(engine.Send(pc2,srv.Network.IPv4).Success&&engine.Send(srv,"203.0.113.11").ResponderId==pc2.Id);
+    var table=RShow(l,edge,"show ip nat translations");
+    T(table.Contains("---  203.0.113.10      10.1.0.10         ---               ---")&&table.Contains("Inside interfaces: Gi0/0")&&table.Contains("Outside interfaces: Gi0/1"),table);
+    // Router-on-a-stick: a subinterface can be the inside interface.
+    RCli(l,edge,"enable","configure terminal","interface Gi0/0","no ip nat inside","interface Gi0/0.5","encapsulation dot1q 5","ip nat inside","end");
+    T(RShow(l,edge,"show ip nat translations").Contains("Inside interfaces: Gi0/0.5"));
+    T(!engine.Send(pc1,srv.Network.IPv4).Success,"untagged LAN translated without an inside role");
+}
+static void NatConflictsOspfAndReopen()
+{
+    // A global that is one of the router's own addresses is refused, inside or outside.
+    var(l,edge,isp,pc1,pc2,srv)=NatLab();
+    var cli=new RouterConsole(l,edge);cli.Execute("enable");cli.Execute("configure terminal");
+    var own=cli.Execute("ip nat inside source static 10.1.0.11 203.0.113.1");
+    T(!own.Succeeded&&own.Text.Contains("this router's own address on Gi0/1"),own.Text);
+    own=cli.Execute("ip nat inside source static 10.1.0.11 10.1.0.1");
+    T(!own.Succeeded&&own.Text.Contains("own address on Gi0/0"),own.Text);
+    T(edge.NatStatics!.Count==1);
+    // If the outside interface is later readdressed onto the global, the router keeps its own address.
+    RCli(l,edge,"enable","configure terminal","interface Gi0/1","ip address 203.0.113.10 255.255.255.0","end");
+    var engine=new NetworkEngine(l);
+    var hit=engine.Send(isp,"203.0.113.10");
+    T(hit.Success&&hit.ResponderId==edge.Id,hit.Message);
+    RCli(l,edge,"enable","configure terminal","interface Gi0/1","ip address 203.0.113.1 255.255.255.0","end");
+    T(engine.Send(isp,"203.0.113.10").ResponderId==pc1.Id);
+    // A global that another device already uses (here the ISP's own address) is accepted, as IOS would, but the failure says where the reply went.
+    RCli(l,edge,"enable","configure terminal","ip nat inside source static 10.1.0.11 203.0.113.2","end");
+    var clash=engine.Send(pc2,srv.Network.IPv4);
+    T(!clash.Success&&clash.Message=="Reply failed: the reply to 203.0.113.2 reached RTR02 instead of PC02",clash.Message);
+    T(engine.Send(pc1,srv.Network.IPv4).Success,"one bad mapping broke another");
+    RCli(l,edge,"enable","configure terminal","no ip nat inside source static 10.1.0.11 203.0.113.2","end");
+
+    // NAT over OSPF: the edge learns the server LAN from the ISP; the private LAN is not advertised, so only mapped hosts get replies.
+    var(o,oedge,oisp,opc1,opc2,osrv)=NatLab();
+    RCli(o,oedge,"enable","configure terminal","no ip route 0.0.0.0 0.0.0.0 203.0.113.2","router ospf 1","network 203.0.113.0 0.0.0.255 area 0","end");
+    RCli(o,oisp,"enable","configure terminal","router ospf 1","network 0.0.0.0 255.255.255.255 area 0","end");
+    T(RShow(o,oedge,"show ip route").Contains("O  198.51.100.0/24 [110/2] via 203.0.113.2, Gi0/1"),RShow(o,oedge,"show ip route"));
+    T(!RShow(o,oisp,"show ip route").Contains("10.1.0.0"),RShow(o,oisp,"show ip route"));
+    var oengine=new NetworkEngine(o);
+    var through=oengine.Send(opc1,osrv.Network.IPv4);
+    T(through.Success&&through.Trace.Contains("RTR01: NAT inside source 10.1.0.10 → 203.0.113.10"),through.Message);
+    T(oengine.Send(osrv,"203.0.113.10").ResponderId==opc1.Id);
+    T(oengine.Send(opc2,osrv.Network.IPv4).Message.Contains("RTR02 has no route to 10.1.0.11"));
+    // The outside link fails: the OSPF route is withdrawn and translation can't help; recovery restores both directions.
+    var outside=o.Links.Single(k=>k.Has(oedge.Id)&&k.Has(oisp.Id));
+    outside.Enabled=false;
+    var down=oengine.Send(opc1,osrv.Network.IPv4);
+    T(!down.Success&&down.Message.Contains("RTR01 has no route to 198.51.100.10"),down.Message);
+    T(!oengine.Send(osrv,"203.0.113.10").Success);
+    outside.Enabled=true;
+    T(oengine.Send(opc1,osrv.Network.IPv4).Success&&oengine.Send(osrv,"203.0.113.10").ResponderId==opc1.Id);
+
+    // Save and reopen from a file: mappings, roles and OSPF come back, and both directions translate again.
+    var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".eits.json");
+    try
+    {
+        Persistence.Write(file,o);
+        var copy=Persistence.Read(file);
+        Eq(Persistence.Encode(o),Persistence.Encode(copy));
+        var c=new NetworkEngine(copy);
+        T(c.Send(copy.Get(opc1.Id),osrv.Network.IPv4).Success);
+        T(c.Send(copy.Get(osrv.Id),"203.0.113.10").ResponderId==opc1.Id);
+        Eq(RShow(o,oedge,"show ip nat translations"),RShow(copy,copy.Get(oedge.Id),"show ip nat translations"));
+        Eq(RShow(o,oedge,"show ip route"),RShow(copy,copy.Get(oedge.Id),"show ip route"));
+        T(!File.ReadAllText(file).Contains("Translation",StringComparison.Ordinal),"a translation table was saved");
+    }
+    finally{File.Delete(file);}
+}
+static void NatPersistence()
+{
+    var(plain,_,_,_,_,_)=NatLab(false);
+    T(!Persistence.Encode(plain).Contains("Nat",StringComparison.Ordinal));
+    var(l,edge,isp,pc1,pc2,srv)=NatLab();
+    var before=Persistence.Encode(l);
+    var cli=new RouterConsole(l,edge);
+    foreach(var line in new[]{"enable","configure terminal"})T(cli.Execute(line).Succeeded);
+    void No(string line,string text){var r=cli.Execute(line);T(!r.Succeeded&&r.Text.Contains(text),$"{line}: {r.Text}");}
+    No("ip nat inside source static 10.1.0.10 203.0.113.99","already translated to 203.0.113.10");
+    No("ip nat inside source static 10.1.0.99 203.0.113.10","already used for 10.1.0.10");
+    No("ip nat inside source static 10.1.0.20 10.1.0.20","must differ");
+    No("ip nat inside source static 203.0.113.10 203.0.113.20","both an inside local and an inside global");
+    No("ip nat inside source static 10.1.0.20 224.0.0.5","unicast IPv4");No("ip nat inside source static 0.0.0.0 203.0.113.20","unicast IPv4");
+    No("ip nat inside source static 10.1.0 203.0.113.20","dotted IPv4");No("ip nat inside source static 2001:db8::1 203.0.113.20","dotted IPv4");
+    No("no ip nat inside source static 10.1.0.20 203.0.113.20","No matching static NAT");
+    No("ip nat inside","Unsupported command");
+    T(cli.Execute("interface Gi0/0").Succeeded);
+    No("ip nat sideways","Use ip nat inside or ip nat outside");No("no ip nat outside","not a NAT outside interface");
+    T(cli.Execute("interface Gi0/0.7").Succeeded);No("ip nat inside","encapsulation dot1q");
+    Eq(before,Persistence.Encode(l));
+    // Running-config shows interface roles and the static entries.
+    var running=RShow(l,edge,"show running-config");
+    T(running.Contains("interface Gi0/0\n ip address 10.1.0.1/24\n ip nat inside\n no shutdown")&&running.Contains(" ip nat outside\n")&&
+        running.Contains("ip nat inside source static 10.1.0.10 203.0.113.10\nip route 0.0.0.0/0 203.0.113.2"),running);
+    // Save and reopen keep translating.
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    T(new NetworkEngine(copy).Send(copy.Get(srv.Id),"203.0.113.10").ResponderId==pc1.Id);
+    // Startup-config captures NAT; reload restores it after it is removed.
+    RCli(l,edge,"enable","copy running-config startup-config");
+    RCli(l,edge,"enable","configure terminal","no ip nat inside source static 10.1.0.10 203.0.113.10","interface Gi0/0","no ip nat inside","interface Gi0/1","no ip nat outside","end");
+    T(edge.NatStatics is null&&l.Links.All(k=>!k.Has(edge.Id)||k.At(edge.Id).Nat is null));
+    RCli(l,edge,"enable","reload confirm");
+    Eq(running,RShow(l,edge,"show running-config"));
+    T(new NetworkEngine(l).Send(pc1,srv.Network.IPv4).Success);
+    // Bad lab files are rejected.
+    void Bad(Action<LabState> edit)
+    {
+        var(lab,_,_,_,_,_)=NatLab();
+        Persistence.Decode(Persistence.Encode(lab));
+        edit(lab);
+        Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    }
+    Device E(LabState lab)=>lab.Devices.First(d=>d.Kind==DeviceKind.Router);
+    Bad(lab=>E(lab).NatStatics=[]);Bad(lab=>E(lab).NatStatics!.Add(null!));
+    Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.10","203.0.113.50")));Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.50","203.0.113.10")));
+    Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.50","10.1.0.50")));Bad(lab=>E(lab).NatStatics!.Add(new("203.0.113.10","203.0.113.60")));
+    Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.050","203.0.113.60")));Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.60","255.255.255.255")));
+    Bad(lab=>E(lab).NatStatics!.Add(new("127.0.0.1","203.0.113.60")));Bad(lab=>E(lab).NatStatics!.Add(new(null!,"203.0.113.60")));
+    Bad(lab=>E(lab).NatStatics!.AddRange(Enumerable.Range(1,Nat.MaxStatics).Select(i=>new NatStatic($"10.2.{i/250}.{i%250+1}",$"198.18.{i/250}.{i%250+1}"))));
+    Bad(lab=>lab.Devices.First(d=>d.Kind==DeviceKind.Switch).NatStatics=[new("10.1.0.20","203.0.113.20")]);
+    Bad(lab=>lab.Links.First(k=>lab.Get(k.B).Kind==DeviceKind.Switch&&lab.Get(k.A).Kind==DeviceKind.Router).PortB.Nat=NatRole.Inside);
+    Bad(lab=>lab.Links.First(k=>lab.Get(k.A).Kind==DeviceKind.Computer||lab.Get(k.B).Kind==DeviceKind.Computer).PortA.Nat=NatRole.Outside);
+    Bad(lab=>E(lab).StartupConfig=new(E(lab).Name,[],[],null,null,[]));
+    Bad(lab=>{var sw=lab.Devices.First(d=>d.Kind==DeviceKind.Switch);sw.StartupConfig=new(sw.Name,[],[],null,null,[new("10.1.0.20","203.0.113.20")]);});
+    Bad(lab=>{var sw=lab.Devices.First(d=>d.Kind==DeviceKind.Switch);sw.StartupConfig=new(sw.Name,[new(lab.Links.First(k=>k.Has(sw.Id)).Id,true,1,[],new()){Nat=NatRole.Inside}],[]);});
+    var text=Persistence.Encode(l);
+    T(text.Contains("\"Nat\": \"Inside\""));
+    Reject(()=>Persistence.Decode(text.Replace("\"Nat\": \"Inside\"","\"Nat\": \"0\"")));
+    Reject(()=>Persistence.Decode(text.Replace("\"Nat\": \"Inside\"","\"Nat\": \"Inside, Outside\"")));
 }
 static void LacpPersistence()
 {

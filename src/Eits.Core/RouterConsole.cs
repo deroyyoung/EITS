@@ -30,12 +30,12 @@ public sealed class RouterConsole
     });
     public string Help=>mode switch
     {
-        Mode.User => "enable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | ?",
-        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | exit | end | ?",
+        Mode.User => "enable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | ?",
+        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | exit | end | ?",
         Mode.Router => "network <address> <wildcard> area 0 | no network <address> <wildcard> area 0 | router-id <A.B.C.D> | no router-id | passive-interface <Gi0/n[.VLAN]> | no passive-interface <Gi0/n[.VLAN]> | interface <Gi0/n[.VLAN]> | exit | end | ?",
         _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
-             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | ip ospf cost <1-65535> | ip ospf hello-interval <1-65535> | ip ospf dead-interval <1-65535> | no ip ospf cost|hello-interval|dead-interval | shutdown | no shutdown | exit | end | ?"
+             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | ip ospf cost <1-65535> | ip ospf hello-interval <1-65535> | ip ospf dead-interval <1-65535> | no ip ospf cost|hello-interval|dead-interval | ip nat inside | ip nat outside | no ip nat inside|outside | shutdown | no shutdown | exit | end | ?"
     };
 
     VlanSubinterface? Subinterface(PortBinding b) =>
@@ -364,6 +364,68 @@ public sealed class RouterConsole
         }));
     }
 
+    static string Unicast(string text)
+    {
+        var ip=IPv4(text).ToString();
+        return Nat.ValidAddress(ip)?ip:throw new InvalidOperationException("Use a unicast IPv4 address, such as 10.1.0.10 or 203.0.113.10.");
+    }
+    string NatStatic(string localText,string globalText,bool remove)
+    {
+        var local=Unicast(localText);var global=Unicast(globalText);
+        var list=router.NatStatics??[];
+        if(remove)
+        {
+            if(list.RemoveAll(n=>n.Local==local&&n.Global==global)==0)throw new InvalidOperationException("No matching static NAT entry.");
+            router.NatStatics=list.Count==0?null:list;
+            lab.Log(router.Name,$"Removed static NAT {local} ↔ {global}.");
+            return "Static NAT entry removed.";
+        }
+        if(list.Any(n=>n.Local==local&&n.Global==global))return "Static NAT entry set.";
+        if(local==global)throw new InvalidOperationException("The inside local and inside global addresses must differ.");
+        if(list.FirstOrDefault(n=>n.Local==local) is { } usedLocal)
+            throw new InvalidOperationException($"{local} is already translated to {usedLocal.Global}. Remove that entry first.");
+        if(list.FirstOrDefault(n=>n.Global==global) is { } usedGlobal)
+            throw new InvalidOperationException($"{global} is already used for {usedGlobal.Local}. Remove that entry first.");
+        if(list.Any(n=>n.Local==global||n.Global==local))
+            throw new InvalidOperationException("An address can't be both an inside local and an inside global address.");
+        var engine=new NetworkEngine(lab);
+        if(engine.Adapters(router).FirstOrDefault(i=>i.Address.IPv4==global) is { } own)
+            throw new InvalidOperationException($"{global} is this router's own address on {engine.AdapterName(own)}. Use an unused address in the outside subnet.");
+        if(list.Count>=Nat.MaxStatics)throw new InvalidOperationException($"A router supports up to {Nat.MaxStatics} static NAT entries.");
+        list.Add(new(local,global));
+        router.NatStatics=list;
+        lab.Log(router.Name,$"Static NAT {local} ↔ {global}.");
+        return "Static NAT entry set. Mark the interfaces with ip nat inside and ip nat outside.";
+    }
+    string NatSide(PortBinding b,string side,bool remove)
+    {
+        RequireOnline();
+        if(!lab.Links.Contains(b.Cable))throw new InvalidOperationException("This interface is no longer connected.");
+        var role=side switch {"inside"=>NatRole.Inside,"outside"=>NatRole.Outside,_=>throw new InvalidOperationException("Use ip nat inside or ip nat outside.")};
+        var sub=b.Vlan is null?null:Subinterface(b)??throw new InvalidOperationException("Configure encapsulation dot1q before setting NAT on the subinterface.");
+        var port=b.Cable.At(router.Id);
+        var current=sub is null?port.Nat:sub.Nat;
+        NatRole? next=remove?(current==role?null:throw new InvalidOperationException($"{b.Alias} is not a NAT {side} interface.")):role;
+        if(sub is null)port.Nat=next;else sub.Nat=next;
+        lab.Log(router.Name,$"{b.Alias}: {(next is null?"no NAT role":$"NAT {side}")}.");
+        return next is null?"NAT role removed.":$"{b.Alias} is a NAT {side} interface.";
+    }
+    string ShowNat()
+    {
+        var entries=router.NatStatics??[];
+        string Sides(NatRole role)=>string.Join(", ",CurrentPorts().Where(p=>(p.Vlan is null?p.Cable.At(router.Id).Nat:Subinterface(p)?.Nat)==role).Select(p=>p.Alias)) is { Length: >0 } list?list:"none";
+        var lines=new List<string>();
+        if(entries.Count==0)lines.Add("No static NAT entries.");
+        else
+        {
+            lines.Add($"{"Pro",-5}{"Inside global",-18}{"Inside local",-18}{"Outside local",-18}Outside global");
+            lines.AddRange(entries.Select(n=>$"{"---",-5}{n.Global,-18}{n.Local,-18}{"---",-18}---"));
+        }
+        lines.Add($"Inside interfaces: {Sides(NatRole.Inside)}");
+        lines.Add($"Outside interfaces: {Sides(NatRole.Outside)}");
+        return string.Join("\n",lines);
+    }
+
     public Reply Execute(string line)
     {
         try
@@ -431,6 +493,11 @@ public sealed class RouterConsole
                 case ["ip","ospf","hello-interval",var value] when mode==Mode.Interface: result=OspfSetting(selected!,"hello-interval",value);break;
                 case ["ip","ospf","dead-interval",var value] when mode==Mode.Interface: result=OspfSetting(selected!,"dead-interval",value);break;
                 case ["no","ip","ospf",var setting] when mode==Mode.Interface: result=OspfSetting(selected!,setting,null);break;
+                case ["show","ip","nat","translations"] when mode is Mode.User or Mode.Privileged: result=ShowNat();break;
+                case ["ip","nat","inside","source","static",var local,var global] when mode==Mode.Configuration: result=NatStatic(local,global,false);break;
+                case ["no","ip","nat","inside","source","static",var local,var global] when mode==Mode.Configuration: result=NatStatic(local,global,true);break;
+                case ["ip","nat",var side] when mode==Mode.Interface: result=NatSide(selected!,side,false);break;
+                case ["no","ip","nat",var side] when mode==Mode.Interface: result=NatSide(selected!,side,true);break;
                 case ["ip","route",var dest,var netmask,var next] when mode==Mode.Configuration: result=Route(dest,netmask,next,false);break;
                 case ["no","ip","route",var dest,var netmask,var next] when mode==Mode.Configuration: result=Route(dest,netmask,next,true);break;
                 default: throw new InvalidOperationException("Unsupported command in this mode. Type ? for help.");

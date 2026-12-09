@@ -79,6 +79,40 @@ Simplifications:
 - Single area only: no area types, summarization, virtual links, authentication, default-route origination or redistribution.
 - When two paths cost the same, one is chosen in router-ID order; equal-cost load sharing is not simulated. OSPF is IPv4 only (no OSPFv3).
 
+## Static NAT
+
+A router can give an inside host a fixed public address with static one-to-one NAT for IPv4:
+
+```text
+configure terminal
+interface Gi0/0
+ip nat inside
+interface Gi0/1
+ip nat outside
+exit
+ip nat inside source static 10.1.0.10 203.0.113.10
+end
+show ip nat translations
+```
+
+- `ip nat inside` and `ip nat outside` mark a port or VLAN subinterface. `ip nat inside source static <local> <global>` maps an inside host's address to a global one. Each local and each global address can appear in only one entry, and an address can't be both. `no` forms remove them.
+- A packet that enters an inside interface and leaves an outside interface has its source changed from the local to the global address after routing. A packet that enters an outside interface addressed to a global address has its destination changed to the local address before routing. Replies are translated the other way, so the inside host can reach outside servers, and outside hosts can reach it at its global address. Traffic between two inside interfaces, or with no matching entry, is not translated.
+- If the global address is in the outside interface's subnet, the router answers ARP for it, as IOS does for static entries. Otherwise the outside network needs a route to the global address through the router.
+- Choose a global address nobody else uses. EITS refuses one of the router's own interface addresses, and if an interface is later given a global's address, the router keeps that address for itself. A global that another device already uses is accepted, because the router can't know about it. Pings then fail and name the device that took the reply, such as `the reply to 203.0.113.2 reached RTR02 instead of PC02`.
+- NAT works with static and OSPF routes alike. Advertise only the outside link into OSPF. If the private inside network is advertised too, outside routers learn it and NAT is no longer what makes replies come back.
+- Packet trace shows each translation, such as `RTR01: NAT inside source 10.1.0.10 → 203.0.113.10`. `show ip nat translations` lists the static entries and the inside and outside interfaces.
+
+NAT settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before.
+
+Modeled on [RFC 2663](https://www.rfc-editor.org/rfc/rfc2663) §4.1.1 (Basic NAT) and [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) §2.1 (Basic NAT operation) and §4.1 (translating IP headers): only the IP addresses are translated, in both directions, with a static address binding (RFC 3022 §2.3, static address assignment). The inside/outside interface roles, the order of routing and translation, ARP for global addresses and the CLI follow Cisco IOS.
+
+Simplifications:
+
+- Static one-to-one mappings only. Dynamic pools, port address translation (NAPT/PAT, RFC 3022 §2.2), port forwarding and translation timeouts are not simulated, so there is no translation table that changes as traffic passes.
+- IPv4 only. Application payloads that carry addresses (RFC 3022 §4.3, such as FTP) are not adjusted, because the simulator does not model payloads. Checksums are not modeled.
+- Refusing one of the router's own addresses as a global is an EITS check that keeps the lab usable. IOS can map an interface address only with the `interface` keyword, for port forwarding, which is not simulated.
+- The router itself is not translated when it originates a ping. NAT runs on routers only, not on firewalls.
+
 ## Router-on-a-stick (802.1Q subinterfaces)
 Use one cable to a switch port that is a trunk for the VLANs. On the router: `interface Gi0/0.10`, `encapsulation dot1q 10`, `ip address …`. The subinterface suffix must equal the VLAN tag. `no interface Gi0/0.10` removes one. No native VLAN is simulated. Walkthrough: [free build C](../tutorials/08-free-build.md#c-router-on-a-stick-routing-between-vlans-15-minutes).
 
@@ -89,4 +123,4 @@ Under the client-facing interface or subinterface: `ip helper-address <DHCP serv
 `copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
 
 ## Real Cisco IOS differences
-EITS accepts only the commands above, abbreviations are not supported, and dynamic routing is single-area OSPF only (see [OSPF](#ospf)), and there is no NAT or ACL on routers (use a firewall device).
+EITS accepts only the commands above, abbreviations are not supported, and dynamic routing is single-area OSPF only (see [OSPF](#ospf)), NAT is static one-to-one only (see [Static NAT](#static-nat)), and there are no ACLs on routers (use a firewall device).
