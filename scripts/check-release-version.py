@@ -153,7 +153,7 @@ def consumers(repo: Path, version: str, file_version: str, report: Report) -> No
             report.check(value == version, f"{README} heading version {value} matches {version}")
 
 
-def release(repo: Path, version: str, args: argparse.Namespace, report: Report) -> None:
+def release(repo: Path, version: str, file_version: str, args: argparse.Namespace, report: Report) -> None:
     if args.tag is not None:
         report.check(args.tag == f"v{version}", f"tag {args.tag} equals v{version}")
     commit = args.commit
@@ -183,6 +183,10 @@ def release(repo: Path, version: str, args: argparse.Namespace, report: Report) 
         report.check(isinstance(data["commit"], str) and bool(COMMIT.match(data["commit"])), "release metadata commit is a full SHA-1")
         if commit is not None:
             report.check(data["commit"] == commit, f"release metadata commit {data['commit']} equals {commit}")
+        if "fileVersion" in data:
+            value = data["fileVersion"]
+            report.check(isinstance(value, str) and value == file_version,
+                         f"release metadata fileVersion {value!r} equals the numeric file version {file_version}")
 
 
 def git(repo: Path, *arguments: str) -> str:
@@ -208,7 +212,7 @@ def run(argv: list[str]) -> tuple[int, Report]:
     version, file_version = product_version(repo, report)
     if version is not None and file_version is not None:
         consumers(repo, version, file_version, report)
-        release(repo, version, args, report)
+        release(repo, version, file_version, args, report)
     if args.json:
         print(json.dumps({"version": version, "fileVersion": file_version, "passed": not report.failed,
                           "results": [{"ok": ok, "check": m} for ok, m in report.results]}, indent=2))

@@ -14,6 +14,7 @@ ROOT = HERE.parent.parent
 FIXTURES = HERE / "fixtures"
 PASS = FIXTURES / "pass-single-source"
 MAIN = FIXTURES / "fail-main-layout"
+METADATA = FIXTURES / "metadata"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 spec = importlib.util.spec_from_file_location("check_release_version", ROOT / "scripts" / "check-release-version.py")
 checker = importlib.util.module_from_spec(spec)
@@ -142,6 +143,23 @@ class ReleaseVersionCheck(unittest.TestCase):
             path = temp / f"m{i}.json"; path.write_text(text)
             with self.subTest(expected=expected):
                 self.assert_fails(PASS, expected, "--commit", COMMIT, "--metadata", str(path))
+
+    def test_metadata_file_version_is_checked(self):
+        # Correct product version and commit, but a wrong optional fileVersion: must fail, not pass silently.
+        report = self.assert_fails(PASS, "release metadata fileVersion '99.99.99.99' equals the numeric file version 1.0.0.1",
+                                   "--commit", COMMIT, "--metadata", str(METADATA / "file-version-mismatch.json"))
+        self.assertEqual(len(report.failed), 1, report.failed)
+        temp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, temp)
+        for i, value in enumerate(['"1.0.0"', '"1.0.0.1.0"', '1000001', '"1.0.0.01"', 'null', '"1.0.0.2"']):
+            path = temp / f"f{i}.json"
+            path.write_text('{"version":"1.0.0-beta.1","commit":"%s","fileVersion":%s}' % (COMMIT, value))
+            with self.subTest(fileVersion=value):
+                self.assert_fails(PASS, "release metadata fileVersion", "--commit", COMMIT, "--metadata", str(path))
+
+    def test_metadata_file_version_match_passes(self):
+        code, report = run("--repo", str(PASS), "--commit", COMMIT, "--metadata", str(METADATA / "file-version-match.json"))
+        self.assertEqual((code, report.failed), (0, []))
+        self.assertTrue(any("fileVersion '1.0.0.1' equals" in m for ok, m in report.results if ok))
 
     def test_check_git_exact_commit_and_clean_tree(self):
         if shutil.which("git") is None:

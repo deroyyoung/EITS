@@ -3,3 +3,4 @@
 artifacts/
 *.user
 .vs/
+__pycache__/

@@ -21,6 +21,7 @@ The checker only reads files. It runs `git rev-parse` and `git status`, and only
 | Fixture | Layout | Expected |
 | --- | --- | --- |
 | `fixtures/pass-single-source/` | The audit's proposal: `VersionPrefix 1.0.0` + `VersionSuffix beta.1` and `FileVersion 1.0.0.1` in `Directory.Build.props`. NSIS, `package.sh` and the workflow use variables; the title reads the assembly; docs say `1.0.0-beta.1`; `release.json` has the version and commit. | Pass, including tag `v1.0.0-beta.1`, commit, InformationalVersion and metadata |
+| `fixtures/metadata/` | Release metadata for the pass fixture with the optional `fileVersion`: `file-version-match.json` (`1.0.0.1`) and `file-version-mismatch.json` (`99.99.99.99`, with the correct version and commit) | The match passes. The mismatch fails with exactly one failure: the file version. |
 | `fixtures/fail-main-layout/` | Like `main` at `47b6ad2`: `<Version>0.1.0</Version>` in the app csproj only, literal `0.1.0` everywhere else | Exactly one failure: `Eits.Core` has no version, so the SDK default `1.0.0` disagrees. It passes once Core sets `0.1.0`. |
 
 The unit tests also make one-line changes to a copy of the pass fixture to show that each copy is checked:
@@ -32,7 +33,7 @@ The unit tests also make one-line changes to a copy of the pass fixture to show 
 - invalid SemVer or file versions;
 - a missing file;
 - wrong tag, short or uppercase commit, InformationalVersion from another commit;
-- each malformed or mismatched metadata file;
+- each malformed or mismatched metadata file, including a `fileVersion` that is wrong, has three or five parts, has a leading zero, or isn't a string. When present, `fileVersion` must equal the computed numeric file version exactly.
 - `--check-git` with the wrong HEAD or local edits.
 
 The fixture `.github/workflows/windows-smoke.yml` files are plain text inputs. GitHub only runs workflows from the repository root's `.github/workflows`.
