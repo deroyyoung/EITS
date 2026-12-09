@@ -83,6 +83,8 @@ Only `InvalidOperationException` from `Resolve` is treated as "no result". Any o
 | --- | --- |
 | A lab saved before this change | Loads unchanged. There's no `Name` property, so it's `null`, and every existing kind stays valid. |
 | Re-saving an older lab | **Byte-identical**. `Name` is omitted when null, so no `"Name": null` is added to every goal. |
+| How it's tested | A fixture captured with the pre-feature Core (`tests/Eits.Tests/Fixtures/pre-dns-goal/`) holds every older goal kind and a learner fault, and is pinned by hash. Shipped classroom labs aren't treated as legacy input, because later ones may use this goal. |
+| Duplicate goals | Two `ResolveName` goals with the same client and target whose names differ only by case are one check, so they're refused as duplicates. This matches the lookup, which ignores case. |
 | `SchemaVersion` | Stays `1`. Bumping it would make every older EITS build refuse every new lab, even labs with no DNS goal. |
 | A lab with a `ResolveName` goal, opened in an **older** EITS | Refused on open. The strict enum reader throws `Unsupported GoalKind value.`, and the desktop shows the open error. The older build never mis-grades it or silently drops the goal. |
 | A learner copy (`LearnerCopy`) | `c with { Goals = [..c.Goals] }` keeps `Name`. Covered by a save and reopen test. |

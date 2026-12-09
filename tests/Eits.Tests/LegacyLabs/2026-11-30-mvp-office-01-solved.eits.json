@@ -1,0 +1,324 @@
+{
+  "SchemaVersion": 1,
+  "Name": "Sales office walkthrough",
+  "Exercise": "office-01",
+  "Devices": [
+    {
+      "Id": "485a369e-c0cd-418d-82c8-26d33db07616",
+      "Name": "PC01",
+      "Kind": "Computer",
+      "X": 75,
+      "Y": 142,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.77.10.100",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": "10.77.10.10"
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": "corp.test"
+    },
+    {
+      "Id": "24854379-d941-48f3-bc4b-78f4384a2c79",
+      "Name": "SW01",
+      "Kind": "Switch",
+      "X": 300,
+      "Y": 220,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "7542f8d9-6ed1-474d-9efc-750deff5abc6",
+      "Name": "SRV01",
+      "Kind": "Server",
+      "X": 535,
+      "Y": 143,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.77.10.10",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": {
+          "Name": "corp.test",
+          "Ous": [
+            "Computers",
+            "Users",
+            "Sales"
+          ],
+          "Users": [
+            {
+              "Name": "sales1",
+              "Ou": "Sales",
+              "Password": "9406AB4BD735AB841F000D5B551F2ED8:D1D4FB28B355868E44C5BD30F99E3B4FBC038602FB2E12BA4FB4794C3D29F4F2",
+              "Enabled": true
+            }
+          ],
+          "Groups": [
+            {
+              "Name": "SalesStaff",
+              "Users": [
+                "sales1"
+              ]
+            }
+          ],
+          "Computers": [
+            {
+              "Id": "485a369e-c0cd-418d-82c8-26d33db07616",
+              "Name": "PC01",
+              "Ou": "Computers"
+            }
+          ],
+          "Policies": [
+            {
+              "Name": "SalesDrive",
+              "Ou": "Sales",
+              "Key": "DriveMap",
+              "Value": "S"
+            }
+          ]
+        },
+        "DnsEnabled": true,
+        "Records": [
+          {
+            "Name": "corp.test",
+            "Address": "10.77.10.10"
+          },
+          {
+            "Name": "SRV01.corp.test",
+            "Address": "10.77.10.10"
+          }
+        ],
+        "Scope": {
+          "Start": "10.77.10.100",
+          "End": "10.77.10.119",
+          "Prefix": 24,
+          "Gateway": "",
+          "Dns": "10.77.10.10",
+          "Leases": {
+            "485a369e-c0cd-418d-82c8-26d33db07616": "10.77.10.100"
+          }
+        },
+        "Shares": [
+          {
+            "Name": "Sales",
+            "ShareAcl": [
+              {
+                "Principal": "SalesStaff",
+                "Right": "Read",
+                "Allow": true
+              }
+            ],
+            "NtfsAcl": [
+              {
+                "Principal": "SalesStaff",
+                "Right": "Read",
+                "Allow": true
+              }
+            ]
+          }
+        ]
+      },
+      "Domain": ""
+    }
+  ],
+  "Links": [
+    {
+      "Id": "e05455ba-08bc-499c-8f1e-3442466711a5",
+      "A": "485a369e-c0cd-418d-82c8-26d33db07616",
+      "B": "24854379-d941-48f3-bc4b-78f4384a2c79",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "13c76868-5a30-4ec8-9b2b-d60a42496564",
+      "A": "7542f8d9-6ed1-474d-9efc-750deff5abc6",
+      "B": "24854379-d941-48f3-bc4b-78f4384a2c79",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    }
+  ],
+  "Events": [
+    {
+      "Time": "2026-12-09T04:08:11.2799684+00:00",
+      "Source": "Topology",
+      "Message": "Added PC01."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.2799759+00:00",
+      "Source": "Topology",
+      "Message": "Added SW01."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.2799768+00:00",
+      "Source": "Topology",
+      "Message": "Added SRV01."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.2799826+00:00",
+      "Source": "Topology",
+      "Message": "Cabled PC01 to SW01."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.2799839+00:00",
+      "Source": "Topology",
+      "Message": "Cabled SRV01 to SW01."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.2835606+00:00",
+      "Source": "SRV01",
+      "Message": "Created domain corp.test; enabled DNS."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.283894+00:00",
+      "Source": "SRV01",
+      "Message": "Created OU Sales."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3113086+00:00",
+      "Source": "SRV01",
+      "Message": "Created user sales1 in Sales."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3114972+00:00",
+      "Source": "SRV01",
+      "Message": "Created group SalesStaff."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3117469+00:00",
+      "Source": "SRV01",
+      "Message": "Added sales1 to SalesStaff."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.311946+00:00",
+      "Source": "SRV01",
+      "Message": "Linked policy SalesDrive to Sales."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.312063+00:00",
+      "Source": "SRV01",
+      "Message": "Created share Sales, denied by default."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3132832+00:00",
+      "Source": "SRV01",
+      "Message": "Share Sales: SalesStaff Allow Read."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3133259+00:00",
+      "Source": "SRV01",
+      "Message": "NTFS Sales: SalesStaff Allow Read."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3137639+00:00",
+      "Source": "SRV01",
+      "Message": "Enabled DHCP scope 10.77.10.100\u201310.77.10.119/24."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3209118+00:00",
+      "Source": "PC01",
+      "Message": "DHCP discover \u2192 offer \u2192 request \u2192 ACK: 10.77.10.100/24 from SRV01."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3276487+00:00",
+      "Source": "PC01",
+      "Message": "Joined corp.test in Computers."
+    },
+    {
+      "Time": "2026-12-09T04:08:11.3520071+00:00",
+      "Source": "PC01",
+      "Message": "Signed in as sales1."
+    }
+  ]
+}
