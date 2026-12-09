@@ -4004,8 +4004,8 @@ static void DnsResultGoal()
     T(legacy.CustomExercise!.Goals.Select(g=>g.Kind).Distinct().Order().SequenceEqual([GoalKind.ReachIPv4,GoalKind.ReachIPv6,GoalKind.DomainMembership]));
     T(legacy.CustomExercise.Goals.All(g=>g.Name is null)&&!original.Contains("\"Name\": null"));
     Eq("P----",G(legacy));
-    Eq(original.TrimEnd(),Persistence.Encode(legacy).TrimEnd());
-    Eq(original.TrimEnd(),Persistence.Encode(Reopen(legacy)).TrimEnd());
+    Eq(original.Replace("\r\n","\n").TrimEnd(),Persistence.Encode(legacy).Replace("\r\n","\n").TrimEnd());
+    Eq(original.Replace("\r\n","\n").TrimEnd(),Persistence.Encode(Reopen(legacy)).Replace("\r\n","\n").TrimEnd());
     // The desktop goal-type list maps by index; the existing kinds keep their numbers.
     Eq((int)GoalKind.ReachIPv4,0);Eq((int)GoalKind.ReachIPv6,1);Eq((int)GoalKind.DomainMembership,2);Eq((int)GoalKind.ResolveName,3);
 }
@@ -4090,7 +4090,7 @@ static void SmallOfficeStarterLab()
     try
     {
         Persistence.Write(copy,Open());
-        T(File.ReadAllText(copy)==File.ReadAllText(path),"save changed the starter file");
+        T(File.ReadAllText(copy).Replace("\r\n","\n")==File.ReadAllText(path).Replace("\r\n","\n"),"save changed the starter file beyond line endings");
         var reopened=Persistence.Read(copy);
         T(!Cable(reopened,"RTR01","RTR03").Enabled&&Grades(reopened).SequenceEqual(start));
     }
