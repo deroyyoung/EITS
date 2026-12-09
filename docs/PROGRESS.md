@@ -126,3 +126,20 @@
 - [x] Add startup smoke checks for modal launch, rule validation and ordering, and default deny.
 - [x] Firewall Trace selectors use a scoped dark surface for prompts, selected labels, and readable options. Startup smoke opens all three dropdowns and checks contrast and accessible labels.
 - [ ] Native Windows runtime and visual verification.
+
+## Preview: seeded fault generator (#59)
+- [x] Core-only prototype, `SeededFaults` in `src/Eits.Core/SeededFaults.cs`. From a healthy Lab Builder lab (every goal passing), `Generate(source, seed, guided)` returns a learner copy with exactly one fault, plus a separate instructor key with the summary, repair and original value. Nothing from the key is written into the learner copy.
+- [x] Four templates, each tried only where it fits the topology:
+  - disconnected cable;
+  - router port shut down;
+  - wrong endpoint default gateway (the highest unused host in its subnet);
+  - switch access port in the wrong VLAN.
+- [x] A candidate is kept only if it fails at least one goal and restoring the original value passes every goal again. `Repair(learner, key)` is that proof.
+- [x] The same source and seed always give the same fault and learner file. Candidates come in a fixed order, and a fixed integer mix picks one. The test pins the first seeds.
+- [x] The learner ticket lists only the failing goals. **No Hints** has no hints; **Guided** adds one generic hint and one hint for the fault's category, with no addresses or ports. The source lab's own hints are dropped. Guided and No Hints share the same faulted topology, goals and ticket.
+- [x] The source is only read. `WriteLearnerCopy(source, destination, seed, guided)` refuses the source path and any existing file, so it never overwrites a saved lab.
+- [ ] Not yet:
+  - a UI entry point;
+  - writing a fault into startup-config, so `reload` on a router or switch restores its saved settings and may clear a port or VLAN fault;
+  - templates for routing protocols, DHCP and DNS;
+  - multi-ticket shifts.
