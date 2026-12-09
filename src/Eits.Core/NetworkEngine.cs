@@ -4,7 +4,7 @@ using System.Net.Sockets;
 namespace Eits.Core;
 
 public enum PacketStage { Origin, Resolution, Switch, Receive, Forward, Reply, Delivered, Failed }
-public record PacketStep(PacketStage Stage, Guid? DeviceId, Guid? CableId, string Description);
+public record PacketStep(PacketStage Stage, Guid? DeviceId, Guid? CableId, string Description, int? Vlan = null);
 public record PacketResult(bool Success, string Message, IReadOnlyList<string> Trace)
 {
     public Guid? ResponderId { get; init; }
@@ -13,21 +13,40 @@ public record PacketResult(bool Success, string Message, IReadOnlyList<string> T
 }
 public sealed class NetworkEngine(LabState lab)
 {
-    public record Interface(Device Device, Link? Cable, Addressing Address, int? Vlan = null);
-    public record FrameStep(Guid DeviceId, Guid CableId, string Label);
+    /// <param name="Vrid">Set on the virtual interface a VRRP master answers with for that group's virtual address.</param>
+    public record Interface(Device Device, Link? Cable, Addressing Address, int? Vlan = null, int? Vrid = null);
+    /// <param name="Vlan">For a switch: the VLAN the frame is in there. Null for the end device.</param>
+    public record FrameStep(Guid DeviceId, Guid CableId, string Label, int? Vlan = null);
     public record L2Hop(Interface Interface, IReadOnlyList<FrameStep> Path);
-    public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
+    /// <param name="virtualToo">Also list the VRRP virtual addresses this router currently answers for as master.</param>
+    public IEnumerable<Interface> Interfaces(Device d, bool virtualToo = false) => d.Kind == DeviceKind.Switch ? [] :
         // A gateway's interface on a cable that port security has err-disabled is down: no connected route or OSPF use.
-        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l) && !new PortSecurity(lab).CableDown(l)).SelectMany(l => PortInterfaces(d,l))
+        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l) && !new PortSecurity(lab).CableDown(l)).SelectMany(l => PortInterfaces(d,l,virtualToo:virtualToo))
         : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
-    static IEnumerable<Interface> PortInterfaces(Device d, Link wire, bool includeDown=false)
+    IEnumerable<Interface> PortInterfaces(Device d, Link wire, bool includeDown=false, bool virtualToo=false)
     {
         var port = wire.At(d.Id);
         yield return new(d, wire, d.IsGateway ? port.Network : d.Network);
+        if (virtualToo && d.Kind == DeviceKind.Router)
+            foreach (var g in new Vrrp(lab).Mastered(d,wire,null,port.Network))
+                yield return new(d,wire,VirtualAddress(g.Address,port.Network),null,g.Group);
         if (d.Kind == DeviceKind.Router && port.Subinterfaces is { } subinterfaces)
             foreach (var sub in subinterfaces.Where(s=>includeDown||s.Enabled))
+            {
                 yield return new(d,wire,sub.Network,sub.Vlan);
+                if (virtualToo && sub.Enabled)
+                    foreach (var g in new Vrrp(lab).Mastered(d,wire,sub.Vlan,sub.Network))
+                        yield return new(d,wire,VirtualAddress(g.Address,sub.Network),sub.Vlan,g.Group);
+            }
     }
+    // A VRRP address has its own IPv4 identity, but uses the same access lists as its actual ingress/egress port.
+    static Addressing VirtualAddress(string ip,Addressing port) =>
+        new() {IPv4=ip,Prefix4=port.Prefix4,AclIn=port.AclIn,AclOut=port.AclOut};
+    // A VRRP owner answers for its own address with the virtual MAC, so prefer the virtual interface when both share an address.
+    // A master's physical address differs from the virtual one, so both stay: each answers ARP for its own address.
+    static IEnumerable<L2Hop> OnePerPort(IEnumerable<L2Hop> hops) =>
+        hops.GroupBy(h => (h.Interface.Device.Id, h.Interface.Cable?.Id, h.Interface.Vlan, h.Interface.Address.IPv4, h.Interface.Address.IPv6))
+            .Select(g => g.OrderBy(h => h.Interface.Vrid is null).First());
     public IEnumerable<Interface> Adapters(Device d) => d.Kind == DeviceKind.Switch ? [] :
         d.IsGateway ? lab.Links.Where(l=>l.Has(d.Id)).SelectMany(l=>PortInterfaces(d,l,true)) :
         Interfaces(d);
@@ -48,7 +67,7 @@ public sealed class NetworkEngine(LabState lab)
             if(!IpMath.Parse(iface.Address.IPv4,out var local)||local.AddressFamily!=AddressFamily.InterNetwork)continue;
             var remembered=lab.LearnedArp.Entries(iface).ToArray();
             if(remembered.Length==0)continue;
-            var reachable=Neighbors(iface).Select(n=>n.Interface).ToArray();
+            var reachable=OnePerPort(Neighbors(iface)).Select(n=>n.Interface).ToArray();
             var current=reachable
                 .Where(n=>IpMath.Parse(n.Address.IPv4,out var ip)&&ip.AddressFamily==AddressFamily.InterNetwork)
                 .ToLookup(n=>n.Address.IPv4,StringComparer.Ordinal);
@@ -67,7 +86,8 @@ public sealed class NetworkEngine(LabState lab)
     // VLAN tags exist only on trunk wires; access ports classify incoming untagged traffic.
     /// <param name="commit">Lets port security learn addresses and record violations; otherwise it only reads its state.</param>
     /// <param name="blocked">Collects why port security dropped frames, so a failed lookup can say so.</param>
-    public IEnumerable<L2Hop> Neighbors(Interface origin, bool commit = false, List<string>? blocked = null)
+    /// <param name="virtualToo">Also yield VRRP virtual interfaces; the election itself walks with this off.</param>
+    public IEnumerable<L2Hop> Neighbors(Interface origin, bool commit = false, List<string>? blocked = null, bool virtualToo = true)
     {
         var start = origin.Cable;
         if (start is null || !Active(start)) yield break;
@@ -80,7 +100,7 @@ public sealed class NetworkEngine(LabState lab)
         // A secured access port admits only its secure MACs; an err-disabled port carries nothing.
         var security = new PortSecurity(lab);
         var seen = new HashSet<(Guid, int)>();
-        var found = new HashSet<(Guid, Guid, int?)>();
+        var found = new HashSet<(Guid, Guid, int?, int?)>();
         var queue = new Queue<(Guid from, Link wire, int? tag, FrameStep[] path)>();
         queue.Enqueue((origin.Device.Id, start, origin.Vlan, []));
         while (queue.TryDequeue(out var frame))
@@ -91,10 +111,10 @@ public sealed class NetworkEngine(LabState lab)
             {
                 if (next != origin.Device)
                 {
-                    var iface = PortInterfaces(next,frame.wire).FirstOrDefault(i=>i.Vlan==frame.tag);
-                    if (iface is not null && found.Add((next.Id,frame.wire.Id,frame.tag)))
-                        yield return new L2Hop(iface,[..frame.path,new(next.Id,frame.wire.Id,
-                            iface.Vlan is int tag ? $"{next.Name} [802.1Q VLAN {tag}]" : next.Name)]);
+                    foreach (var iface in PortInterfaces(next,frame.wire,virtualToo:virtualToo).Where(i=>i.Vlan==frame.tag))
+                        if (found.Add((next.Id,frame.wire.Id,frame.tag,iface.Vrid)))
+                            yield return new L2Hop(iface,[..frame.path,new(next.Id,frame.wire.Id,
+                                (iface.Vlan is int tag ? $"{next.Name} [802.1Q VLAN {tag}]" : next.Name)+(iface.Vrid is int vrid ? $" [VRRP {vrid} master]" : ""))]);
                 }
                 continue;
             }
@@ -118,7 +138,7 @@ public sealed class NetworkEngine(LabState lab)
             }
             if (!seen.Add((next.Id, vlan))) continue;
             var label = port.ChannelGroup is int group ? $"{next.Name} [VLAN {vlan}, Po{group}]" : $"{next.Name} [VLAN {vlan}]";
-            var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,label)).ToArray();
+            var path = frame.path.Append(new FrameStep(next.Id,frame.wire.Id,label,vlan)).ToArray();
             foreach (var wire in lab.Links.Where(l => l != frame.wire && l.Has(next.Id) && Active(l)))
             {
                 // A cable with an err-disabled switch port at either end is down; say why rather than dropping the frame silently.
@@ -198,9 +218,19 @@ public sealed class NetworkEngine(LabState lab)
         if(peer.Kind!=DeviceKind.Server || peer.Network.IPv4!=target.ToString())
             return (null,"Helper destination is not a simulated DHCP server.",trace);
         trace.Add($"DHCP reply from {peer.Name} to relay {giaddr}.");
-        var (reply,replyError,_,_,_)=Walk(peer,target,giaddr,Traffic.Dhcp,trace,[],false);
-        return reply==relay.Device ? (peer,"",trace) :
-            (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
+        var replySteps=new List<PacketStep>();
+        var (reply,replyError,_,_,_)=Walk(peer,target,giaddr,Traffic.Dhcp,trace,replySteps,false);
+        if(reply!=relay.Device)
+            return (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
+        // Each switch step records the port the server's reply entered by, so snooping can check it is trusted.
+        var snooping=new DhcpSnooping(lab);
+        foreach(var step in replySteps.Where(s=>s.Stage==PacketStage.Switch&&s.DeviceId is not null&&s.CableId is not null&&s.Vlan is not null))
+            if(snooping.Drop(lab.Get(step.DeviceId!.Value),step.CableId!.Value,step.Vlan!.Value,peer.Name) is { } dropped)
+            {
+                trace.Add(dropped);
+                return (null,dropped,trace);
+            }
+        return (peer,"",trace);
     }
     /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
     /// <param name="hopLimit">The packet's TTL: how many layer 3 hops it may take. It stops where the TTL runs out, so nothing past that point learns from it.</param>
@@ -212,6 +242,8 @@ public sealed class NetworkEngine(LabState lab)
         Interface? ingress = null;
         bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
         string resolution = v6 ? "Neighbor Discovery" : "ARP";
+        // Router access lists only count matches for committed console traffic, like port security learning.
+        var acl = new RouterAcl(lab);
         for (int hop = 0; hop < hopLimit; hop++)
         {
             if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id,origin,target);
@@ -224,16 +256,21 @@ public sealed class NetworkEngine(LabState lab)
                 steps.Add(new(PacketStage.Forward,current.Id,null,trace[^1]));
                 origin = global;
             }
+            // An outbound list filters traffic the router forwards, not traffic it sends itself. As on IOS it runs after
+            // inside-to-outside NAT, so it sees the translated (global) source.
+            if (hop > 0 && acl.Check(route.output, AdapterName(route.output), false, origin, target, learnArp, trace) is { } outDenied)
+                return (null, outDenied, current.Id, origin, target);
             steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
             var blocked = new List<string>();
             // A NAT router's outside interface also answers ARP for its static global addresses in that subnet.
-            var candidates = Neighbors(route.output, learnArp, blocked).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next) ||
-                !v6 && Nat.AnswersArp(n.Interface, route.next)).Take(2).ToArray();
+            var candidates = OnePerPort(Neighbors(route.output, learnArp, blocked).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next) ||
+                !v6 && Nat.AnswersArp(n.Interface, route.next))).Take(2).ToArray();
             if (candidates.Length != 1)
             {
                 if(learnArp&&!v6)lab.LearnedArp.Forget(route.output,route.next.ToString());
                 return (null, $"{current.Name}: {resolution} for {route.next} {(candidates.Length == 0 ? "got no reply" : "found duplicate addresses")}." +
-                    (candidates.Length == 0 && blocked.Count > 0 ? " " + string.Join(" ", blocked) : ""),current.Id,origin,target);
+                    (candidates.Length == 0 && blocked.Count > 0 ? " " + string.Join(" ", blocked) : "") +
+                    (candidates.Length == 0 && !v6 ? VrrpDown(route.next.ToString()) : ""),current.Id,origin,target);
             }
             var next = candidates[0];
             if(learnArp&&!v6)lab.LearnedArp.Learn(route.output,route.next.ToString(),next.Interface);
@@ -243,7 +280,11 @@ public sealed class NetworkEngine(LabState lab)
             arrivals?.Add(next.Interface);
             arrivalSources?.Add(origin);
             foreach (var stage in next.Path)
-                steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label));
+                steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label,stage.Vlan));
+            // An inbound list filters traffic to the router itself as well as traffic through it. As on IOS it runs before
+            // outside-to-inside NAT, so it sees the global destination; the source is as the packet arrived.
+            if (acl.Check(next.Interface, AdapterName(next.Interface), true, origin, target, learnArp, trace) is { } inDenied)
+                return (null, inDenied, current.Id, origin, target);
             // Static NAT, outside to inside: a packet for a static global is readdressed to the inside host before routing.
             // An address the router itself owns is never translated, so a mapping can't take over the router's own interface.
             if (!v6 && !Adapters(current).Any(i => i.Address.IPv4 == target.ToString()) && Nat.Destination(ingress, target) is { } local)
@@ -253,7 +294,7 @@ public sealed class NetworkEngine(LabState lab)
                 target = local;
             }
             // A gateway owns every address on its active ports, not only the one facing the sender.
-            bool delivered = route.next.Equals(target) && !Nat.AnswersArp(next.Interface, route.next) || Interfaces(current).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target));
+            bool delivered = route.next.Equals(target) && !Nat.AnswersArp(next.Interface, route.next) || Interfaces(current, virtualToo: true).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target));
             if (!delivered && !current.IsGateway) return (null, $"{current.Name} cannot forward packets.",current.Id,origin,target);
             // Firewall rules filter traffic to the firewall itself as well as traffic through it.
             if (current.Kind == DeviceKind.Firewall)
@@ -267,6 +308,13 @@ public sealed class NetworkEngine(LabState lab)
             steps.Add(new(PacketStage.Forward,current.Id,null,$"{current.Name}: routing toward {target}."));
         }
         return (null, "Hop limit exceeded.",current.Id,origin,target);
+    }
+    /// <summary>Explains a gateway that is a VRRP virtual address with no router on this LAN left to answer for it.</summary>
+    string VrrpDown(string address)
+    {
+        var groups = lab.Links.SelectMany(l => new[] { l.PortA, l.PortB }).SelectMany(p => (p.Network.Vrrp ?? []).Concat((p.Subinterfaces ?? []).SelectMany(s => s.Network.Vrrp ?? [])))
+            .Where(g => g.Address == address).Select(g => g.Group).Distinct().Order().ToArray();
+        return groups.Length == 0 ? "" : $" VRRP group {groups[0]} ({address}) has no router available to answer: no router configured for it is up on this LAN.";
     }
     static bool MatchRule(string pattern, IPAddress address) => pattern == "*" ||
         (IpMath.Cidr(pattern, out var net, out var bits) && IpMath.Matches(address, net, bits));
