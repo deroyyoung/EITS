@@ -83,7 +83,8 @@
 - [x] Router `clock set`, `show clock`, `ntp master`, `ntp server`, `show ntp status` and `show ntp associations` (RFC 5905 stratum selection over the simulated path, firewall protocol `Ntp`).
 - [x] NTP settings saved in labs and startup-config; malformed settings or lab times are rejected on open.
 - [x] Central Syslog (second part of #53): `logging host`, `logging trap`, `show logging` and the server `syslog` command. Messages travel one way over the simulated path, stamped with the sender's clock, and collected messages are saved (newest 300 per lab, shared by all collectors).
-- [ ] Read-only SNMP polling (next part of #53); the monitoring dashboard reads `Syslog.Collected`.
+- [x] Read-only SNMPv2c (third part of #53): router `snmp-server community … ro`, contact and location; `snmpget` and `snmpwalk` from PCs and servers for the system group and interface status. The monitoring dashboard can use `Snmp.Get`, `Snmp.Walk` and `Syslog.Collected`.
+- [ ] SNMP `sysUpTime` and interface counters after uptime and traffic volume are modeled (#60); QoS later in #53.
 - [ ] Native Windows check of the router workspace output.
 
 ## Unreleased: router route table

@@ -33,6 +33,7 @@ public sealed class LabShell(LabState lab)
              join <domain> [ou]                signin <user> <lab-password>
              signout                           gpresult
         FILES: pwd | ls [path] | cd <path> | mkdir <path> | touch <file> | cp <from> <to> | cat <file>
+        SNMP (PC or server): snmpget -v2c -c <community> <router> <oid> | snmpwalk -v2c -c <community> <router> [oid]
         OTHER: roles | subnet <ip/prefix> | subnet <IPv4> <mask> | help
         Use invented credentials only. Passwords are never echoed in the console.
         """;
@@ -198,6 +199,7 @@ public sealed class LabShell(LabState lab)
                 case "get-smbshare" when p.Count==1:
                     return List(d.Server.Shares.Select(s=>$"{s.Name}  Share={s.ShareAcl.Count} ACE(s)  NTFS={s.NtfsAcl.Count} ACE(s)"));
                 case "get-winevent" when p.Count==1: return List(lab.Events.Where(e=>e.Source==d.Name).TakeLast(30).Reverse());
+                case "snmpget" or "snmpwalk": return new Snmp(lab).Command(d,p);
                 case "syslog" when p.Count==1:
                     if (d.Kind!=DeviceKind.Server) return "Select a lab server: servers collect router Syslog messages.";
                     return List(new Syslog(lab).Collected(d).TakeLast(30).Reverse());

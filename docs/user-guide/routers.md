@@ -15,7 +15,7 @@ A small IOS-style CLI. Type `?` at any prompt for the commands available in that
 | --- | --- |
 | User `RTR01>` | `enable`, `show ip interface brief`, `show ip route`, `show clock`, `show ntp status`, `show ntp associations` |
 | Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm`, `clock set <hh:mm:ss> <day> <month> <year>`, `show logging` |
-| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `ntp server <IPv4>`, `no ntp server <IPv4>`, `ntp master [1-15]`, `no ntp master`, `logging host <IPv4>`, `no logging host <IPv4>`, `logging trap <0-7 or level>`, `no logging trap`, `exit`, `end` |
+| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `ntp server <IPv4>`, `no ntp server <IPv4>`, `ntp master [1-15]`, `no ntp master`, `logging host <IPv4>`, `no logging host <IPv4>`, `logging trap <0-7 or level>`, `no logging trap`, `snmp-server community <string> ro`, `no snmp-server community <string>`, `snmp-server contact <text>`, `snmp-server location <text>` (and their `no` forms), `exit`, `end` |
 | Interface `RTR01(config-if)#` | `ip address <IPv4> <mask>`, `no ip address`, `shutdown`, `no shutdown`, `ip helper-address <IPv4>`, `no ip helper-address <IPv4>`, `encapsulation dot1q <VLAN>` (subinterfaces), `exit`, `end` |
 
 Example:
@@ -152,8 +152,24 @@ Routers log messages in the IOS format `%FACILITY-SEVERITY-MNEMONIC: text`. Seve
 
 Simplifications: only the messages above are generated, not cable or power changes made on the canvas; no facility, source interface, rate limiting, TCP or TLS transport; nothing is retransmitted; deliveries do not learn ARP entries. The lab keeps the newest 300 collected messages across all collectors, and they are saved with the lab. That limit is shared: a busy collector can push out another collector's older messages. The local buffer and counters are not saved, and `reload confirm` or turning the router off and on empties them.
 
+## SNMP (read-only)
+A router can answer SNMPv2c queries from lab PCs and servers.
+
+- `snmp-server community <string> ro` lets managers that send that exact community string read the router, and up to 4 strings are allowed. Community strings are case-sensitive and are shown in `show running-config`, as on IOS. They are never written to the event log. `rw` is refused because EITS models read-only SNMP.
+- `snmp-server contact <text>` and `snmp-server location <text>` set `sysContact` and `sysLocation`.
+- On a PC or server console:
+  - `snmpget -v2c -c <community> <router> <oid>` reads one object.
+  - `snmpwalk -v2c -c <community> <router> [oid]` lists a subtree in OID order. The default subtree is all of MIB-2.
+  - Objects can be given as numbers (`1.3.6.1.2.1.1.5.0`) or names (`sysName.0`, `IF-MIB::ifOperStatus.2`, `system`, `ifTable`).
+- Objects: `sysDescr`, `sysContact`, `sysName` and `sysLocation` (RFC 3418), `ifNumber`, and for each port and subinterface `ifIndex`, `ifDescr`, `ifAdminStatus` and `ifOperStatus` (RFC 2863). An object the router lacks reads `No Such Object`. Interface indexes are stable (RFC 2863). Each of the router's cables gets 1, 2, 3 … in the order the agent first sees it, and its subinterface for VLAN v gets the port's index × 10000 + v. Removing a cable or a subinterface never renumbers another interface, even though EITS renames the remaining Gi0/n ports, and a new cable never reuses an old index. Numbering starts again when the router reinitializes: after `reload confirm`, a power cycle, or reopening the lab.
+- The request and its response both take the simulated path, so the router needs a route back. A firewall must allow `Snmp`. A router without an agent, a wrong community or a failed path all end in `Timeout: No Response`, as with a real agent. An `EITS:` line then explains why.
+
+A console query is real traffic, like `ping`: it can teach ARP entries and trip port security. Reads through the monitoring API do neither.
+
+Simplifications: no SET, traps, SNMPv1 or SNMPv3; no `sysUpTime` or interface traffic counters yet, because EITS does not model uptime or traffic volume; only routers run an agent.
+
 ## Startup configuration
-`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, OSPF, static NAT, NTP and logging settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
+`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, OSPF, static NAT, NTP, logging and SNMP settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
 
 ## Real Cisco IOS differences
 EITS accepts only the commands above, abbreviations are not supported, and dynamic routing is single-area OSPF only (see [OSPF](#ospf)), NAT is static one-to-one only (see [Static NAT](#static-nat)), and there are no ACLs on routers (use a firewall device).

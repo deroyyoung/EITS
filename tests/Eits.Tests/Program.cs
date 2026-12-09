@@ -87,6 +87,10 @@ var tests = new (string Name,Action Test)[] {
     ("clock set, NTP commands and malformed NTP or lab time in lab files are rejected",NtpRejects),
     ("routers send Syslog one way to lab servers with their own clock, filter by trap level and report drops",SyslogDelivery),
     ("Syslog settings and collected messages save, reload from startup-config and reject malformed lab files",SyslogPersistence),
+    ("read-only SNMP answers lab PCs only with the right community over a working round trip",SnmpPolling),
+    ("SNMP dashboard reads leave ARP and port security untouched; console queries are real traffic",SnmpReadsDoNotCommit),
+    ("SNMP agent settings keep their case, save, reload from startup-config and reject malformed lab files",SnmpPersistence),
+    ("SNMP polls over OSPF-learned routes and through static NAT; startup-config and reload keep OSPF and the agent together",SnmpOverOspfAndNat),
     ("Syslog crosses OSPF-learned routes, leaving router ospf mode logs CONFIG_I, and a collector behind static NAT sees the translated source",SyslogOverOspfAndNat),
     ("NTP syncs over OSPF-learned routes; running-config, reload and save/reopen keep OSPF and NTP together",NtpOverOspf),
     ("tracert shows per-hop time exceeded, unreachable reports and timeouts",TracertHops),
@@ -3815,6 +3819,204 @@ static void SyslogPersistence()
     Bad(l=>l.Syslog![0]=l.Syslog[0] with {Time=new DateTimeOffset(1990,1,1,0,0,0,TimeSpan.Zero)});
     Bad(l=>l.Syslog![0]=null!);
     Bad(l=>l.Syslog!.AddRange(Enumerable.Repeat(l.Syslog[0],Syslog.MaxCollected)));
+}
+static (LabState Lab,Device Pc,Device R1,Device R2,Device R3) SnmpLab()
+{
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,100,300);var r1=lab.Add(DeviceKind.Router,100,100);var r2=lab.Add(DeviceKind.Router,300,100);var r3=lab.Add(DeviceKind.Router,500,100);
+    lab.Connect(pc,r1);lab.Connect(r1,r2);lab.Connect(r2,r3);
+    pc.Network=new(){IPv4="10.0.1.20",Prefix4=24,Gateway4="10.0.1.1"};
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip address 10.0.1.1 255.255.255.0","interface Gi0/1","ip address 10.0.12.1 255.255.255.0");
+    Ios(lab,r2,"configure terminal","interface Gi0/0","ip address 10.0.12.2 255.255.255.0","interface Gi0/1","ip address 10.0.23.2 255.255.255.0","exit","ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    return (lab,pc,r1,r2,r3);
+}
+static void SnmpOverOspfAndNat()
+{
+    var (lab,pc,r1,r2,r3)=SnmpLab();var shell=new LabShell(lab);
+    string Q(string line)=>shell.Run(pc,line);
+    const string Get="snmpget -v2c -c Lab-RO 10.0.23.3 sysName.0", Name="SNMPv2-MIB::sysName.0 = STRING: RTR03";
+    Ios(lab,r2,"configure terminal","no ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    Ios(lab,r3,"configure terminal","interface Gi0/0","ip address 10.0.23.3 255.255.255.0","exit","snmp-server community Lab-RO ro","end");
+    T(Q(Get).StartsWith("Timeout: No Response from 10.0.23.3."),Q(Get));
+    // OSPF on every router: the poll and its reply both use learned routes.
+    foreach(var r in new[]{r1,r2,r3})Ios(lab,r,"configure terminal","router ospf 1","network 10.0.0.0 0.255.255.255 area 0","end");
+    Eq(Name,Q(Get));
+    // R1 stops advertising the PC LAN, so R3 has no way back to 10.0.1.20 ...
+    Ios(lab,r1,"configure terminal","router ospf 1","no network 10.0.0.0 0.255.255.255 area 0","network 10.0.12.0 0.0.0.255 area 0","end");
+    T(Q(Get).StartsWith("Timeout: No Response"),Q(Get));
+    // ... until static NAT gives the PC an address on the advertised link, and the reply is translated back.
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip nat inside","interface Gi0/1","ip nat outside","exit","ip nat inside source static 10.0.1.20 10.0.12.50","end");
+    Eq(Name,Q(Get));
+    T(Ios(lab,r1,"show ip nat translations").Contains("10.0.12.50"));
+    // Startup config keeps OSPF and the agent; reload after removing both restores the poll.
+    Ios(lab,r3,"copy running-config startup-config");
+    Ios(lab,r3,"configure terminal","no snmp-server community Lab-RO","no router ospf 1","end");
+    T(Q(Get).StartsWith("Timeout: No Response"),Q(Get));
+    Ios(lab,r3,"reload confirm");
+    Eq(Name,Q(Get));
+    var back=Persistence.Decode(Persistence.Encode(lab));Eq(Persistence.Encode(lab),Persistence.Encode(back));
+    Eq(Name,new LabShell(back).Run(back.Find(pc.Name)!,Get));
+}
+static void SnmpPolling()
+{
+    var (lab,pc,r1,r2,r3)=SnmpLab();var shell=new LabShell(lab);
+    string Q(string line)=>shell.Run(pc,line);
+    var none=Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0");
+    T(none.StartsWith("Timeout: No Response from 10.0.12.2.")&&none.Contains("RTR02 does not run an SNMP agent."),none);
+    Ios(lab,r2,"configure terminal","snmp-server community Lab-RO ro","snmp-server contact Net Ops x100","snmp-server location Rack 4");
+    Eq("SNMPv2-MIB::sysName.0 = STRING: RTR02",Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0"));
+    Eq("SNMPv2-MIB::sysName.0 = STRING: RTR02",Q("snmpget -v 2c -c Lab-RO 10.0.12.2 .1.3.6.1.2.1.1.5.0"));
+    // Community strings are case-sensitive; a wrong one is dropped, so the manager only sees a timeout.
+    var wrong=Q("snmpget -v2c -c lab-ro 10.0.12.2 sysName.0");
+    T(wrong.StartsWith("Timeout: No Response")&&wrong.Contains("does not accept that community string"),wrong);
+    Eq("SNMPv2-MIB::sysDescr.0 = STRING: EITS simulated router\nSNMPv2-MIB::sysContact.0 = STRING: Net Ops x100\nSNMPv2-MIB::sysName.0 = STRING: RTR02\nSNMPv2-MIB::sysLocation.0 = STRING: Rack 4",
+        Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 system").Replace("\r\n","\n"));
+    // The interface table follows the router's ports: shut Gi0/1 and both statuses go down; Gi0/0 stays up.
+    Ios(lab,r2,"configure terminal","interface Gi0/1","shutdown");
+    var table=Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 IF-MIB::ifTable").Replace("\r\n","\n");
+    T(table.Contains("IF-MIB::ifDescr.2 = STRING: GigabitEthernet0/1")&&table.Contains("IF-MIB::ifAdminStatus.2 = INTEGER: down(2)")&&
+      table.Contains("IF-MIB::ifOperStatus.2 = INTEGER: down(2)")&&table.Contains("IF-MIB::ifOperStatus.1 = INTEGER: up(1)"),table);
+    T(table.IndexOf("ifIndex.2")<table.IndexOf("ifDescr.1"),table);
+    Ios(lab,r2,"configure terminal","interface Gi0/1","no shutdown");r3.Online=false;
+    var down=Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 ifOperStatus");
+    T(down.Contains("IF-MIB::ifOperStatus.2 = INTEGER: down(2)")&&Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifAdminStatus.2").EndsWith("up(1)"),down);
+    Eq("IF-MIB::ifNumber.0 = INTEGER: 2",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifNumber.0"));
+    Eq("1.3.6.1.2.1.1.9.0 = No Such Object available on this agent at this OID",Q("snmpget -v2c -c Lab-RO 10.0.12.2 1.3.6.1.2.1.1.9.0"));
+    Eq("1.3.6.1.4 = No more variables left in this MIB View",Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 1.3.6.1.4"));
+    T(Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysUptime.0").StartsWith("ERROR: Unknown object identifier"));
+    T(Q("snmpget -v2c -c Lab-RO 10.0.12.2 1.3.x").StartsWith("ERROR:"));
+    // A full walk: four system objects, ifNumber, and four objects for each of the two ports.
+    Eq(13,Q("snmpwalk -v2c -c Lab-RO 10.0.12.2").Split('\n').Length);
+    // Interface indexes are stable: adding or removing a subinterface never renumbers another interface.
+    var gi01=Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2");
+    Ios(lab,r2,"configure terminal","interface Gi0/0.10","encapsulation dot1q 10");
+    Eq(gi01,Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2"));
+    Eq("IF-MIB::ifDescr.10010 = STRING: GigabitEthernet0/0.10",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.10010"));
+    Ios(lab,r2,"configure terminal","interface Gi0/1.20","encapsulation dot1q 20");
+    Eq("IF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.20020"));
+    Ios(lab,r2,"configure terminal","no interface Gi0/0.10");
+    Eq(gi01,Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.2"));
+    Eq("IF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.20020"));
+    T(Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifDescr.10010").EndsWith("No Such Object available on this agent at this OID"));
+    var order=Q("snmpwalk -v2c -c Lab-RO 10.0.12.2 ifDescr").Replace("\r\n","\n");
+    Eq("IF-MIB::ifDescr.1 = STRING: GigabitEthernet0/0\nIF-MIB::ifDescr.2 = STRING: GigabitEthernet0/1\nIF-MIB::ifDescr.20020 = STRING: GigabitEthernet0/1.20",order);
+    Eq("IF-MIB::ifNumber.0 = INTEGER: 3",Q("snmpget -v2c -c Lab-RO 10.0.12.2 ifNumber.0"));
+    Ios(lab,r2,"configure terminal","no interface Gi0/1.20");
+    // Disconnecting the earlier cable renames Gi0/1 to Gi0/0, but its ifIndex stays 2; a new cable gets a new index.
+    {
+        var (cl,cpc,c1,c2,c3)=SnmpLab();var csh=new LabShell(cl);
+        string C(string l)=>csh.Run(cpc,l);
+        Ios(cl,c2,"configure terminal","snmp-server community ro1 ro","interface Gi0/1.30","encapsulation dot1q 30");
+        Eq("IF-MIB::ifDescr.20030 = STRING: GigabitEthernet0/1.30",C("snmpget -v2c -c ro1 10.0.12.2 ifDescr.20030"));
+        var c4=cl.Add(DeviceKind.Router,300,300);cl.Connect(c2,c4);
+        T(C("snmpget -v2c -c ro1 10.0.12.2 ifIndex.3").EndsWith("INTEGER: 3"));
+        // Removing R2's first cable cuts the PC off, so read the agent's table directly from here on.
+        cl.Links.Remove(cl.Links.First(l=>l.Has(c1.Id)&&l.Has(c2.Id)));
+        var api=new Snmp(cl);var objects=api.Objects(c2);
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.2"&&v.Value=="GigabitEthernet0/0"),string.Join("; ",objects.Select(v=>v.Name+"="+v.Value)));
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.20030"&&v.Value=="GigabitEthernet0/0.30"));
+        T(objects.Any(v=>v.Name=="IF-MIB::ifDescr.3"&&v.Value=="GigabitEthernet0/1"));
+        T(!objects.Any(v=>v.Name=="IF-MIB::ifDescr.1"));
+        // A new cable never reuses a removed index.
+        var c5=cl.Add(DeviceKind.Router,500,300);cl.Connect(c2,c5);
+        T(api.Objects(c2).Any(v=>v.Name=="IF-MIB::ifDescr.4"&&v.Value=="GigabitEthernet0/2"));
+        // A power cycle reinitializes the agent: interfaces are numbered afresh in cable order.
+        c2.Online=false;c2.Online=true;
+        var renumbered=api.Objects(c2);
+        T(renumbered.Any(v=>v.Name=="IF-MIB::ifDescr.1"&&v.Value=="GigabitEthernet0/0")&&renumbered.Any(v=>v.Name=="IF-MIB::ifDescr.3"&&v.Value=="GigabitEthernet0/2"));
+    }
+    // The response must come back: without R2's route to the PC the request times out.
+    Ios(lab,r2,"configure terminal","no ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    var lost=Q("snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0");T(lost.StartsWith("Timeout")&&lost.Contains("Reply failed"),lost);
+    // A firewall between the PC and the router must allow Snmp.
+    {
+        var fl=new LabState();var fpc=fl.Add(DeviceKind.Computer,0,0);var fw=fl.Add(DeviceKind.Firewall,200,0);var fr=fl.Add(DeviceKind.Router,400,0);
+        var left=fl.Connect(fpc,fw);var right=fl.Connect(fw,fr);
+        fpc.Network=new(){IPv4="10.1.1.20",Prefix4=24,Gateway4="10.1.1.254"};
+        left.At(fw.Id).Network=new(){IPv4="10.1.1.254",Prefix4=24};right.At(fw.Id).Network=new(){IPv4="10.2.2.254",Prefix4=24};
+        Ios(fl,fr,"configure terminal","interface Gi0/0","ip address 10.2.2.1 255.255.255.0","exit","ip route 10.1.1.0 255.255.255.0 10.2.2.254","snmp-server community public ro");
+        fw.Rules.Add(new FirewallRule("*","*",Traffic.Icmp,true));
+        var fsh=new LabShell(fl);
+        T(fsh.Run(fpc,"snmpget -v2c -c public 10.2.2.1 sysName.0").StartsWith("Timeout"));
+        fw.Rules.Add(new FirewallRule("*","*",Traffic.Snmp,true));
+        Eq("SNMPv2-MIB::sysName.0 = STRING: RTR01",fsh.Run(fpc,"snmpget -v2c -c public 10.2.2.1 sysName.0"));
+    }
+    // Usage: SNMPv2c only, a community, a host and (for get) an object; queries come from PCs or servers.
+    foreach(var bad in new[]{"snmpget -c Lab-RO 10.0.12.2 sysName.0","snmpget -v1 -c Lab-RO 10.0.12.2 sysName.0","snmpget -v2c 10.0.12.2 sysName.0",
+        "snmpget -v2c -c Lab-RO 10.0.12.2","snmpwalk -v2c -c Lab-RO","snmpget -v2c -c Lab-RO 10.0.12.2 a b","snmpwalk -v3 -c x 10.0.12.2","snmpget -v2c -c Lab-RO -x 10.0.12.2 sysName.0"})
+        T(Q(bad).StartsWith("Use snmp"),bad+": "+Q(bad));
+    Eq("Run SNMP queries from a lab PC or server.",shell.Run(r1,"snmpget -v2c -c Lab-RO 10.0.12.2 sysName.0"));
+    // The event log never records the community string.
+    T(lab.Events.All(e=>!e.Message.Contains("Lab-RO")));
+}
+static void SnmpReadsDoNotCommit()
+{
+    // PC01 - SW01 - RTR01. Dashboard reads (the Snmp API's default) must not change ARP or port-security state;
+    // a console query is real traffic and may.
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,0,200);var sw=lab.Add(DeviceKind.Switch,200,200);var r1=lab.Add(DeviceKind.Router,400,200);
+    var access=lab.Connect(pc,sw);lab.Connect(sw,r1);
+    pc.Network=new(){IPv4="10.0.1.20",Prefix4=24,Gateway4="10.0.1.1"};
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip address 10.0.1.1 255.255.255.0","exit","snmp-server community public ro");
+    var net=new NetworkEngine(lab);var snmp=new Snmp(lab);
+    T(snmp.Get(pc,"10.0.1.1","public","sysName.0").Answered);
+    T(snmp.Walk(pc,"10.0.1.1","public").Answered);
+    Eq(0,net.ArpEntries(pc).Count);Eq(0,net.ArpEntries(r1).Count);
+    T(new LabShell(lab).Run(pc,"snmpget -v2c -c public 10.0.1.1 sysName.0").EndsWith("RTR01"));
+    T(net.ArpEntries(pc).Count>0);
+    // Port security on the PC's switch port admits only another MAC: a dashboard poll must not err-disable it.
+    var other=Persistence.Decode(Persistence.Encode(lab));var opc=other.Get(pc.Id);var osw=other.Get(sw.Id);var olink=other.Links.First(l=>l.Has(pc.Id));
+    Cli(other,osw,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security mac-address 0200.0000.0001","end");
+    var security=new PortSecurity(other);var osnmp=new Snmp(other);
+    osnmp.Get(opc,"10.0.1.1","public","sysName.0");osnmp.Walk(opc,"10.0.1.1","public","system");
+    T(!security.ErrDisabled(osw,olink));
+    T(Secure(other,osw).Contains("Gi1/0/1")&&!Secure(other,osw).Contains("Err-disabled"),Secure(other,osw));
+    var before=Secure(other,osw);
+    osnmp.Get(opc,"10.0.1.1","public","ifNumber.0");Eq(before,Secure(other,osw));
+    new LabShell(other).Run(opc,"snmpget -v2c -c public 10.0.1.1 sysName.0");
+    T(security.ErrDisabled(osw,olink));
+}
+static void SnmpPersistence()
+{
+    var (lab,pc,r1,r2,_)=SnmpLab();
+    var cli=new RouterConsole(lab,r2);cli.Execute("enable");cli.Execute("configure terminal");
+    foreach(var bad in new[]{"snmp-server community Lab-RW rw","no snmp-server community Missing","snmp-server community has\u0001ctl ro"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    T(cli.Execute("no snmp-server contact").Succeeded);
+    T(r2.Snmp is null);
+    foreach(var ok in new[]{"snmp-server community One ro","snmp-server community two RO","snmp-server community Three","snmp-server community FOUR ro","snmp-server community One ro"})
+        T(cli.Execute(ok).Succeeded,ok);
+    T(!cli.Execute("snmp-server community Five ro").Succeeded);
+    Eq("One,two,Three,FOUR",string.Join(",",r2.Snmp!.Communities));
+    T(cli.Execute("no snmp-server community two ro").Succeeded&&cli.Execute("no snmp-server community Three").Succeeded&&cli.Execute("no snmp-server community FOUR").Succeeded);
+    T(cli.Execute("snmp-server location Building A, Floor 2").Succeeded);
+    var running=Ios(lab,r2,"show running-config");
+    T(running.Contains("snmp-server community One RO\nsnmp-server location Building A, Floor 2"),running);
+    Ios(lab,r2,"copy running-config startup-config","configure terminal","no snmp-server community One","no snmp-server location");
+    T(r2.Snmp is null);
+    Ios(lab,r2,"reload confirm");
+    Eq("One",r2.Snmp!.Communities.Single());Eq("Building A, Floor 2",r2.Snmp.Location);
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    Eq("SNMPv2-MIB::sysLocation.0 = STRING: Building A, Floor 2",new LabShell(reopened).Run(reopened.Get(pc.Id),"snmpget -v2c -c One 10.0.12.2 sysLocation.0"));
+    T(new LabShell(reopened).Run(reopened.Get(pc.Id),"snmpget -v2c -c one 10.0.12.2 sysLocation.0").StartsWith("Timeout"));
+
+    var good=Persistence.Encode(lab);
+    void Bad(Action<LabState> change){var copy=Persistence.Decode(good);change(copy);Reject(()=>Persistence.Decode(Persistence.Encode(copy)));}
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.Add("One"));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.Add(""));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.Add("has space"));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.Add(new string('x',33)));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities.AddRange(["a","b","c","d"]));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Communities=null!);
+    Bad(l=>l.Find("RTR02")!.Snmp!.Location="tab\there");
+    Bad(l=>l.Find("RTR02")!.Snmp!.Contact=new string('x',256));
+    Bad(l=>l.Find("RTR02")!.Snmp!.Contact="");
+    Bad(l=>l.Find("RTR02")!.Snmp=new());
+    Bad(l=>l.Find("PC01")!.Snmp=new(){Communities=["public"]});
+    Bad(l=>{var r=l.Find("RTR02")!;r.StartupConfig=new(r.Name,[],[],null,Snmp:new(){Communities=["bad one"]});});
+    // Case variants are distinct community strings.
+    var cased=Persistence.Decode(good);cased.Find("RTR02")!.Snmp!.Communities.Add("ONE");
+    Eq(2,Persistence.Decode(Persistence.Encode(cased)).Find("RTR02")!.Snmp!.Communities.Count);
 }
 static void CableInspectorKeepsSettings()
 {

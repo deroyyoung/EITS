@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Eits.Core;
 
 public enum DeviceKind { Router, Switch, Firewall, Server, Computer, Printer }
-public enum Traffic { Icmp, Dns, Dhcp, Directory, Smb, Http, Smtp, Pop3, Ntp, Syslog }
+public enum Traffic { Icmp, Dns, Dhcp, Directory, Smb, Http, Smtp, Pop3, Ntp, Syslog, Snmp }
 public record Addressing
 {
     public string IPv4 { get; set; } = "";
@@ -56,6 +56,9 @@ public sealed class Device
     /// <summary>Router Syslog collectors and trap level; null when logging is not configured.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SyslogSettings? Logging { get; set; }
+    /// <summary>Router read-only SNMP communities, contact and location; null when the agent is not configured.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SnmpSettings? Snmp { get; set; }
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
     [JsonIgnore] public string SignedIn { get; set; } = "";
@@ -151,6 +154,8 @@ public sealed class LabState
     public List<SyslogMessage>? Syslog { get; set; }
     /// <summary>Each router's local log buffer and per-collector counters; runtime only.</summary>
     [JsonIgnore] internal Dictionary<Guid, Eits.Core.Syslog.Runtime> SyslogStates { get; } = [];
+    /// <summary>Each router's SNMP ifIndex for the router end of each cable, kept until it reinitializes; runtime only.</summary>
+    [JsonIgnore] internal Dictionary<Guid, (int Boot, Dictionary<Guid, int> Map)> IfIndexes { get; } = [];
     /// <summary>Lab-local help desk queue; omitted from the file until the first ticket is opened.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<LabTicket>? Tickets { get; set; }

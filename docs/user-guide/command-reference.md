@@ -14,6 +14,7 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `ping <IP|device>` / `Test-Connection <…>` | Simulated ICMP test with the forward and return path |
 | `tracert [-d] [-h maximum_hops] <IP|device>` | Per-hop simulated traceroute: time exceeded from each router, unreachable reports and timeouts ([details](troubleshooting-tools.md#tracert)) |
 | `getmac` | Simulated adapter MAC addresses |
+| `snmpget -v2c -c <community> <router> <oid>` / `snmpwalk -v2c -c <community> <router> [oid]` | Read-only SNMP query to a lab router (see [Routers](routers.md#snmp-read-only)) |
 | `arp -a` | Learned IPv4 neighbours |
 | `nslookup <name>` / `Resolve-DnsName <name>` | Query the device's configured DNS server |
 | `whoami` | Signed-in user |

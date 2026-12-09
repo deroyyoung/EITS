@@ -32,7 +32,7 @@ public sealed class RouterConsole
     {
         Mode.User => "enable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show clock | show ntp status | show ntp associations | ?",
         Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show clock | show ntp status | show ntp associations | show logging | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | ntp server <IPv4> | no ntp server <IPv4> | ntp master [1-15] | no ntp master | logging host <IPv4> | no logging host <IPv4> | logging trap <0-7|level> | no logging trap | exit | end | ?",
+        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | ntp server <IPv4> | no ntp server <IPv4> | ntp master [1-15] | no ntp master | logging host <IPv4> | no logging host <IPv4> | logging trap <0-7|level> | no logging trap | snmp-server community <string> ro | no snmp-server community <string> | snmp-server contact|location <text> | no snmp-server contact|location | exit | end | ?",
         Mode.Router => "network <address> <wildcard> area 0 | no network <address> <wildcard> area 0 | router-id <A.B.C.D> | no router-id | passive-interface <Gi0/n[.VLAN]> | no passive-interface <Gi0/n[.VLAN]> | interface <Gi0/n[.VLAN]> | exit | end | ?",
         _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
              "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | ip ospf cost <1-65535> | ip ospf hello-interval <1-65535> | ip ospf dead-interval <1-65535> | no ip ospf cost|hello-interval|dead-interval | ip nat inside | ip nat outside | no ip nat inside|outside | shutdown | no shutdown | exit | end | ?"
@@ -499,6 +499,34 @@ public sealed class RouterConsole
         lab.Log(router.Name,$"Syslog trap level {Syslog.LevelName(value)}.");
         return $"Trap level set to {Syslog.LevelName(value)}.";
     }
+    string Community(string name,bool remove)
+    {
+        if(!Snmp.ValidCommunity(name))throw new InvalidOperationException("Use a community string of 1 to 32 printable characters without spaces.");
+        var snmp=router.Snmp;
+        if(remove)
+        {
+            if(snmp is null || !snmp.Communities.Remove(name))throw new InvalidOperationException("That community string is not configured.");
+            Tidy();
+            lab.Log(router.Name,"Removed an SNMP community.");
+            return "SNMP community removed.";
+        }
+        if(snmp?.Communities.Contains(name)==true)return "SNMP community set.";
+        if(snmp?.Communities.Count>=SnmpSettings.MaxCommunities)throw new InvalidOperationException($"A lab router accepts up to {SnmpSettings.MaxCommunities} community strings.");
+        (router.Snmp??=new()).Communities.Add(name);
+        // The log never repeats the community string: it is the agent's only credential.
+        lab.Log(router.Name,"Added a read-only SNMP community.");
+        return "SNMP community set (read-only).";
+    }
+    string SnmpText(bool location,string? text)
+    {
+        if(text is not null && !Snmp.ValidText(text))throw new InvalidOperationException($"Use 1 to {SnmpSettings.MaxText} printable characters.");
+        var snmp=router.Snmp??=new();
+        if(location)snmp.Location=text;else snmp.Contact=text;
+        Tidy();
+        lab.Log(router.Name,$"SNMP {(location?"location":"contact")} {(text is null?"removed":"set")}.");
+        return $"SNMP {(location?"location":"contact")} {(text is null?"removed":"set")}.";
+    }
+    void Tidy(){if(router.Snmp is {Communities.Count:0,Contact:null,Location:null})router.Snmp=null;}
     void ConfiguredFromConsole()=>new Syslog(lab).Emit(router,"SYS",5,"CONFIG_I","Configured from console by console");
 
     public Reply Execute(string line)
@@ -506,7 +534,10 @@ public sealed class RouterConsole
         try
         {
             if(line.Length>256)throw new InvalidOperationException("Use a command up to 256 characters.");
-            var tokens=line.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Select(s=>s.ToLowerInvariant()).ToArray();
+            var raw=line.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+            var tokens=raw.Select(s=>s.ToLowerInvariant()).ToArray();
+            // Community strings, contact and location keep their case; the rest of the command does not.
+            string Rest(int from)=>string.Join(' ',raw[from..]);
             if(tokens.Length==0)return new(true,"");
             if(tokens is ["?"] or ["help"])return new(true,Help);
             RequireOnline();
@@ -544,6 +575,15 @@ public sealed class RouterConsole
                 case ["no","logging","host",var host] when mode==Mode.Configuration: result=Logging(host,true);break;
                 case ["logging","trap",var level] when mode==Mode.Configuration: result=Trap(level);break;
                 case ["no","logging","trap"] when mode==Mode.Configuration: result=Trap(null);break;
+                case ["snmp-server","community",_,"ro"] when mode==Mode.Configuration: result=Community(raw[2],false);break;
+                case ["snmp-server","community",_] when mode==Mode.Configuration: result=Community(raw[2],false);break;
+                case ["snmp-server","community",_,"rw"] when mode==Mode.Configuration:
+                    throw new InvalidOperationException("EITS models read-only SNMP. Use snmp-server community <string> ro.");
+                case ["no","snmp-server","community",_,..] when mode==Mode.Configuration && tokens.Length<=5: result=Community(raw[3],true);break;
+                case ["snmp-server","contact",_,..] when mode==Mode.Configuration: result=SnmpText(false,Rest(2));break;
+                case ["snmp-server","location",_,..] when mode==Mode.Configuration: result=SnmpText(true,Rest(2));break;
+                case ["no","snmp-server","contact",..] when mode==Mode.Configuration: result=SnmpText(false,null);break;
+                case ["no","snmp-server","location",..] when mode==Mode.Configuration: result=SnmpText(true,null);break;
                 case ["ntp","server",var server] when mode==Mode.Configuration: result=NtpServer(server,false);break;
                 case ["no","ntp","server",var server] when mode==Mode.Configuration: result=NtpServer(server,true);break;
                 case ["ntp","master"] when mode==Mode.Configuration: result=NtpMaster(null,false);break;
