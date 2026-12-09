@@ -26,6 +26,9 @@ Start at the top and work down. Each page says what it covers in its first lines
 ## 3. Tutorials (step by step)
 See the [tutorial index](tutorials/README.md). Every guided lab has a walkthrough with expected results and a "how this works on real Windows" section.
 
+## Instructors
+- [Tutorial 12 answer key](instructor/12-small-office-routing-answer-key.md): marking guide, what Grade can and cannot check, and resetting the starter lab between students. Not for learners.
+
 ## 4. Developers
 - [Building, testing and packaging](developer/building.md)
 - [Architecture](developer/architecture.md)
