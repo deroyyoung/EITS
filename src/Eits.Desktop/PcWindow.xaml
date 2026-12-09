@@ -249,7 +249,7 @@
           <StackPanel Width="380" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
             <TextBlock Text="Sign in" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
             <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{StaticResource Muted}"/>
-            <UniformGrid x:Name="SignInTiles" Columns="3" Margin="0,0,0,12" KeyboardNavigation.TabNavigation="Local">
+            <UniformGrid x:Name="SignInTiles" Rows="1" Margin="0,0,0,12" KeyboardNavigation.TabNavigation="Local">
               <Button x:Name="StudentTile" Content="Student" Margin="4" TabIndex="0" Click="StudentTileClick" AutomationProperties.Name="Student"/>
               <Button x:Name="AdministratorTile" Content="Administrator" Margin="4" TabIndex="1" Click="AdministratorTileClick" AutomationProperties.Name="Administrator"/>
               <Button x:Name="DomainOption" Content="Other user" Margin="4" TabIndex="2" Click="OtherUserTileClick" AutomationProperties.Name="Other user"/>

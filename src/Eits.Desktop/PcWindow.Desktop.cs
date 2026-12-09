@@ -108,7 +108,7 @@ public partial class PcWindow
         var local=PcSignIn.LocalAccount(tile);
         DriveUser.Text=local??"";
         DriveUser.IsReadOnly=local is not null;
-        DriveUser.IsTabStop=local is null;
+        DriveUser.Focusable=DriveUser.IsTabStop=local is null;
         DrivePassword.Clear();LoginFeedback.Text="";
         CredentialPanel.Visibility=Visibility.Visible;
         UpdateLoginHint();
