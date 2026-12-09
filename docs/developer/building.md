@@ -35,7 +35,7 @@ The installer is per-user (`RequestExecutionLevel user`), installs to `%LOCALAPP
 ## Verify on Windows
 > These scripts really install and uninstall EITS. Use a **disposable Windows VM**, not your everyday account.
 
-- `scripts/Verify-Windows.ps1 -SetupPath <installer>` — refuses to run if `%LOCALAPPDATA%\Programs\EITS` exists, installs silently, runs `EITS.exe --smoke`, uninstalls, and checks the executable is gone.
+- `scripts/Verify-Windows.ps1 -SetupPath <installer>` — refuses to run if `%LOCALAPPDATA%\Programs\EITS` exists, installs silently, runs `EITS.exe --smoke` (on failure or a 30-second timeout it prints the smoke test's stderr, which names the failing check), uninstalls, and checks the executable is gone.
 - `scripts/Verify-WindowsUpgrade.ps1` — upgrade check between two pre-supplied installers with independently known SHA-256 digests, a sample lab and the `-DisposableWindowsProfile` switch. See [update-verification.md](update-verification.md). Not run by CI.
 
 ## Continuous integration
