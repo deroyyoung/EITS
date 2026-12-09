@@ -35,6 +35,7 @@ See the [tutorial index](tutorials/README.md). Every guided lab has a walkthroug
 - [Contributing and branch rules](developer/contributing.md)
 - [Update verification foundation](developer/update-verification.md)
 - [Release version audit](developer/release-version-audit.md)
+- [.NET 10 migration rehearsal](developer/net10-migration-rehearsal.md)
 - [Development tracker](PROGRESS.md)
 
 ## About these docs
