@@ -191,7 +191,7 @@ public static class StudyCatalog
             3. Click Permissions…, select Sales, enter SalesStaff under User or group, and leave Allow Read ticked. Click Set Share permission, then Set NTFS permission and Close.
             Expected: SalesStaff Read is allowed on both the Share and NTFS lists.
             4. Open the Drive Policy tab. Enter Policy name SalesDrive, Target organizational unit (OU) Sales, Drive letter S:, Simulated share path \\SRV01\Sales. Click Save drive policy.
-            5. Close the server window. Double-click PC01, change the account type to Domain account, and sign in as sales1 with Demo-Drive-1.
+            5. Close the server window. Double-click PC01, choose Other user, and sign in as sales1 with Demo-Drive-1.
             6. Open File Explorer, expand Mapped network drives, select S: and click Open selected drive.
             Expected: S:  Read access granted to \\SRV01\Sales.
             7. Close the PC window and click Grade.

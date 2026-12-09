@@ -16,7 +16,7 @@
 4. Open **Permissions…**, select `Sales`, type `SalesStaff` in **User or group**, leave **Allow Read (clear to deny)** ticked, and click **Set Share permission**. Then click **Set NTFS permission** and **Close**. **Expected:** the list shows SalesStaff Read allowed on both the Share and NTFS lists. Both are needed: Windows grants the more restrictive of the two.
 5. Open the **Drive Policy** tab (or **Start → Drive Policy**). Enter **Policy name** `SalesDrive`, **Target organizational unit (OU)** `Sales`, **Drive letter** `S:`, **Simulated share path** `\\SRV01\Sales`. Click **Save drive policy**. Close the server window.
    - The same policy can be made in **Start → Group Policy Management → New drive mapping**.
-6. Double-click **PC01**. Change the account type to **Domain account**, sign in as `sales1` with `Demo-Drive-1`.
+6. Double-click **PC01**. Choose **Other user**, sign in as `sales1` with `Demo-Drive-1`.
 7. Open **File Explorer** and expand **Mapped network drives**. Select **S:** and click **Open selected drive**. **Expected:** `S:  Read access granted to \\SRV01\Sales.`
 8. Close the PC window and click **Grade** in the main window. **Expected:** `5 / 5 objectives met`.
 9. Optional check of policy scope: sign out (**Start → Sign out / Switch user**), sign in as `accounting1`. S: does not appear, because the policy is linked to the *Sales* OU only. Sign back in as `sales1` before grading again.

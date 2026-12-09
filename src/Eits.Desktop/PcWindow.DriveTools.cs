@@ -10,14 +10,16 @@ namespace Eits.Desktop;
 public partial class PcWindow
 {
     readonly WindowsServices windows;
+    PcSignInTile? signInTile;
 
     void RefreshDriveSession()
     {
         OpenDrives.IsEnabled=DrivesTab.IsEnabled=Ready;
         DesktopSession.Text=WorkstationAccounts.Identity(pc);
         DriveSession.Text=pc.Domain.Length==0?"Not joined to a simulated domain.":pc.Domain;
-        DomainOption.IsEnabled=pc.Domain.Length>0;
-        if(!DomainOption.IsEnabled && AccountType.SelectedIndex==1)AccountType.SelectedIndex=0;
+        var joined=PcSignIn.Tiles(pc).Contains(PcSignInTile.OtherUser);
+        DomainOption.Visibility=joined?Visibility.Visible:Visibility.Collapsed;
+        if(!joined && signInTile==PcSignInTile.OtherUser)ShowTiles(focus:false);
         UpdateLoginHint();
         RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
         var canChangeDns=WindowsRights.CanChangeClientDns(lab,pc);
@@ -49,9 +51,10 @@ public partial class PcWindow
         if(!DriveSignIn.IsEnabled||Ready)return;
         try
         {
-            var name=DriveUser.Text.Trim();
-            if(AccountType.SelectedIndex==1)windows.SignIn(pc,DomainUser(name),DrivePassword.Password);
-            else WorkstationAccounts.SignInLocal(pc,name,DrivePassword.Password);
+            if(signInTile is not { } tile){LoginFeedback.Text="Choose a user tile first.";return;}
+            PcSignIn.SignIn(windows,pc,tile,DriveUser.Text,DrivePassword.Password);
+            signInTile=null;
+            CredentialPanel.Visibility=Visibility.Collapsed;
             LoginFeedback.Text="";
             ResetApps(); RefreshStatus(); UpdatePrompt();
         }
@@ -62,9 +65,10 @@ public partial class PcWindow
     {
         if(!Ready)return;
         WorkstationAccounts.SignOut(pc);
-        DriveUser.Clear(); DrivePassword.Clear(); LoginFeedback.Text="";
+        LoginFeedback.Text="";
+        ShowTiles(focus:false);
         ResetApps(); RefreshStatus();
-        DriveUser.Focus();
+        StudentTile.Focus();
     }
     void RefreshDrivesClick(object sender,RoutedEventArgs e)=>LoadDrives();
     void LoadDrives()
@@ -103,24 +107,15 @@ public partial class PcWindow
     internal void SmokeSalesDrive()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        // Use WPF's exposed automation patterns, not SelectedIndex, to exercise the joined-PC account picker.
-        if(!IsVisible||!DomainOption.IsEnabled||AccountType.SelectedIndex!=0)
-            throw new InvalidOperationException("The visible joined PC did not start with both account types available.");
-        var picker=UIElementAutomationPeer.CreatePeerForElement(AccountType);
-        if(picker?.GetPattern(PatternInterface.ExpandCollapse) is not IExpandCollapseProvider popup)
-            throw new InvalidOperationException("The account picker does not expose Expand/Collapse.");
-        popup.Expand();
-        AccountType.UpdateLayout();
-        if(!AccountType.IsDropDownOpen||popup.ExpandCollapseState!=ExpandCollapseState.Expanded)
-            throw new InvalidOperationException("The joined-PC account picker did not open.");
-        var domainChoice=picker.GetChildren()?.SingleOrDefault(peer=>peer.GetName()=="Domain account");
-        if(domainChoice?.GetPattern(PatternInterface.SelectionItem) is not ISelectionItemProvider choice)
-            throw new InvalidOperationException("Domain account is not selectable through WPF automation.");
-        choice.Select();
-        popup.Collapse();
-        if(!choice.IsSelected||!ReferenceEquals(AccountType.SelectedItem,DomainOption)||
-           !LoginHint.Text.Contains(pc.Domain,StringComparison.Ordinal))
-            throw new InvalidOperationException("Selecting Domain account did not update the sign-in screen.");
+        // Use WPF's exposed automation pattern, not the click handler, to choose Other user on the joined PC.
+        if(!IsVisible||DomainOption.Visibility!=Visibility.Visible||!DomainOption.IsEnabled||signInTile is not null)
+            throw new InvalidOperationException("The visible joined PC did not start on the tiles with Other user available.");
+        if(UIElementAutomationPeer.CreatePeerForElement(DomainOption)?.GetPattern(PatternInterface.Invoke) is not IInvokeProvider other)
+            throw new InvalidOperationException("Other user does not expose Invoke.");
+        other.Invoke();
+        Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.Background);
+        if(signInTile!=PcSignInTile.OtherUser||DriveUser.IsReadOnly||!LoginHint.Text.Contains(pc.Domain,StringComparison.Ordinal))
+            throw new InvalidOperationException("Choosing Other user did not open a domain sign-in.");
         void SignIn(string user,string password){DriveUser.Text=user;DrivePassword.Password=password;Click(DriveSignIn);}
         if(LockScreen.Visibility!=Visibility.Visible||OpenDrives.IsEnabled||TestDrive.IsEnabled)
             throw new InvalidOperationException("A signed-out PC exposed File Explorer.");
@@ -129,6 +124,9 @@ public partial class PcWindow
         if(pc.SignedIn!=SalesDriveLab.AccountingUser||DriveList.Items.Count!=0||TestDrive.IsEnabled)
             throw new InvalidOperationException("Accounting saw a Sales-only drive.");
         DriveSignOutClick(this,new RoutedEventArgs());
+        if(signInTile is not null||CredentialPanel.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Sign out did not return to the user tiles.");
+        Click(DomainOption);
         SignIn(SalesDriveLab.SalesUser,"wrong-lab-password");
         if(pc.SignedIn.Length!=0||DrivePassword.Password.Length!=0||LoginFeedback.Text.Contains("wrong-lab-password",StringComparison.Ordinal))
             throw new InvalidOperationException("The workstation accepted or exposed a bad password.");
