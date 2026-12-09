@@ -679,6 +679,7 @@ public partial class ServerWindow : Window
                 throw new InvalidOperationException($"Cancelling Add Roles and Features on {stop} changed the lab.");
         }
         RunAddRolesWizard(w=>w.SmokeInstall("corp.test"));
+        SmokeFreshServerDnsAndDhcp();
         if(server.Server.Directory?.Name!="corp.test" || !AddRolesFeatures.IsEnabled ||
             !DirectoryRole.Text.Contains("corp.test",StringComparison.OrdinalIgnoreCase)||
             !Feedback.Text.Contains("installation succeeded",StringComparison.Ordinal))
@@ -710,7 +711,28 @@ public partial class ServerWindow : Window
         finally{server.SignedIn=signedIn;Refresh();}
     }
 
-    void RunAddRolesWizard(Action<AddRolesWizardWindow> drive)
+    void SmokeFreshServerDnsAndDhcp()
+    {
+        var fresh=lab.Add(DeviceKind.Server,80,80);
+        fresh.Network.IPv4="10.8.0.10";fresh.Network.Prefix4=24;
+        if(fresh.Server.Scope is not null||fresh.Server.DnsEnabled||fresh.Server.Directory is not null||fresh.Server.DhcpScopes.Any())
+            throw new InvalidOperationException("The fresh server already had a role.");
+        var desk=new ServerWindow(lab,fresh);
+        try
+        {
+            desk.Show();
+            var before=Persistence.Encode(lab);
+            desk.RunAddRolesWizard(w=>w.SmokeRejectInvalidScopeBeforeInstall("fresh.test"));
+            if(Persistence.Encode(lab)!=before||fresh.Server.Directory is not null||fresh.Server.DnsEnabled||fresh.Server.Scope is not null)
+                throw new InvalidOperationException("A blocked multi-role install changed the fresh server.");
+            desk.RunAddRolesWizard(w=>w.SmokeInstallDnsAndDhcp("10.8.0.50","10.8.0.80","24"));
+            if(!fresh.Server.DnsEnabled||fresh.Server.Directory is not null||fresh.Server.Scope?.Start!="10.8.0.50"||fresh.Server.Scope.End!="10.8.0.80")
+                throw new InvalidOperationException("DNS and DHCP did not install on a server that had no scope.");
+        }
+        finally{desk.Close();}
+    }
+
+    internal void RunAddRolesWizard(Action<AddRolesWizardWindow> drive)
     {
         bool done=false;Exception? failure=null;
         var pending=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{

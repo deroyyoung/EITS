@@ -42,6 +42,8 @@ var tests = new (string Name,Action Test)[] {
     ("PC sign-in tiles: local tiles on every PC, Other user only when joined",PcSignInTiles),
     ("Add Roles and Features: Cancel on any page leaves the lab unchanged",AddRolesWizardCancelChangesNothing),
     ("Add Roles and Features installs only the selected roles through the existing role paths",AddRolesWizardInstallsSelectedRoles),
+    ("Add Roles and Features installs DNS and DHCP on a fresh server with no scope",AddRolesWizardFreshDnsAndDhcp),
+    ("Add Roles and Features blocks a multi-role install when the DHCP scope is invalid and changes nothing",AddRolesWizardBlocksInvalidScope),
     ("Add Roles and Features keeps the server rights checks and a refusal installs nothing",AddRolesWizardKeepsRights),
     ("Add Roles and Features replaces the dashboard Add roles panel and names every wizard control",AddRolesWizardMarkup),
     ("a local sign-in ends the domain session",LocalSignInEndsDomainSession),
@@ -2070,6 +2072,46 @@ static void AddRolesWizardInstallsSelectedRoles()
     Eq("corp.test",srv.Server.Directory!.Name);
     T(srv.Server.Records.Any(r=>r.Name==$"{srv.Name}.corp.test"));
 }
+static void AddRolesWizardFreshDnsAndDhcp()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.8.0.10";srv.Network.Prefix4=24;
+    T(srv.Server.Scope is null&&!srv.Server.DnsEnabled&&srv.Server.Directory is null&&!srv.Server.DhcpScopes.Any());
+    var wizard=new AddRolesWizard(lab,srv);
+    while(wizard.Page!=AddRolesPage.ServerRoles)Eq(null,wizard.Next());
+    wizard.Select(SimulatedRole.Dns,true);wizard.Select(SimulatedRole.Dhcp,true);
+    T(!wizard.Pages.Contains(AddRolesPage.AdDs));
+    while(wizard.Page!=AddRolesPage.DhcpServer)Eq(null,wizard.Next());
+    wizard.ScopeStart="10.8.0.50";wizard.ScopeEnd="10.8.0.80";wizard.ScopePrefix="24";
+    Eq(null,wizard.Next());Eq(AddRolesPage.Confirmation,wizard.Page);
+    var results=wizard.Install(new WindowsServices(lab));
+    Eq(2,results.Count);T(results.All(r=>r.Succeeded));
+    T(srv.Server.DnsEnabled&&srv.Server.Directory is null);
+    var scope=srv.Server.DhcpScopes.Single();Eq("10.8.0.50",scope.Start);Eq("10.8.0.80",scope.End);Eq(24,scope.Prefix);
+}
+static void AddRolesWizardBlocksInvalidScope()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";srv.Network.Prefix4=24;
+    var before=Persistence.Encode(lab);var events=lab.Events.Count;
+    var wizard=new AddRolesWizard(lab,srv);
+    while(wizard.Page!=AddRolesPage.ServerRoles)Eq(null,wizard.Next());
+    wizard.Select(SimulatedRole.ActiveDirectory,true);
+    wizard.Select(SimulatedRole.Dns,true);
+    wizard.Select(SimulatedRole.Dhcp,true);
+    while(wizard.Page!=AddRolesPage.DhcpServer)Eq(null,wizard.Next());
+    // The DHCP page only checks that the fields are filled. AddScope rejects a reversed range.
+    wizard.ScopeStart="10.1.0.200";wizard.ScopeEnd="10.1.0.100";wizard.ScopePrefix="24";
+    Eq(null,wizard.Next());
+    wizard.DomainName="corp.test";Eq(null,wizard.Next());
+    Eq(AddRolesPage.Confirmation,wizard.Page);
+    var results=wizard.Install(new WindowsServices(lab));
+    Eq(0,results.Count);Eq(AddRolesPage.Confirmation,wizard.Page);T(!wizard.Installed);
+    T(wizard.BlockedReason is {} reason && reason.Contains("Installation did not start.",StringComparison.Ordinal)
+        && reason.Contains("Invalid DHCP scope",StringComparison.Ordinal) && reason.Contains("Nothing was changed.",StringComparison.Ordinal));
+    Eq(before,Persistence.Encode(lab));Eq(events,lab.Events.Count);
+    T(srv.Server.Directory is null&&!srv.Server.DnsEnabled&&srv.Server.Scope is null&&!srv.Server.DhcpScopes.Any());
+}
 static void AddRolesWizardKeepsRights()
 {
     var (lab,dc,_,svc)=RightsLab();
@@ -2082,8 +2124,10 @@ static void AddRolesWizardKeepsRights()
     while(wizard.Page!=AddRolesPage.DhcpServer)Eq(null,wizard.Next());
     wizard.ScopeStart="10.1.0.100";wizard.ScopeEnd="10.1.0.150";wizard.ScopePrefix="24";
     Eq(null,wizard.Next());
-    var result=wizard.Install(svc).Single();
-    T(!result.Succeeded);Eq(WindowsRights.DirectoryRefusal,result.Detail);
+    var results=wizard.Install(svc);
+    Eq(0,results.Count);Eq(AddRolesPage.Confirmation,wizard.Page);T(!wizard.Installed);
+    T(wizard.BlockedReason is {} reason && reason.Contains("Installation did not start.",StringComparison.Ordinal)
+        && reason.Contains(WindowsRights.DirectoryRefusal,StringComparison.Ordinal));
     Eq(before,Persistence.Encode(lab));
     // An offline server cannot get past Server Selection.
     var lab2=new LabState();var off=lab2.Add(DeviceKind.Server,0,0);off.Online=false;

@@ -187,6 +187,12 @@ public partial class AddRolesWizardWindow : Window
     {
         if(!wizard.CanInstall)return;
         wizard.Install(services);
+        if(wizard.BlockedReason is { } blocked)
+        {
+            ShowPage(clearProblem:false);
+            SetProblem(blocked);
+            return;
+        }
         ShowPage();FocusPage();
     }
     void CancelClick(object sender,RoutedEventArgs e)=>Close();
@@ -230,6 +236,7 @@ public partial class AddRolesWizardWindow : Window
     void Press(UIElement target,Key key)=>
         target.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(this),0,key){RoutedEvent=Keyboard.PreviewKeyDownEvent});
     static void Fail(string message)=>throw new InvalidOperationException("Add Roles and Features: "+message);
+    CheckBox RoleBox(SimulatedRole role)=>roleBoxes.TryGetValue(role,out var box)&&box is not null?box:throw new InvalidOperationException("Add Roles and Features: "+role+" could not be selected.");
 
     void SmokeStart()
     {
@@ -322,6 +329,66 @@ public partial class AddRolesWizardWindow : Window
             Fail("Install did not finish on Results with only Close.");
         if(StepList.Children.OfType<Button>().Any(b=>b.IsEnabled&&!Equals(b.Tag,AddRolesPage.Results)))
             Fail("the step list still allowed going back after Install.");
+        Press(ResultsList,Key.Enter);
+        if(IsVisible)Fail("Enter on Results did not close the wizard.");
+    }
+
+    void DriveTo(AddRolesPage stop)
+    {
+        for(var guard=0;wizard.Page!=stop;guard++)
+        {
+            if(guard>20)Fail("the wizard did not reach "+stop+".");
+            Click(NextButton);
+        }
+    }
+
+    /// <summary>AD DS plus DHCP, with a scope the DHCP page accepts and AddScope refuses. Install must stay on Confirmation.</summary>
+    internal void SmokeRejectInvalidScopeBeforeInstall(string domain)
+    {
+        SmokeStart();
+        DriveTo(AddRolesPage.ServerRoles);
+        RoleBox(SimulatedRole.ActiveDirectory).IsChecked=true;
+        RoleBox(SimulatedRole.Dhcp).IsChecked=true;
+        DriveTo(AddRolesPage.DhcpServer);
+        if(!WizardScopeStart.IsKeyboardFocused)Fail("the DHCP page did not focus the first address.");
+        WizardScopeStart.Text="10.8.0.200";WizardScopeEnd.Text="10.8.0.100";WizardScopePrefix.Text="24";
+        Click(NextButton);
+        if(wizard.Page!=AddRolesPage.AdDs)Fail("the DHCP page blocked a filled-in range that is only invalid as a scope.");
+        WizardDomainName.Text=domain;
+        Click(NextButton);
+        if(wizard.Page!=AddRolesPage.Confirmation||!ConfirmationList.Text.Contains(domain,StringComparison.Ordinal))
+            Fail("Confirmation did not list the multi-role selection.");
+        Click(InstallButton);
+        if(wizard.Installed||wizard.Page!=AddRolesPage.Confirmation||wizard.Results.Count!=0
+           ||WizardProblem.Visibility!=Visibility.Visible||!WizardProblem.Text.Contains("did not start",StringComparison.Ordinal)
+           ||!WizardProblem.Text.Contains("Invalid DHCP scope",StringComparison.Ordinal))
+            Fail("Install with an invalid DHCP scope did not stay on Confirmation and explain that nothing started.");
+        Click(CancelButton);
+        if(IsVisible)Fail("Cancel did not close the wizard after a blocked install.");
+    }
+
+    /// <summary>DNS and DHCP only, on a server that has no scope yet.</summary>
+    internal void SmokeInstallDnsAndDhcp(string start,string end,string prefix)
+    {
+        SmokeStart();
+        DriveTo(AddRolesPage.ServerRoles);
+        Click(NextButton);
+        if(wizard.Page!=AddRolesPage.ServerRoles||WizardProblem.Visibility!=Visibility.Visible)
+            Fail("Next on Server Roles with no role selected did not stay and explain.");
+        if(RoleBox(SimulatedRole.ActiveDirectory).IsChecked==true)Fail("AD DS was selected on the DNS and DHCP install.");
+        RoleBox(SimulatedRole.Dns).IsChecked=true;
+        RoleBox(SimulatedRole.Dhcp).IsChecked=true;
+        if(wizard.Pages.Contains(AddRolesPage.AdDs))Fail("selecting DNS and DHCP added the AD DS page.");
+        DriveTo(AddRolesPage.DhcpServer);
+        WizardScopeStart.Text=start;WizardScopeEnd.Text=end;WizardScopePrefix.Text=prefix;
+        Press(WizardScopePrefix,Key.Enter);
+        if(wizard.Page!=AddRolesPage.Confirmation||!ConfirmationList.Text.Contains(start,StringComparison.Ordinal))
+            Fail("Enter on the DHCP page did not reach Confirmation with the scope.");
+        if(!InstallButton.IsKeyboardFocused)Fail("Confirmation did not focus Install.");
+        Click(InstallButton);
+        if(wizard.Page!=AddRolesPage.Results||wizard.Results.Count!=2||wizard.Results.Any(r=>!r.Succeeded)
+           ||!ResultsList.Text.Contains("DNS",StringComparison.Ordinal)||!ResultsList.Text.Contains("scope",StringComparison.OrdinalIgnoreCase))
+            Fail("DNS and DHCP did not both succeed on Results.");
         Press(ResultsList,Key.Enter);
         if(IsVisible)Fail("Enter on Results did not close the wizard.");
     }

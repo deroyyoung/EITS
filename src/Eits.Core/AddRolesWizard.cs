@@ -57,6 +57,8 @@ public sealed class AddRolesWizard
     public AddRolesPage Page { get; private set; } = AddRolesPage.BeforeYouBegin;
     public bool Installed { get; private set; }
     public IReadOnlyList<AddRolesResult> Results { get; private set; } = [];
+    /// <summary>Set when Install refuses before touching the lab. The wizard stays on Confirmation.</summary>
+    public string? BlockedReason { get; private set; }
 
     // Role-page drafts. They host the inputs that used to sit in the dashboard's Add roles panel and DHCP form.
     public string DomainName { get; set; } = "";
@@ -180,47 +182,69 @@ public sealed class AddRolesWizard
     /// <summary>
     /// Install the selected roles through the existing role paths: <see cref="WindowsServices.CreateDomain"/>,
     /// <see cref="WindowsServices.DnsEnable"/> and <see cref="WindowsServices.AddScope"/>. Their rights checks and
-    /// validation apply unchanged. Installation stops at the first refusal; roles after it are not installed.
+    /// validation run first on a copy of the lab. If any selected role would be refused, Install stays on
+    /// Confirmation, sets <see cref="BlockedReason"/>, and does not change this lab.
     /// </summary>
     public IReadOnlyList<AddRolesResult> Install(WindowsServices services)
     {
         ArgumentNullException.ThrowIfNull(services);
         if (!CanInstall) return Results;
-        var results = new List<AddRolesResult>();
-        var stopped = false;
-        foreach (var role in SelectedRoles)
+        if (RehearsalProblem() is { } problem)
         {
-            var name = Roles.First(r => r.Role == role).Name;
-            if (stopped) { results.Add(new(name, false, "Not installed because an earlier role failed.")); continue; }
-            try
-            {
-                switch (role)
-                {
-                    case SimulatedRole.ActiveDirectory:
-                        services.CreateDomain(server, DomainName.Trim());
-                        results.Add(new(name, true, $"Installation succeeded. {server.Name} is now a domain controller for {server.Server.Directory!.Name}."));
-                        break;
-                    case SimulatedRole.Dns:
-                        if (server.Server.DnsEnabled) results.Add(new(name, true, "Installation succeeded. DNS was already enabled by AD DS."));
-                        else { services.DnsEnable(server); results.Add(new(name, true, "Installation succeeded. DNS enabled.")); }
-                        break;
-                    case SimulatedRole.Dhcp:
-                        if (!IpMath.TryIPv4Prefix(ScopePrefix.Trim(), out var prefix))
-                            throw new InvalidOperationException("Enter the scope IPv4 prefix or a contiguous dotted-decimal mask.");
-                        services.AddScope(server, ScopeStart.Trim(), ScopeEnd.Trim(), prefix, ScopeGateway.Trim(), ScopeDns.Trim());
-                        results.Add(new(name, true, "Installation succeeded. IPv4 scope applied."));
-                        break;
-                }
-            }
-            catch (Exception e) when (e is InvalidOperationException or ArgumentException)
-            {
-                results.Add(new(name, false, e.Message));
-                stopped = true;
-            }
+            BlockedReason = problem;
+            return [];
         }
+        BlockedReason = null;
+        var results = SelectedRoles.Select(role => Apply(services, server, role)).ToList();
         Installed = true;
         Results = results;
         Page = AddRolesPage.Results;
         return results;
+    }
+
+    /// <summary>Why this install must not start, or null when every selected role would succeed. Does not change <see cref="lab"/>.</summary>
+    string? RehearsalProblem()
+    {
+        var copy = Persistence.Decode(Persistence.Encode(lab));
+        // Sign-in is runtime state. The rehearsal has to see the same session the real install would.
+        foreach (var device in lab.Devices)
+            copy.Get(device.Id).SignedIn = device.SignedIn;
+        try
+        {
+            var rehearsal = new WindowsServices(copy);
+            var target = copy.Get(server.Id);
+            foreach (var role in SelectedRoles)
+                Apply(rehearsal, target, role);
+            return null;
+        }
+        catch (Exception e) when (e is InvalidOperationException or ArgumentException)
+        {
+            return e.Message.Contains("Nothing was changed", StringComparison.Ordinal)
+                ? "Installation did not start. " + e.Message
+                : "Installation did not start. " + e.Message + " Nothing was changed.";
+        }
+    }
+
+    AddRolesResult Apply(WindowsServices services, Device target, SimulatedRole role)
+    {
+        var name = Roles.First(r => r.Role == role).Name;
+        switch (role)
+        {
+            case SimulatedRole.ActiveDirectory:
+                services.CreateDomain(target, DomainName.Trim());
+                return new(name, true, $"Installation succeeded. {target.Name} is now a domain controller for {target.Server.Directory!.Name}.");
+            case SimulatedRole.Dns:
+                if (target.Server.DnsEnabled)
+                    return new(name, true, "Installation succeeded. DNS was already enabled by AD DS.");
+                services.DnsEnable(target);
+                return new(name, true, "Installation succeeded. DNS enabled.");
+            case SimulatedRole.Dhcp:
+                if (!IpMath.TryIPv4Prefix(ScopePrefix.Trim(), out var prefix))
+                    throw new InvalidOperationException("Enter the scope IPv4 prefix or a contiguous dotted-decimal mask.");
+                services.AddScope(target, ScopeStart.Trim(), ScopeEnd.Trim(), prefix, ScopeGateway.Trim(), ScopeDns.Trim());
+                return new(name, true, "Installation succeeded. IPv4 scope applied.");
+            default:
+                throw new InvalidOperationException($"{name} is not installed by this wizard.");
+        }
     }
 }
