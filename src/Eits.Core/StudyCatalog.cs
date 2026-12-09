@@ -185,17 +185,18 @@ public static class StudyCatalog
             """),
         new("Give Sales a mapped S: drive","drive lab share NTFS SalesStaff policy domain File Explorer","Tutorial · works offline",
             """
-            1. Click Drive lab, then Grade.
+            1. Choose Labs → Mapped drive (Sales), then click Grade.
             Expected: 0 / 5.
-            2. Double-click SRV01. Open Start → File Shares, type Sales as the share name, and click Create share.
-            3. Under READ PERMISSIONS, type SalesStaff, leave Allow Read ticked, click Set Share permission, then Set NTFS permission.
+            2. Double-click SRV01. Choose Send Ctrl+Alt+Del → Administrator, use the fictional password Practice123!, and click Sign in. Open Start → File Shares, click New share…, enter Sales, and click Create.
+            3. Click Permissions…, select Sales, enter SalesStaff under User or group, and leave Allow Read ticked. Click Set Share permission, then Set NTFS permission and Close.
             Expected: SalesStaff Read is allowed on both the Share and NTFS lists.
             4. Open the Drive Policy tab. Enter Policy name SalesDrive, Target organizational unit (OU) Sales, Drive letter S:, Simulated share path \\SRV01\Sales. Click Save drive policy.
-            5. Double-click PC01, change the account type to Domain account, and sign in as sales1 with Demo-Drive-1.
+            5. Close the server window. Double-click PC01, change the account type to Domain account, and sign in as sales1 with Demo-Drive-1.
             6. Open File Explorer, expand Mapped network drives, select S: and click Open selected drive.
             Expected: S:  Read access granted to \\SRV01\Sales.
             7. Close the PC window and click Grade.
             Expected: 5 / 5 objectives met.
+            Optional: Sign out, sign in as accounting1 with Demo-Drive-1, and check File Explorer again. The S: drive is not listed. Sign back in as sales1 before grading again.
             """),
         new("Build the Sales onboarding domain","sales lab promote OU user group DHCP join DriveMap share","Tutorial · works offline",
             """
@@ -208,7 +209,7 @@ public static class StudyCatalog
             Expected: DHCP scope enabled.
             5. Select PC01, run ipconfig /renew, then join corp.test, then signin sales1 with the password you set.
             Expected: DHCP lease: 10.77.10.100, Joined corp.test, and Signed in as sales1.
-            6. Link a policy named SalesDrive to OU Sales that maps drive S. Either run gpo link SalesDrive Sales DriveMap S, or in Drive Policy / Group Policy Management map S: to \\SRV01\Sales under that same policy name and OU. Both satisfy Grade.
+            6. Link SalesDrive to the Sales OU. For an S: drive in File Explorer, save S: → \\SRV01\Sales in Drive Policy / Group Policy Management. The older console command gpo link SalesDrive Sales DriveMap S also passes Grade and appears in gpresult, but does not create a File Explorer drive because it specifies no share path.
             7. On PC01 run gpresult /r.
             Expected: SalesDrive  Sales  DriveMap=S, or SalesDrive  Sales  MappedDrive=S: \\SRV01\Sales.
             8. On SRV01 create the Sales share and allow SalesStaff Read on both Share and NTFS lists (share add, acl). On PC01 run net use \\SRV01\Sales, then Grade.
