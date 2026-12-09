@@ -143,6 +143,13 @@ public sealed partial class WindowsServices
     {
         Server(s); GuardDns(s); s.Server.DnsEnabled = true; lab.Log(s.Name,"Enabled DNS.");
     }
+    public static bool HostAddressMatches(string kind, string address)
+    {
+        if (!IpMath.Parse(address, out var ip)) return false;
+        if (kind.Equals("AAAA", StringComparison.OrdinalIgnoreCase))
+            return ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6;
+        return kind.Equals("A", StringComparison.OrdinalIgnoreCase) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork;
+    }
     public void DnsAdd(Device s, string host, string ip)
     {
         Server(s); GuardDns(s);

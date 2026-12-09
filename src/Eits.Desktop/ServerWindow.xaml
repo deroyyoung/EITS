@@ -80,20 +80,40 @@
         </ScrollViewer>
       </TabItem>
       <TabItem x:Name="DnsTab" Header="_DNS">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel Margin="12">
-            <TextBlock x:Name="DnsStatus" FontWeight="SemiBold" TextWrapping="Wrap"/>
-            <Button x:Name="EnableDns" Content="Enable DNS" Click="EnableDnsClick" HorizontalAlignment="Left" Margin="0,8,0,8"/>
-            <TextBox x:Name="DnsRecords" IsReadOnly="True" TextWrapping="Wrap" Height="92" VerticalScrollBarVisibility="Auto"
+        <Grid Margin="12">
+          <DockPanel x:Name="DnsManagerContent">
+            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+              <Button x:Name="NewHost" DockPanel.Dock="Right" Content="New Host..." Click="NewHostClick" AutomationProperties.Name="New Host"/>
+              <StackPanel>
+                <TextBlock Text="DNS Manager" FontSize="17" FontWeight="SemiBold"/>
+                <TextBlock x:Name="DnsStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+              </StackPanel>
+            </DockPanel>
+            <Button x:Name="EnableDns" DockPanel.Dock="Bottom" Content="Enable DNS" Click="EnableDnsClick" HorizontalAlignment="Left" Margin="0,8,0,0"/>
+            <TextBox x:Name="DnsRecords" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                      AutomationProperties.Name="DNS records"/>
-            <TextBlock Text="NEW A OR AAAA RECORD" Style="{StaticResource Caption}" Margin="0,12,0,6"/>
-            <TextBlock Text="DNS hostname"/>
-            <TextBox x:Name="RecordName" AutomationProperties.Name="New DNS hostname" MaxLength="253" Margin="0,4,0,7"/>
-            <TextBlock Text="IPv4 or IPv6 address"/>
-            <TextBox x:Name="RecordAddress" AutomationProperties.Name="New DNS record address" MaxLength="45" Margin="0,4,0,7"/>
-            <Button x:Name="AddRecord" Content="Add record" Click="AddRecordClick" HorizontalAlignment="Left" Style="{StaticResource Primary}"/>
-          </StackPanel>
-        </ScrollViewer>
+          </DockPanel>
+          <Border x:Name="NewHostDialog" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16"
+                  Width="360" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center"
+                  AutomationProperties.Name="New Host" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="NewHostKey">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+              <TextBlock Text="New Host" FontSize="17" FontWeight="SemiBold"/>
+              <TextBlock Text="Name"/>
+              <TextBox x:Name="RecordName" AutomationProperties.Name="New DNS hostname" MaxLength="253" Margin="0,4,0,7"/>
+              <TextBlock Text="Record type"/>
+              <ComboBox x:Name="RecordType" SelectedIndex="0" Margin="0,4,0,7" AutomationProperties.Name="DNS record type">
+                <ComboBoxItem Content="A"/><ComboBoxItem Content="AAAA"/>
+              </ComboBox>
+              <TextBlock Text="IP address"/>
+              <TextBox x:Name="RecordAddress" AutomationProperties.Name="New DNS record address" MaxLength="45" Margin="0,4,0,7"/>
+              <TextBlock x:Name="NewHostFeedback" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Foreground="{StaticResource Accent}" Margin="0,0,0,8"/>
+              <DockPanel>
+                <Button x:Name="AddRecord" DockPanel.Dock="Right" Content="Add Host" Click="AddRecordClick" Style="{StaticResource Primary}" AutomationProperties.Name="Add host record"/>
+                <Button x:Name="CancelNewHost" Content="Cancel" Click="NewHostCancelClick" HorizontalAlignment="Left"/>
+              </DockPanel>
+            </StackPanel></ScrollViewer>
+          </Border>
+        </Grid>
       </TabItem>
       <TabItem x:Name="DhcpTab" Header="D_HCP">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
