@@ -28,7 +28,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 | Tab | Use it to |
 | --- | --- |
 | **Dashboard** | See the local server's network settings and role tiles (**Active Directory**, **DNS Server**, **DHCP Server**, **File and Storage Services**). **Add roles** opens DNS or DHCP configuration, or promotes the server to a new lab domain (**Promote server**). |
-| **DNS** | **Enable DNS**, view records, add an A or AAAA record (**DNS hostname**, **IPv4 or IPv6 address**, **Add record**). |
+| **DNS** | Shows this server's IPv4 address, **Enable DNS**, the record list, and **Add record** (A or AAAA). The existing lab console allows DNS setup before sign-in. After signing in, only **Domain Admins** and **Dns Admins** can edit records; a refused edit leaves them unchanged. |
 | **DHCP** | List scopes; select one to edit or click **New scope**. Fields: **First IPv4**, **Last IPv4**, **IPv4 prefix or mask**, **Default gateway (optional)**, **DNS server (optional)**; **Apply scope**. |
 | **File Shares** | **Create share**; set Read allow/deny for a user or group on the **Share** and **NTFS** lists (**Set Share permission**, **Set NTFS permission**). |
 | **Drive Policy** | Save an OU-linked mapped drive: **Policy name**, **Target organizational unit (OU)**, **Drive letter**, **Simulated share path** → **Save drive policy**. |

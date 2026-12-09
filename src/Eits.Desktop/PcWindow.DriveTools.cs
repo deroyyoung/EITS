@@ -1,4 +1,7 @@
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using Eits.Core;
 
@@ -17,8 +20,14 @@ public partial class PcWindow
         if(!DomainOption.IsEnabled && AccountType.SelectedIndex==1)AccountType.SelectedIndex=0;
         UpdateLoginHint();
         RefreshDrives.IsEnabled=Ready&&pc.SignedIn.Length>0;
-        // Same rule as Core: a local administrator or a Domain Admins sign-in; standard and Dns Admins users are denied.
-        ApplyDns.IsEnabled=Ready&&WindowsRights.CanChangeClientDns(lab,pc);
+        var canChangeDns=WindowsRights.CanChangeClientDns(lab,pc);
+        ApplyDns.IsEnabled=Ready&&canChangeDns;
+        var address=pc.Network.IPv4.Length>0?$"{pc.Network.IPv4}/{pc.Network.Prefix4}":"not set";
+        var gateway=pc.Network.Gateway4.Length>0?pc.Network.Gateway4:"not set";
+        SettingsAddress.Text=$"IPv4: {address}    Gateway: {gateway}";
+        SettingsRights.Text=canChangeDns
+            ? "This sign-in can change DNS. Change IPv4 address and gateway on the topology."
+            : "Only a local lab administrator or a Domain Admins sign-in can change DNS.";
         UpdateDriveSelection();
     }
 
@@ -91,7 +100,24 @@ public partial class PcWindow
     internal void SmokeSalesDrive()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        AccountType.SelectedIndex=1;
+        // Use WPF's exposed automation patterns, not SelectedIndex, to exercise the joined-PC account picker.
+        if(!IsVisible||!DomainOption.IsEnabled||AccountType.SelectedIndex!=0)
+            throw new InvalidOperationException("The visible joined PC did not start with both account types available.");
+        var picker=UIElementAutomationPeer.CreatePeerForElement(AccountType);
+        if(picker?.GetPattern(PatternInterface.ExpandCollapse) is not IExpandCollapseProvider popup)
+            throw new InvalidOperationException("The account picker does not expose Expand/Collapse.");
+        popup.Expand();
+        AccountType.UpdateLayout();
+        if(!AccountType.IsDropDownOpen||popup.ExpandCollapseState!=ExpandCollapseState.Expanded)
+            throw new InvalidOperationException("The joined-PC account picker did not open.");
+        var domainChoice=picker.GetChildren()?.SingleOrDefault(peer=>peer.GetName()=="Domain account");
+        if(domainChoice?.GetPattern(PatternInterface.SelectionItem) is not ISelectionItemProvider choice)
+            throw new InvalidOperationException("Domain account is not selectable through WPF automation.");
+        choice.Select();
+        popup.Collapse();
+        if(!choice.IsSelected||!ReferenceEquals(AccountType.SelectedItem,DomainOption)||
+           !LoginHint.Text.Contains(pc.Domain,StringComparison.Ordinal))
+            throw new InvalidOperationException("Selecting Domain account did not update the sign-in screen.");
         void SignIn(string user,string password){DriveUser.Text=user;DrivePassword.Password=password;Click(DriveSignIn);}
         if(LockScreen.Visibility!=Visibility.Visible||OpenDrives.IsEnabled||TestDrive.IsEnabled)
             throw new InvalidOperationException("A signed-out PC exposed File Explorer.");
@@ -104,6 +130,9 @@ public partial class PcWindow
         if(pc.SignedIn.Length!=0||DrivePassword.Password.Length!=0||LoginFeedback.Text.Contains("wrong-lab-password",StringComparison.Ordinal))
             throw new InvalidOperationException("The workstation accepted or exposed a bad password.");
         SignIn(SalesDriveLab.SalesUser,SalesDriveLab.LabPassword);
+        var expectedIdentity=pc.Domain+@"\"+SalesDriveLab.SalesUser;
+        if(!Ready||DesktopSession.Text!=expectedIdentity||WorkstationAccounts.Identity(pc)!=expectedIdentity)
+            throw new InvalidOperationException("Domain sign-in did not open the desktop with the selected domain identity.");
         Click(OpenDrives);
         if(DrivePassword.Password.Length!=0||DriveList.SelectedItem is not MappedDrive {Letter:'S'} drive||drive.Path!=SalesDriveLab.SharePath)
             throw new InvalidOperationException("The Sales drive did not appear after desktop sign-in.");
