@@ -38,6 +38,81 @@ IPv4 and IPv6 connected, static and gateway routes, with type, destination, next
 - Inspector: **Configure → STATIC ROUTES → Destination prefix** (CIDR such as `10.66.20.0/24` or an IPv6 prefix) and **Next-hop IP** → **Add static route**. Existing routes have **Remove … via …** buttons.
 - The next hop must be on a directly connected subnet. The most specific matching route wins. Remember the return route.
 
+## OSPF
+
+Routers can learn routes from each other with single-area OSPFv2 for IPv4. Turn it on and choose interfaces with `network` statements, which use a wildcard mask:
+
+```text
+configure terminal
+router ospf 1
+network 10.0.0.0 0.255.255.255 area 0
+passive-interface Gi0/2
+router-id 1.1.1.1
+interface Gi0/1
+ip ospf cost 10
+end
+show ip ospf
+show ip ospf neighbor
+show ip ospf interface brief
+show ip route
+```
+
+- An interface runs OSPF when its IPv4 address matches a `network` statement: the address bits where the wildcard has 0s must match. `0.0.0.255` covers a /24. A subnet mask typed in place of a wildcard is accepted, as on IOS, with a hint. Only `area 0` is accepted. One OSPF process per router; `no router ospf <id>` removes it.
+- Two routers become **FULL** neighbors when both interfaces run OSPF, neither is passive, simulated frames reach each other in both directions, and their subnet and mask, hello interval and dead interval match and their router IDs differ. VLANs, spanning tree, port-channels and port security on the switches between them all matter. `show ip ospf interface` explains a mismatch it can see, such as different timers, masks or duplicate router IDs.
+- `passive-interface <Gi0/n[.VLAN]>` still advertises the interface's network but forms no neighbors on it, which suits a LAN. `router-id` sets the router ID; otherwise it is the highest IPv4 address on an interface that is up.
+- `ip ospf cost <1-65535>` sets the interface cost (default 1, for the 1 Gb/s ports every simulated router has). `ip ospf hello-interval` and `ip ospf dead-interval` (defaults 10 and four times the hello) must match on both ends. The `no` forms return to the defaults.
+- Each router computes shortest paths over its neighbors, adding up the cost of each outgoing interface, and installs `O` routes with administrative distance 110: `O 10.3.0.0/24 [110/2] via 10.0.13.2, Gi0/1`. A connected or static route for the same prefix wins; a longer prefix always wins. Changes take effect at once: shut a link or change a cost and the next ping follows the new path.
+
+OSPF settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before. Checks and graders read the same computed state, so they never change the lab.
+
+Modeled on [RFC 2328](https://www.rfc-editor.org/rfc/rfc2328):
+
+- Neighbor checks follow §10.5, Receiving Hello Packets: the network mask, HelloInterval and RouterDeadInterval must match. A duplicate router ID, which §10.5 does not check, is also refused here, because it breaks the link-state database.
+- Each router advertises a stub link for every OSPF interface that is up, as in a router-LSA (§12.4.1.1). A passive interface still advertises its stub link but sends no hellos. An interface whose cable or far switch port is down, including err-disabled, advertises nothing (§9.3, interface state Down).
+- Routes come from the shortest-path tree (§16.1), with link costs taken from the outgoing interfaces (§12.4.1). Stub networks are then added (§16.1, second stage). Changes are recalculated at once, which matches the eventual result of §13's flooding and §16's recalculation.
+- Administrative distance 110, the `O` code and the CLI syntax follow Cisco IOS, not the RFC.
+
+Simplifications:
+
+- Neighbors and routes are computed from the current lab. Hello packets, timers counting down, neighbor states other than FULL, DR/BDR election, LSA types and flooding, and `clear ip ospf process` are not simulated. A router-ID change applies immediately.
+- A failed cable, switch or router withdraws its routes at once, and recovery restores the same routes. Real OSPF reacts at once only when a router's own interface goes down. A failure further away, such as a switch between two routers, is noticed when the RouterDeadInterval expires (§10.3, InactivityTimer; 40 seconds by default). Learned routes are not saved with the lab: a reopened lab recomputes them from the saved configuration and the current links.
+- Single area only: no area types, summarization, virtual links, authentication, default-route origination or redistribution.
+- When two paths cost the same, one is chosen in router-ID order; equal-cost load sharing is not simulated. OSPF is IPv4 only (no OSPFv3).
+
+## Static NAT
+
+A router can give an inside host a fixed public address with static one-to-one NAT for IPv4:
+
+```text
+configure terminal
+interface Gi0/0
+ip nat inside
+interface Gi0/1
+ip nat outside
+exit
+ip nat inside source static 10.1.0.10 203.0.113.10
+end
+show ip nat translations
+```
+
+- `ip nat inside` and `ip nat outside` mark a port or VLAN subinterface. `ip nat inside source static <local> <global>` maps an inside host's address to a global one. Each local and each global address can appear in only one entry, and an address can't be both. `no` forms remove them.
+- A packet that enters an inside interface and leaves an outside interface has its source changed from the local to the global address after routing. A packet that enters an outside interface addressed to a global address has its destination changed to the local address before routing. Replies are translated the other way, so the inside host can reach outside servers, and outside hosts can reach it at its global address. Traffic between two inside interfaces, or with no matching entry, is not translated.
+- If the global address is in the outside interface's subnet, the router answers ARP for it, as IOS does for static entries. Otherwise the outside network needs a route to the global address through the router.
+- Choose a global address nobody else uses. EITS refuses one of the router's own interface addresses, and if an interface is later given a global's address, the router keeps that address for itself. A global that another device already uses is accepted, because the router can't know about it. Pings then fail and name the device that took the reply, such as `the reply to 203.0.113.2 reached RTR02 instead of PC02`.
+- NAT works with static and OSPF routes alike. Advertise only the outside link into OSPF. If the private inside network is advertised too, outside routers learn it and NAT is no longer what makes replies come back.
+- Packet trace shows each translation, such as `RTR01: NAT inside source 10.1.0.10 → 203.0.113.10`. `show ip nat translations` lists the static entries and the inside and outside interfaces.
+
+NAT settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before.
+
+Modeled on [RFC 2663](https://www.rfc-editor.org/rfc/rfc2663) §4.1.1 (Basic NAT) and [RFC 3022](https://www.rfc-editor.org/rfc/rfc3022) §2.1 (Basic NAT operation) and §4.1 (translating IP headers): only the IP addresses are translated, in both directions, with a static address binding (RFC 3022 §2.3, static address assignment). The inside/outside interface roles, the order of routing and translation, ARP for global addresses and the CLI follow Cisco IOS.
+
+Simplifications:
+
+- Static one-to-one mappings only. Dynamic pools, port address translation (NAPT/PAT, RFC 3022 §2.2), port forwarding and translation timeouts are not simulated, so there is no translation table that changes as traffic passes.
+- IPv4 only. Application payloads that carry addresses (RFC 3022 §4.3, such as FTP) are not adjusted, because the simulator does not model payloads. Checksums are not modeled.
+- Refusing one of the router's own addresses as a global is an EITS check that keeps the lab usable. IOS can map an interface address only with the `interface` keyword, for port forwarding, which is not simulated.
+- The router itself is not translated when it originates a ping. NAT runs on routers only, not on firewalls.
+
 ## Router-on-a-stick (802.1Q subinterfaces)
 Use one cable to a switch port that is a trunk for the VLANs. On the router: `interface Gi0/0.10`, `encapsulation dot1q 10`, `ip address …`. The subinterface suffix must equal the VLAN tag. `no interface Gi0/0.10` removes one. No native VLAN is simulated. Walkthrough: [free build C](../tutorials/08-free-build.md#c-router-on-a-stick-routing-between-vlans-15-minutes).
 
@@ -48,4 +123,4 @@ Under the client-facing interface or subinterface: `ip helper-address <DHCP serv
 `copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
 
 ## Real Cisco IOS differences
-EITS accepts only the commands above, abbreviations are not supported, and there is no dynamic routing, NAT or ACL on routers (use a firewall device).
+EITS accepts only the commands above, abbreviations are not supported, and dynamic routing is single-area OSPF only (see [OSPF](#ospf)), NAT is static one-to-one only (see [Static NAT](#static-nat)), and there are no ACLs on routers (use a firewall device).

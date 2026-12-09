@@ -83,7 +83,19 @@ var tests = new (string Name,Action Test)[] {
     ("port security restrict, protect, static addresses and maximum behave like IOS",PortSecurityModes),
     ("port security CLI rejects trunks, port-channels and bad addresses without changing the lab",PortSecurityRejects),
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
+    ("tracert shows per-hop time exceeded, unreachable reports and timeouts",TracertHops),
+    ("tracert handles firewalls and routing loops",TracertFirewallAndLoop),
+    ("tracert probes stop where their TTL runs out and reach past 24 hops",TracertTtlLimits),
+    ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
+    ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
+    ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
+    ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
+    ("OSPF CLI rejects bad input; settings save, reopen, reload from startup-config and reject bad lab files",OspfPersistence),
+    ("OSPF withdraws routes when links, routers or switches fail, recovers them exactly, and survives save and reopen mid-failure",OspfWithdrawalAndRecovery),
+    ("static NAT translates inside sources and outside destinations, both directions, only across inside/outside",NatTranslates),
+    ("static NAT CLI rejects conflicts; settings save, reopen, reload from startup-config and reject bad lab files",NatPersistence),
+    ("static NAT keeps the router's own addresses, explains a clashing global, works over OSPF through a link failure, and reopens from a file",NatConflictsOspfAndReopen),
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
@@ -3213,6 +3225,215 @@ static void PortSecurityPersistence()
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"1\"")));
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"Restrict, Shutdown\"")));
 }
+static (LabState l,Device pc,Device r,Device s,Device srv) TraceLab()
+{
+    // PC01 -- R01 -- R02 -- SRV01 over 10.10.1.0/24, 10.10.2.0/24 and 10.10.3.0/24.
+    var l=new LabState();var pc=l.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.10.1.10";pc.Network.Gateway4="10.10.1.1";
+    var srv=l.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.10.3.10";srv.Network.Gateway4="10.10.3.1";
+    var r=l.Add(DeviceKind.Router,0,0);var s=l.Add(DeviceKind.Router,0,0);
+    l.Connect(pc,r).At(r.Id).Network.IPv4="10.10.1.1";
+    l.Connect(srv,s).At(s.Id).Network.IPv4="10.10.3.1";
+    var inter=l.Connect(r,s);inter.At(r.Id).Network.IPv4="10.10.2.1";inter.At(s.Id).Network.IPv4="10.10.2.2";
+    s.Routes.Add(new("10.10.1.0/24","10.10.2.1"));r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
+    return(l,pc,r,s,srv);
+}
+static string[] Hops(IReadOnlyList<string> lines)=>lines.Where(x=>System.Text.RegularExpressions.Regex.IsMatch(x,@"^ {0,2}\d+  ")).ToArray();
+static void TracertHops()
+{
+    const string Ok="    <1 ms    <1 ms    <1 ms  ";
+    const string Lost="     *        *        *     Request timed out.";
+    var(l,pc,r,s,srv)=TraceLab();
+    var t=new Traceroute(l);
+    // Success: each router answers with time exceeded from the interface the probe arrived on, then the destination replies.
+    var ok=t.Run(pc,srv.Name);
+    Eq($"Tracing route to {srv.Name} [10.10.3.10]",ok[0]);Eq("over a maximum of 30 hops:",ok[1]);
+    T(Hops(ok).SequenceEqual(new[]{"  1"+Ok+"10.10.1.1","  2"+Ok+"10.10.2.2","  3"+Ok+"10.10.3.10"}),string.Join("\n",ok));
+    T(ok.Contains("Trace complete.")&&ok.Any(x=>x.Contains($"Hop 2: {s.Name} received the probe on Gi0/1 (10.10.2.2)"))&&ok.Any(x=>x.Contains("not simulated")),string.Join("\n",ok));
+    Eq("Tracing route to 10.10.3.10 over a maximum of 30 hops",t.Run(pc,"10.10.3.10")[0]);
+    T(new NetworkEngine(l).ArpEntries(pc).Any(a=>a.Address=="10.10.1.1"));
+    // A router without a route reports Destination net unreachable, and the trace ends.
+    r.Routes.Clear();
+    var net1=t.Run(pc,"10.10.3.10");
+    T(Hops(net1).SequenceEqual(new[]{"  1"+Ok+"10.10.1.1","  2  10.10.1.1  reports: Destination net unreachable."}),string.Join("\n",net1));
+    r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
+    // The last router gets no ARP reply for an absent host on its LAN: Destination host unreachable from its arriving interface.
+    var host=t.Run(pc,"10.10.3.99");
+    T(Hops(host).SequenceEqual(new[]{"  1"+Ok+"10.10.1.1","  2"+Ok+"10.10.2.2","  3  10.10.2.2  reports: Destination host unreachable."}),string.Join("\n",host));
+    // With the server off, R02's link to it is down and so is the connected route: Destination net unreachable.
+    srv.Online=false;
+    T(Hops(t.Run(pc,"10.10.3.10")).Last()=="  3  10.10.2.2  reports: Destination net unreachable.");
+    srv.Online=true;
+    // The PC cannot reach its own gateway: its own stack reports.
+    r.Online=false;
+    var local=t.Run(pc,"10.10.3.10");
+    T(Hops(local).SequenceEqual(new[]{"  1  10.10.1.10  reports: Destination host unreachable."}),string.Join("\n",local));
+    r.Online=true;
+    // The server cannot answer back without a gateway: later probes time out up to the hop limit.
+    srv.Network.Gateway4="";
+    var silent=Hops(t.Run(pc,"10.10.3.10"));
+    Eq(30,silent.Length);T(silent[1]=="  2"+Ok+"10.10.2.2"&&silent[2]==$"  3{Lost}"&&silent[29]==$" 30{Lost}",string.Join("\n",silent));
+    var shell=new LabShell(l).Run(pc,"tracert -d -h 4 10.10.3.10");
+    T(shell.Contains("over a maximum of 4 hops")&&shell.Contains($"  4{Lost}")&&!shell.Contains("  5 "),shell);
+    srv.Network.Gateway4="10.10.3.1";
+    // R02 has no route back to the PC: its time exceeded reply is lost, so hop 2 times out though the probe passed it.
+    s.Routes.Clear();
+    var noReturn=Hops(t.Run(pc,"10.10.3.10",3));
+    T(noReturn.SequenceEqual(new[]{"  1"+Ok+"10.10.1.1",$"  2{Lost}",$"  3{Lost}"}),string.Join("\n",noReturn));
+    s.Routes.Add(new("10.10.1.0/24","10.10.2.1"));
+    // Tracing reads the saved topology only: a reopened lab traces the same way.
+    var reopened=Persistence.Decode(Persistence.Encode(l));
+    var again=Hops(new Traceroute(reopened).Run(reopened.Find(pc.Name)!,srv.Name));
+    T(again.SequenceEqual(new[]{"  1"+Ok+"10.10.1.1","  2"+Ok+"10.10.2.2","  3"+Ok+"10.10.3.10"}),string.Join("\n",again));
+    // Self, unknown names and bad options.
+    T(Hops(t.Run(pc,"10.10.1.10")).SequenceEqual(new[]{"  1"+Ok+"10.10.1.10"}));
+    Eq("Unable to resolve target system name NOPE.",t.Run(pc,"NOPE")[0]);
+    T(new LabShell(l).Run(pc,"tracert -h 0 10.10.3.10").StartsWith("Usage: tracert"));
+    T(new LabShell(l).Run(pc,"tracert -x 10.10.3.10").StartsWith("Usage: tracert"));
+    T(new LabShell(l).Run(pc,"ping 10.10.3.10").StartsWith("PASS"));
+}
+static void TracertFirewallAndLoop()
+{
+    const string Ok="    <1 ms    <1 ms    <1 ms  ";
+    const string Lost="     *        *        *     Request timed out.";
+    var l=new LabState();var a=l.Add(DeviceKind.Computer,0,0);a.Network.IPv4="10.9.1.5";a.Network.Gateway4="10.9.1.1";
+    var b=l.Add(DeviceKind.Server,0,0);b.Network.IPv4="10.9.2.5";b.Network.Gateway4="10.9.2.1";
+    var f=l.Add(DeviceKind.Firewall,0,0);l.Connect(a,f).At(f.Id).Network.IPv4="10.9.1.1";l.Connect(b,f).At(f.Id).Network.IPv4="10.9.2.1";
+    var t=new Traceroute(l);
+    // A firewall that denies the probe drops it silently from its own hop on.
+    var denied=t.Run(a,"10.9.2.5",3);
+    T(Hops(denied).SequenceEqual(new[]{$"  1{Lost}",$"  2{Lost}",$"  3{Lost}"}),string.Join("\n",denied));
+    T(denied.Any(x=>x.Contains("Hop 1 to 3: no answer.")&&x.Contains("default deny")),string.Join("\n",denied));
+    // Probes allowed out but replies denied back: the firewall itself answers, the server's echo reply does not get through.
+    f.Rules.Add(new("10.9.1.0/24","10.9.2.0/24",Traffic.Icmp,true));
+    var oneWay=t.Run(a,"10.9.2.5",3);
+    T(Hops(oneWay).SequenceEqual(new[]{"  1"+Ok+"10.9.1.1",$"  2{Lost}",$"  3{Lost}"}),string.Join("\n",oneWay));
+    f.Rules.Add(new("10.9.2.0/24","10.9.1.0/24",Traffic.Icmp,true));
+    T(Hops(t.Run(a,"10.9.2.5")).SequenceEqual(new[]{"  1"+Ok+"10.9.1.1","  2"+Ok+"10.9.2.5"}));
+    // A routing loop shows the two routers taking turns until the TTL runs out.
+    var lp=new LabState();var pc=lp.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.1.1.10";pc.Network.Gateway4="10.1.1.1";
+    var r=lp.Add(DeviceKind.Router,0,0);var s=lp.Add(DeviceKind.Router,0,0);lp.Connect(pc,r).At(r.Id).Network.IPv4="10.1.1.1";
+    var wire=lp.Connect(r,s);wire.At(r.Id).Network.IPv4="192.0.2.1";wire.At(s.Id).Network.IPv4="192.0.2.2";
+    r.Routes.Add(new("0.0.0.0/0","192.0.2.2"));s.Routes.Add(new("0.0.0.0/0","192.0.2.1"));
+    var loop=new Traceroute(lp).Run(pc,"203.0.113.9",6);
+    T(Hops(loop).SequenceEqual(new[]{"  1"+Ok+"10.1.1.1","  2"+Ok+"192.0.2.2","  3"+Ok+"192.0.2.1","  4"+Ok+"192.0.2.2","  5"+Ok+"192.0.2.1","  6"+Ok+"192.0.2.2"}),string.Join("\n",loop));
+    T(loop.Any(x=>x.Contains($"Routing loop: {r.Name} → {s.Name} keep forwarding")),string.Join("\n",loop));
+}
+/// <summary>PC01 -- R1 -- R2 -- R3 -- R4 -- SRV01 on 10.1.1.0/24, 10.0.12.0/24, 10.0.23.0/24, 10.0.34.0/24 and 10.4.4.0/24, with routes both ways.</summary>
+static (LabState l,Device pc,Device r1,Device r2,Device r3,Device r4,Device srv) ChainLab()
+{
+    var l=new LabState();var pc=l.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.1.1.10";pc.Network.Gateway4="10.1.1.1";
+    var srv=l.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.4.4.10";srv.Network.Gateway4="10.4.4.1";
+    var r1=l.Add(DeviceKind.Router,0,0);var r2=l.Add(DeviceKind.Router,0,0);var r3=l.Add(DeviceKind.Router,0,0);var r4=l.Add(DeviceKind.Router,0,0);
+    l.Connect(pc,r1).At(r1.Id).Network.IPv4="10.1.1.1";
+    l.Connect(srv,r4).At(r4.Id).Network.IPv4="10.4.4.1";
+    void Wire(Device a,Device b,string net,int x,int y){var k=l.Connect(a,b);k.At(a.Id).Network.IPv4=$"{net}.{x}";k.At(b.Id).Network.IPv4=$"{net}.{y}";}
+    Wire(r1,r2,"10.0.12",1,2);Wire(r2,r3,"10.0.23",2,3);Wire(r3,r4,"10.0.34",3,4);
+    r1.Routes.Add(new("10.4.4.0/24","10.0.12.2"));r2.Routes.Add(new("10.4.4.0/24","10.0.23.3"));r3.Routes.Add(new("10.4.4.0/24","10.0.34.4"));
+    r2.Routes.Add(new("10.1.1.0/24","10.0.12.1"));r3.Routes.Add(new("10.1.1.0/24","10.0.23.2"));r4.Routes.Add(new("10.1.1.0/24","10.0.34.3"));
+    return(l,pc,r1,r2,r3,r4,srv);
+}
+static void TracertBoundedLoops()
+{
+    const string Ok="    <1 ms    <1 ms    <1 ms  ";
+    const string Lost="     *        *        *     Request timed out.";
+    var(l,pc,r1,r2,r3,r4,srv)=ChainLab();
+    var t=new Traceroute(l);
+    T(Hops(t.Run(pc,srv.Network.IPv4)).SequenceEqual(new[]{"  1"+Ok+"10.1.1.1","  2"+Ok+"10.0.12.2","  3"+Ok+"10.0.23.3","  4"+Ok+"10.0.34.4","  5"+Ok+"10.4.4.10"}),
+        string.Join("\n",t.Run(pc,srv.Network.IPv4)));
+
+    // A loop after a tail: R3 and R4 send an unknown network back and forth. The tail is shown once, then the pair repeats.
+    r3.Routes.Add(new("0.0.0.0/0","10.0.34.4"));r4.Routes.Add(new("0.0.0.0/0","10.0.34.3"));
+    r1.Routes.Add(new("0.0.0.0/0","10.0.12.2"));r2.Routes.Add(new("0.0.0.0/0","10.0.23.3"));
+    var loop=t.Run(pc,"203.0.113.9",8);
+    T(Hops(loop).SequenceEqual(new[]{"  1"+Ok+"10.1.1.1","  2"+Ok+"10.0.12.2","  3"+Ok+"10.0.23.3","  4"+Ok+"10.0.34.4",
+        "  5"+Ok+"10.0.34.3","  6"+Ok+"10.0.34.4","  7"+Ok+"10.0.34.3","  8"+Ok+"10.0.34.4"}),string.Join("\n",loop));
+    T(loop.Any(x=>x.Contains($"Routing loop: {r3.Name} → {r4.Name} keep forwarding")),string.Join("\n",loop));
+    // At the 255-hop maximum the trace still ends: exactly 255 hop lines, alternating, then Trace complete.
+    var longest=t.Run(pc,"203.0.113.9",255);
+    var hops=Hops(longest);
+    Eq(255,hops.Length);T(hops[^1]=="255"+Ok+"10.0.34.3"||hops[^1]=="255"+Ok+"10.0.34.4",hops[^1]);
+    T(hops.Skip(4).Select((x,i)=>x.EndsWith(i%2==0?"10.0.34.3":"10.0.34.4",StringComparison.Ordinal)).All(x=>x));
+    T(longest.Contains("Trace complete."));
+    T(new LabShell(l).Run(pc,"tracert -h 255 203.0.113.9").Contains("255"+Ok+"10.0.34.3"));
+    // Tracing is repeatable: the second run prints the same and leaves the saved lab as the first left it.
+    var saved=Persistence.Encode(l);
+    Eq(string.Join("\n",loop),string.Join("\n",t.Run(pc,"203.0.113.9",8)));
+    Eq(saved,Persistence.Encode(l));
+
+    // A loop on the way back: probes reach the server, but R3 and R4 send replies for the PC's LAN to each other.
+    var(b,bpc,b1,b2,b3,b4,bsrv)=ChainLab();
+    b3.Routes.RemoveAll(x=>x.Network=="10.1.1.0/24");b3.Routes.Add(new("10.1.1.0/24","10.0.34.4"));
+    var back=new Traceroute(b).Run(bpc,bsrv.Network.IPv4,8);
+    T(Hops(back).SequenceEqual(new[]{"  1"+Ok+"10.1.1.1","  2"+Ok+"10.0.12.2","  3"+Lost,"  4"+Lost,"  5"+Lost,"  6"+Lost,"  7"+Lost,"  8"+Lost}),string.Join("\n",back));
+    T(back.Any(x=>x.Contains($"Hop 3: {b3.Name} received the probe, but its time exceeded reply does not get back: Routing loop at")),string.Join("\n",back));
+    T(back.Any(x=>x.Contains($"The probes reach {bsrv.Name}, but its echo reply does not get back: Routing loop at")),string.Join("\n",back));
+    // ping reports the same loop on the reply.
+    var ping=new NetworkEngine(b).Send(bpc,bsrv.Network.IPv4);
+    T(!ping.Success&&ping.Message.Contains("Routing loop at"),ping.Message);
+    // Fixing the return route fixes the trace.
+    b3.Routes.RemoveAll(x=>x.Network=="10.1.1.0/24");b3.Routes.Add(new("10.1.1.0/24","10.0.23.2"));
+    Eq(5,Hops(new Traceroute(b).Run(bpc,bsrv.Network.IPv4,8)).Length);
+}
+static void TracertThroughNat()
+{
+    const string Ok="    <1 ms    <1 ms    <1 ms  ";
+    const string Lost="     *        *        *     Request timed out.";
+    var(l,edge,isp,pc1,pc2,srv)=NatLab();
+    var t=new Traceroute(l);
+    // PC01 is mapped: RTR02 sends time exceeded to 203.0.113.10, which RTR01 translates back, so every hop answers.
+    var mapped=t.Run(pc1,srv.Network.IPv4,5);
+    T(Hops(mapped).SequenceEqual(new[]{"  1"+Ok+"10.1.0.1","  2"+Ok+"203.0.113.2","  3"+Ok+"198.51.100.10"}),string.Join("\n",mapped));
+    // PC02 is not mapped: RTR01 answers, but the ISP has no route to 10.1.0.11, so later answers are lost.
+    var unmapped=t.Run(pc2,srv.Network.IPv4,4);
+    T(Hops(unmapped).SequenceEqual(new[]{"  1"+Ok+"10.1.0.1","  2"+Lost,"  3"+Lost,"  4"+Lost}),string.Join("\n",unmapped));
+    T(unmapped.Any(x=>x.Contains("has no route to 10.1.0.11")),string.Join("\n",unmapped));
+    // From outside, tracing the global address ends at PC01 behind the translation.
+    var inbound=t.Run(srv,"203.0.113.10",5);
+    T(Hops(inbound).SequenceEqual(new[]{"  1"+Ok+"198.51.100.1","  2"+Ok+"203.0.113.1","  3"+Ok+"203.0.113.10"}),string.Join("\n",inbound));
+}
+static void TracertTtlLimits()
+{
+    const string Ok="    <1 ms    <1 ms    <1 ms  ";
+    // PC01 -- R01 -- SW01 -- R02 -- SRV01. SW01's port to R01 learns addresses under port security.
+    var l=new LabState();var pc=l.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.10.1.10";pc.Network.Gateway4="10.10.1.1";
+    var srv=l.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.10.3.10";srv.Network.Gateway4="10.10.3.1";
+    var r=l.Add(DeviceKind.Router,0,0);var s=l.Add(DeviceKind.Router,0,0);var sw=l.Add(DeviceKind.Switch,0,0);
+    l.Connect(pc,r).At(r.Id).Network.IPv4="10.10.1.1";
+    l.Connect(srv,s).At(s.Id).Network.IPv4="10.10.3.1";
+    var up=l.Connect(r,sw);up.At(r.Id).Network.IPv4="10.10.2.1";
+    l.Connect(sw,s).At(s.Id).Network.IPv4="10.10.2.2";
+    up.At(sw.Id).SecurePort=true;up.At(sw.Id).SecureMaximum=4;
+    s.Routes.Add(new("10.10.1.0/24","10.10.2.1"));r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
+    var net=new NetworkEngine(l);var security=new PortSecurity(l);
+    // -h 1: the probe's TTL runs out at R01, so R01 neither ARPs for R02 nor sends a frame into SW01.
+    var one=new LabShell(l).Run(pc,"tracert -h 1 10.10.3.10");
+    T(one.Contains("  1"+Ok+"10.10.1.1")&&!one.Contains("  2 "),one);
+    T(net.ArpEntries(r).All(a=>a.Address!="10.10.2.2"),string.Join(",",net.ArpEntries(r).Select(a=>a.Address)));
+    T(net.ArpEntries(s).All(a=>a.Address!="10.10.3.10"));
+    T(security.Get(sw,up).Learned.Count==0,string.Join(",",security.Get(sw,up).Learned));
+    // A full trace reaches the server, and only then do R01, R02 and SW01 learn from it.
+    T(new LabShell(l).Run(pc,"tracert 10.10.3.10").Contains("  3"+Ok+"10.10.3.10"));
+    T(net.ArpEntries(r).Any(a=>a.Address=="10.10.2.2")&&net.ArpEntries(s).Any(a=>a.Address=="10.10.3.10"));
+    T(security.Get(sw,up).Learned.Count==1);
+    // A path longer than ping's 24 routed hops: 27 routers in a row, then the server, inside tracert's 30-hop default.
+    var c=new LabState();var host=c.Add(DeviceKind.Computer,0,0);host.Network.IPv4="10.1.0.10";host.Network.Gateway4="10.1.0.1";
+    var routers=Enumerable.Range(0,27).Select(_=>c.Add(DeviceKind.Router,0,0)).ToArray();
+    var far=c.Add(DeviceKind.Server,0,0);far.Network.IPv4="10.200.0.10";far.Network.Gateway4="10.200.0.1";
+    c.Connect(host,routers[0]).At(routers[0].Id).Network.IPv4="10.1.0.1";
+    c.Connect(far,routers[26]).At(routers[26].Id).Network.IPv4="10.200.0.1";
+    for(int i=0;i<26;i++)
+    {
+        var w=c.Connect(routers[i],routers[i+1]);w.At(routers[i].Id).Network.IPv4=$"10.100.{i}.1";w.At(routers[i+1].Id).Network.IPv4=$"10.100.{i}.2";
+        routers[i].Routes.Add(new("10.200.0.0/24",$"10.100.{i}.2"));routers[i+1].Routes.Add(new("10.1.0.0/24",$"10.100.{i}.1"));
+    }
+    var longTrace=new Traceroute(c).Run(host,"10.200.0.10");
+    var hops=Hops(longTrace);
+    Eq(28,hops.Length);
+    T(hops[0]=="  1"+Ok+"10.1.0.1"&&hops[26]==" 27"+Ok+"10.100.25.2"&&hops[27]==" 28"+Ok+"10.200.0.10",string.Join("\n",longTrace));
+    // With -h 25 the trace stops at router 25 without a timeout or unreachable report.
+    var capped=Hops(new Traceroute(c).Run(host,"10.200.0.10",25));
+    T(capped.Length==25&&capped[24]==" 25"+Ok+"10.100.23.2",string.Join("\n",capped));
+}
 static void CableInspectorKeepsSettings()
 {
     var(l,s1,pc1,pc2,srv)=SecureLab();
@@ -3262,6 +3483,551 @@ static void CableInspectorKeepsSettings()
     var routerBefore=Persistence.Encode(lab);
     CableSettings.Apply(lab,trunk,true,Same(trunk.PortA) with {Network=new()},Same(trunk.PortB));
     T(rp.Network.DhcpHelper=="10.0.0.5"&&rp.Subinterfaces!.Single().Vlan==10);
+}
+/// <summary>
+/// R1, R2 and R3 in a triangle: R1-R2 10.0.12.0/30 and R1-R3 10.0.13.0/30 are direct cables; R2-R3 share 10.0.23.0/24 through
+/// switch SWT. PC1 sits on R1's LAN 10.1.0.0/24 and PC3 on R3's LAN 10.3.0.0/24. Router ports: R1 Gi0/0 to R2, Gi0/1 to R3,
+/// Gi0/2 LAN; R2 Gi0/0 to R1, Gi0/1 to SWT; R3 Gi0/0 to R1, Gi0/1 to SWT, Gi0/2 LAN.
+/// </summary>
+static (LabState l,Device r1,Device r2,Device r3,Device swt,Device pc1,Device pc3) OspfLab(bool ospf=true)
+{
+    var l=new LabState();
+    var r1=l.Add(DeviceKind.Router,0,0);var r2=l.Add(DeviceKind.Router,0,0);var r3=l.Add(DeviceKind.Router,0,0);
+    var swt=l.Add(DeviceKind.Switch,0,0);var sw1=l.Add(DeviceKind.Switch,0,0);var sw3=l.Add(DeviceKind.Switch,0,0);
+    var pc1=l.Add(DeviceKind.Computer,0,0);var pc3=l.Add(DeviceKind.Computer,0,0);
+    l.Connect(r1,r2);l.Connect(r1,r3);l.Connect(r1,sw1);
+    l.Connect(r2,swt);l.Connect(r3,swt);l.Connect(r3,sw3);
+    l.Connect(pc1,sw1);l.Connect(pc3,sw3);
+    pc1.Network.IPv4="10.1.0.10";pc1.Network.Gateway4="10.1.0.1";
+    pc3.Network.IPv4="10.3.0.10";pc3.Network.Gateway4="10.3.0.1";
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","ip address 10.0.12.1 255.255.255.252","interface Gi0/1","ip address 10.0.13.1 255.255.255.252","interface Gi0/2","ip address 10.1.0.1 255.255.255.0","end");
+    RCli(l,r2,"enable","configure terminal","interface Gi0/0","ip address 10.0.12.2 255.255.255.252","interface Gi0/1","ip address 10.0.23.2 255.255.255.0","end");
+    RCli(l,r3,"enable","configure terminal","interface Gi0/0","ip address 10.0.13.2 255.255.255.252","interface Gi0/1","ip address 10.0.23.3 255.255.255.0","interface Gi0/2","ip address 10.3.0.1 255.255.255.0","end");
+    if(ospf)foreach(var r in new[]{r1,r2,r3})RCli(l,r,"enable","configure terminal","router ospf 1","network 10.0.0.0 0.255.255.255 area 0","end");
+    return(l,r1,r2,r3,swt,pc1,pc3);
+}
+static string[] RCli(LabState l,Device r,params string[] lines)
+{
+    var cli=new RouterConsole(l,r);
+    return lines.Select(line=>{var reply=cli.Execute(line);if(!reply.Succeeded)throw new Exception($"{line}: {reply.Text}");return reply.Text;}).ToArray();
+}
+static string RShow(LabState l,Device r,string what)=>RCli(l,r,"enable",what)[1];
+static void OspfRoutes()
+{
+    var(plain,p1,_,_,_,ppc1,ppc3)=OspfLab(false);
+    T(!new NetworkEngine(plain).Send(ppc1,ppc3.Network.IPv4).Success,"reachable without routing");
+    var(l,r1,r2,r3,_,pc1,pc3)=OspfLab();
+    var engine=new NetworkEngine(l);
+    var before=Persistence.Encode(l);
+    // Default router IDs are each router's highest interface address.
+    T(RShow(l,r1,"show ip ospf").StartsWith("Routing Process \"ospf 1\" with ID 10.1.0.1 (highest interface address)"),RShow(l,r1,"show ip ospf"));
+    var neighbors=RShow(l,r1,"show ip ospf neighbor");
+    T(neighbors.Contains("10.0.23.2       FULL     10.0.12.2       Gi0/0")&&neighbors.Contains("10.3.0.1        FULL     10.0.13.2       Gi0/1"),neighbors);
+    // R2 and R3 are neighbors through the switch, too.
+    T(RShow(l,r2,"show ip ospf neighbor").Contains("10.3.0.1        FULL     10.0.23.3       Gi0/1"),RShow(l,r2,"show ip ospf neighbor"));
+    var routes=RShow(l,r1,"show ip route");
+    T(routes.Contains("O  10.3.0.0/24 [110/2] via 10.0.13.2, Gi0/1")&&routes.Contains("O  10.0.23.0/24 [110/2] via 10.0.12.2, Gi0/0")&&
+        routes.Contains("C  10.1.0.0/24 via Gi0/2")&&!routes.Contains("O  10.1.0.0/24"),routes);
+    var direct=engine.Send(pc1,pc3.Network.IPv4);
+    T(direct.Success,direct.Message);
+    T(!direct.Steps.Any(st=>st.DeviceId==r2.Id),"took R2 although R1-R3 is cheaper");
+    // Reading OSPF state and pinging change nothing.
+    Eq(before,Persistence.Encode(l));
+    // Raising R1's cost toward R3 moves traffic through R2.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/1","ip ospf cost 10","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.3.0.0/24 [110/3] via 10.0.12.2, Gi0/0"),RShow(l,r1,"show ip route"));
+    var around=engine.Send(pc1,pc3.Network.IPv4);
+    T(around.Success&&around.Steps.Any(st=>st.DeviceId==r2.Id),around.Message);
+    T(RShow(l,r1,"show ip ospf interface brief").Contains("Gi0/1       0     10.0.13.1/30        10    UP       1"),RShow(l,r1,"show ip ospf interface brief"));
+    // Losing R1-R2 fails over to the costly direct link.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","shutdown","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.3.0.0/24 [110/11] via 10.0.13.2, Gi0/1"),RShow(l,r1,"show ip route"));
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.23.2"));
+    T(engine.Send(pc1,pc3.Network.IPv4).Success);
+    // Losing R2-R3 on the switch side leaves R2 reachable only through R1 once R1-R2 is back.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","no shutdown","end");
+    RCli(l,r3,"enable","configure terminal","interface Gi0/1","shutdown","end");
+    T(RShow(l,r3,"show ip route").Contains("O  10.0.12.0/30 [110/2] via 10.0.13.1, Gi0/0"),RShow(l,r3,"show ip route"));
+    RCli(l,r3,"enable","configure terminal","interface Gi0/1","no shutdown","end");
+    // A static route for the same prefix wins (distance 1 beats 110) and hides the OSPF route.
+    RCli(l,r1,"enable","configure terminal","ip route 10.3.0.0 255.255.255.0 10.0.13.2","end");
+    routes=RShow(l,r1,"show ip route");
+    T(routes.Contains("S  10.3.0.0/24 via 10.0.13.2")&&!routes.Contains("O  10.3.0.0/24"),routes);
+    var stat=engine.Send(pc1,pc3.Network.IPv4);
+    T(stat.Success&&!stat.Steps.Any(st=>st.DeviceId==r2.Id),stat.Message);
+    RCli(l,r1,"enable","configure terminal","no ip route 10.3.0.0 255.255.255.0 10.0.13.2","end");
+    // A more specific OSPF route still beats a shorter static default.
+    RCli(l,r1,"enable","configure terminal","ip route 0.0.0.0 0.0.0.0 10.0.13.2","end");
+    T(engine.Send(pc1,pc3.Network.IPv4).Steps.Any(st=>st.DeviceId==r2.Id));
+    RCli(l,r1,"enable","configure terminal","no ip route 0.0.0.0 0.0.0.0 10.0.13.2","end");
+    // A passive LAN is still advertised; a passive link loses its neighbor.
+    RCli(l,r3,"enable","configure terminal","router ospf 1","passive-interface Gi0/2","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.3.0.0/24 [110/3]"));
+    T(RShow(l,r3,"show ip ospf interface brief").Contains("Gi0/2       0     10.3.0.1/24         1     PASSIVE  0"),RShow(l,r3,"show ip ospf interface brief"));
+    RCli(l,r1,"enable","configure terminal","router ospf 1","passive-interface Gi0/0","end");
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.23.2")&&!RShow(l,r2,"show ip ospf neighbor").Contains("10.1.0.1"));
+    T(RShow(l,r1,"show ip route").Contains("O  10.3.0.0/24 [110/11] via 10.0.13.2, Gi0/1"));
+    // A configured router ID replaces the highest address.
+    RCli(l,r1,"enable","configure terminal","router ospf 1","router-id 1.1.1.1","end");
+    T(RShow(l,r1,"show ip ospf").Contains("with ID 1.1.1.1 (configured)"));
+    T(RShow(l,r3,"show ip ospf neighbor").Contains("1.1.1.1"));
+    // Removing a network statement stops OSPF on those interfaces; removing the process drops every OSPF route.
+    RCli(l,r3,"enable","configure terminal","router ospf 1","no network 10.0.0.0 0.255.255.255 area 0","network 10.0.13.0 0.0.0.3 area 0","end");
+    T(!RShow(l,r1,"show ip route").Contains("10.3.0.0/24"),RShow(l,r1,"show ip route"));
+    RCli(l,r1,"enable","configure terminal","no router ospf 1","end");
+    T(!RShow(l,r1,"show ip route").Contains("O  ")&&RShow(l,r1,"show ip ospf")=="OSPF is not configured. Use router ospf <process-id> in global configuration.");
+    T(l.Links.All(k=>k.At(r1.Id).Ospf?.Passive is null),"passive-interface outlived the process");
+    T(l.Links.Any(k=>k.Has(r1.Id)&&k.At(r1.Id).Ospf?.Cost==10),"interface cost was not kept");
+    // Router-on-a-stick subinterfaces run OSPF too.
+    var lab=new LabState();
+    var a=lab.Add(DeviceKind.Router,0,0);var b=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    lab.Connect(a,sw);lab.Connect(b,sw);
+    new SwitchConsole(lab,sw).ConfigurePort("Gi1/0/1",true,1,[30]);new SwitchConsole(lab,sw).ConfigurePort("Gi1/0/2",true,1,[30]);
+    RCli(lab,a,"enable","configure terminal","interface Gi0/0.30","encapsulation dot1q 30","ip address 10.30.0.1 255.255.255.0","ip ospf hello-interval 5","router ospf 7","network 10.30.0.0 0.0.0.255 area 0.0.0.0","end");
+    RCli(lab,b,"enable","configure terminal","interface Gi0/0.30","encapsulation dot1q 30","ip address 10.30.0.2 255.255.255.0","ip ospf hello-interval 5","router ospf 9","network 10.30.0.2 0.0.0.0 area 0","end");
+    T(RShow(lab,a,"show ip ospf neighbor").Contains("10.30.0.2       FULL     10.30.0.2       Gi0/0.30"),RShow(lab,a,"show ip ospf neighbor"));
+}
+static void OspfWithdrawalAndRecovery()
+{
+    var(l,r1,r2,r3,swt,pc1,pc3)=OspfLab();
+    var engine=new NetworkEngine(l);   // one engine reused across every change below
+    var r1Routes=RShow(l,r1,"show ip route");var r2Routes=RShow(l,r2,"show ip route");
+    var r1Neighbors=RShow(l,r1,"show ip ospf neighbor");
+    T(r1Routes.Contains("O  10.3.0.0/24 [110/2] via 10.0.13.2, Gi0/1"),r1Routes);
+    T(engine.Send(pc1,pc3.Network.IPv4).Success);
+    var r1r3=l.Links.Single(k=>k.Has(r1.Id)&&k.Has(r3.Id));
+    var r3swt=l.Links.Single(k=>k.Has(r3.Id)&&k.Has(swt.Id));
+
+    // A disabled cable fails over: R1 reaches R3's LAN through R2 and the switch.
+    r1r3.Enabled=false;
+    var routes=RShow(l,r1,"show ip route");
+    T(routes.Contains("O  10.3.0.0/24 [110/3] via 10.0.12.2, Gi0/0")&&!routes.Contains("10.0.13.0/30"),routes);
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.13.2"));
+    var around=engine.Send(pc1,pc3.Network.IPv4);
+    T(around.Success&&around.Steps.Any(st=>st.DeviceId==r2.Id),around.Message);
+
+    // With R3's other link down too, R3 is cut off: its routes are withdrawn everywhere, not left stale, and the ping fails.
+    r3swt.Enabled=false;
+    routes=RShow(l,r1,"show ip route");
+    T(!routes.Contains("10.3.0.0/24")&&!routes.Contains("10.0.13.0/30"),routes);
+    T(!RShow(l,r2,"show ip route").Contains("10.3.0.0/24"),RShow(l,r2,"show ip route"));
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.3.0.1"));
+    var cut=engine.Send(pc1,pc3.Network.IPv4);
+    T(!cut.Success,"reached an isolated router");
+    T(cut.Steps.Count<=l.Devices.Count*2,"the failed ping looped");
+
+    // Save and reopen mid-failure: the file holds configuration, not learned routes, and the copy is still withdrawn.
+    var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".eits.json");
+    try
+    {
+        Persistence.Write(file,l);
+        var copy=Persistence.Read(file);
+        Eq(Persistence.Encode(l),Persistence.Encode(copy));
+        var c1=copy.Get(r1.Id);var c3=copy.Get(r3.Id);
+        T(!RShow(copy,c1,"show ip route").Contains("10.3.0.0/24"));
+        T(RShow(copy,c3,"show running-config").Contains("router ospf 1\n network 10.0.0.0 0.255.255.255 area 0"),RShow(copy,c3,"show running-config"));
+        // Recovery in the reopened lab gives back exactly the original routes and neighbors.
+        foreach(var k in copy.Links)k.Enabled=true;
+        Eq(r1Routes,RShow(copy,c1,"show ip route"));
+        Eq(r1Neighbors,RShow(copy,c1,"show ip ospf neighbor"));
+        T(new NetworkEngine(copy).Send(copy.Get(pc1.Id),pc3.Network.IPv4).Success);
+    }
+    finally{File.Delete(file);}
+
+    // Recovery in place, too.
+    r1r3.Enabled=true;r3swt.Enabled=true;
+    Eq(r1Routes,RShow(l,r1,"show ip route"));Eq(r2Routes,RShow(l,r2,"show ip route"));Eq(r1Neighbors,RShow(l,r1,"show ip ospf neighbor"));
+
+    // A powered-off router withdraws everything it advertised; powering it on restores it.
+    r3.Online=false;
+    routes=RShow(l,r1,"show ip route");
+    T(!routes.Contains("10.3.0.0/24")&&!routes.Contains("O  10.0.23.0/24 [110/2] via 10.0.13.2"),routes);
+    T(routes.Contains("O  10.0.23.0/24 [110/2] via 10.0.12.2, Gi0/0"),routes);
+    T(!engine.Send(pc1,pc3.Network.IPv4).Success);
+    r3.Online=true;
+    Eq(r1Routes,RShow(l,r1,"show ip route"));
+
+    // A powered-off switch takes the R2-R3 segment down: that adjacency drops, 10.0.23.0/24 is withdrawn everywhere,
+    // and R2 reaches R3's LAN through R1. R1's path to R3's LAN never used the switch.
+    swt.Online=false;
+    T(!RShow(l,r2,"show ip ospf neighbor").Contains("10.3.0.1"));
+    T(RShow(l,r2,"show ip route").Contains("O  10.3.0.0/24 [110/3] via 10.0.12.1, Gi0/0"),RShow(l,r2,"show ip route"));
+    routes=RShow(l,r1,"show ip route");
+    T(!routes.Contains("10.0.23.0/24")&&routes.Contains("O  10.3.0.0/24 [110/2] via 10.0.13.2, Gi0/1"),routes);
+    T(engine.Send(pc1,pc3.Network.IPv4).Success);
+    swt.Online=true;
+    Eq(r1Routes,RShow(l,r1,"show ip route"));
+    Eq(r2Routes,RShow(l,r2,"show ip route"));
+
+    // A router-side shutdown of both R3 links also withdraws, and no shutdown recovers.
+    RCli(l,r3,"enable","configure terminal","interface Gi0/0","shutdown","interface Gi0/1","shutdown","end");
+    T(!RShow(l,r1,"show ip route").Contains("10.3.0.0/24"));
+    RCli(l,r3,"enable","configure terminal","interface Gi0/0","no shutdown","interface Gi0/1","no shutdown","end");
+    Eq(r1Routes,RShow(l,r1,"show ip route"));
+    T(engine.Send(pc1,pc3.Network.IPv4).Success);
+}
+static void OspfAdjacencyProblems()
+{
+    var(l,r1,r2,r3,swt,pc1,pc3)=OspfLab();
+    // Hello and dead intervals must match; the interface view explains why.
+    RCli(l,r2,"enable","configure terminal","interface Gi0/0","ip ospf hello-interval 5","end");
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.23.2       FULL     10.0.12.2"));
+    var detail=RShow(l,r1,"show ip ospf interface");
+    T(detail.Contains("No adjacency: RTR02 (10.0.12.2) uses hello 5, dead 20; this interface uses hello 10, dead 40. They must match."),detail);
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","ip ospf hello-interval 5","end");
+    T(RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    // Matching hello but different dead still fails; the default dead interval is four hellos.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","ip ospf dead-interval 40","end");
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","no ip ospf dead-interval","end");
+    RCli(l,r2,"enable","configure terminal","interface Gi0/0","no ip ospf hello-interval","end");
+    RCli(l,r1,"enable","configure terminal","interface Gi0/0","no ip ospf hello-interval","end");
+    T(RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    T(l.Links.All(k=>k.PortA.Ospf is null&&k.PortB.Ospf is null),"defaults left empty OSPF settings");
+    // A mask mismatch on the shared switch segment stops R2-R3.
+    RCli(l,r3,"enable","configure terminal","interface Gi0/1","ip address 10.0.23.3 255.255.255.128","end");
+    T(!RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    T(RShow(l,r2,"show ip ospf interface").Contains("No adjacency: RTR03 (10.0.23.3/25) is on a different subnet or mask than 10.0.23.2/24."),RShow(l,r2,"show ip ospf interface"));
+    RCli(l,r3,"enable","configure terminal","interface Gi0/1","ip address 10.0.23.3 255.255.255.0","end");
+    // Duplicate router IDs prevent the adjacency.
+    RCli(l,r1,"enable","configure terminal","router ospf 1","router-id 9.9.9.9","end");
+    RCli(l,r2,"enable","configure terminal","router ospf 1","router-id 9.9.9.9","end");
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    T(RShow(l,r1,"show ip ospf interface").Contains("has the same router ID, 9.9.9.9"));
+    RCli(l,r2,"enable","configure terminal","router ospf 1","no router-id","end");
+    T(RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    // Neighbors need working layer 2: a VLAN mismatch on the switch splits R2 from R3 with no OSPF-level reason.
+    new SwitchConsole(l,swt).ConfigurePort("Gi1/0/2",true,20,[]);
+    T(!RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    T(!RShow(l,r2,"show ip ospf interface").Contains("No adjacency"));
+    new SwitchConsole(l,swt).ConfigurePort("Gi1/0/2",true,1,[]);
+    T(RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    // A port-security violation that err-disables R3's switch port takes the adjacency down too.
+    Cli(l,swt,"enable","configure terminal","interface Gi1/0/2","switchport port-security","switchport port-security mac-address 0201.0000.0001","end");
+    T(!new NetworkEngine(l).Send(r3,"10.0.23.2",learnArp:true).Success);
+    T(!RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    Cli(l,swt,"enable","configure terminal","interface Gi1/0/2","no switchport port-security","shutdown","no shutdown","end");
+    T(RShow(l,r2,"show ip ospf neighbor").Contains("10.0.23.3"));
+    // An err-disabled access port withdraws R2's LAN while R1-R2 stays FULL, and recovering the port restores it.
+    var sw2=l.Add(DeviceKind.Switch,0,0);var lanLink=l.Connect(r2,sw2);
+    RCli(l,r2,"enable","configure terminal","interface Gi0/2","ip address 10.2.0.1 255.255.255.0","router ospf 1","passive-interface Gi0/2","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.2.0.0/24 [110/2] via 10.0.12.2, Gi0/0"),RShow(l,r1,"show ip route"));
+    Cli(l,sw2,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security mac-address 0201.0000.0001","end");
+    T(!new NetworkEngine(l).Send(r2,"10.2.0.50",learnArp:true).Success);
+    T(new PortSecurity(l).ErrDisabled(sw2,lanLink));
+    T(RShow(l,r1,"show ip ospf neighbor").Contains("10.0.23.2       FULL     10.0.12.2       Gi0/0"),RShow(l,r1,"show ip ospf neighbor"));
+    T(!RShow(l,r1,"show ip route").Contains("10.2.0.0/24"),RShow(l,r1,"show ip route"));
+    T(RShow(l,r2,"show ip ospf interface brief").Contains("Gi0/2       0     10.2.0.1/24         1     DOWN     0"),RShow(l,r2,"show ip ospf interface brief"));
+    T(RShow(l,r2,"show ip interface brief").Contains("Gi0/2       10.2.0.1/24            down/down"),RShow(l,r2,"show ip interface brief"));
+    Cli(l,sw2,"enable","configure terminal","interface Gi1/0/1","shutdown","no shutdown","end");
+    T(RShow(l,r1,"show ip route").Contains("O  10.2.0.0/24 [110/2] via 10.0.12.2, Gi0/0"),RShow(l,r1,"show ip route"));
+    // R1 and R2 share a LAN behind SWL. When only R1's access port is err-disabled, R1 drops its connected route and
+    // reaches the LAN through R2 over the transit link (RFC 2328 16.1: a down interface contributes no stub link).
+    var swl=l.Add(DeviceKind.Switch,0,0);var host=l.Add(DeviceKind.Computer,0,0);
+    var r1Lan=l.Connect(r1,swl);l.Connect(r2,swl);l.Connect(host,swl);
+    host.Network.IPv4="10.9.0.50";host.Network.Gateway4="10.9.0.2";
+    RCli(l,r1,"enable","configure terminal","interface Gi0/3","ip address 10.9.0.1 255.255.255.0","end");
+    RCli(l,r2,"enable","configure terminal","interface Gi0/3","ip address 10.9.0.2 255.255.255.0","end");
+    T(RShow(l,r1,"show ip route").Contains("C  10.9.0.0/24 via Gi0/3"));
+    Cli(l,swl,"enable","configure terminal","interface Gi1/0/1","switchport port-security","switchport port-security mac-address 0201.0000.0001","end");
+    T(!new NetworkEngine(l).Send(r1,"10.9.0.50",learnArp:true).Success);
+    T(new PortSecurity(l).ErrDisabled(swl,r1Lan));
+    var shared=RShow(l,r1,"show ip route");
+    T(!shared.Contains("C  10.9.0.0/24")&&shared.Contains("O  10.9.0.0/24 [110/2] via 10.0.12.2, Gi0/0"),shared);
+    var viaR2=new NetworkEngine(l).Send(r1,"10.9.0.50");
+    T(viaR2.Success&&viaR2.Steps.Any(st=>st.DeviceId==r2.Id),viaR2.Message);
+    Cli(l,swl,"enable","configure terminal","interface Gi1/0/1","no switchport port-security","shutdown","no shutdown","end");
+    T(RShow(l,r1,"show ip route").Contains("C  10.9.0.0/24 via Gi0/3"));
+    // A router that is off, or whose network statement misses the interface, has no neighbor.
+    r2.Online=false;
+    T(!RShow(l,r1,"show ip ospf neighbor").Contains("10.0.12.2"));
+    r2.Online=true;
+    // A subnet mask typed as a wildcard is accepted, with a hint.
+    var hint=RCli(l,r1,"enable","configure terminal","router ospf 1","network 10.1.0.0 255.255.255.0 area 0")[3];
+    T(hint.Contains("For a /24 subnet, the wildcard is 0.0.0.255."),hint);
+    // A router with OSPF but no addresses has no router ID.
+    var lab=new LabState();var lone=lab.Add(DeviceKind.Router,0,0);
+    RCli(lab,lone,"enable","configure terminal","router ospf 1","end");
+    T(RShow(lab,lone,"show ip ospf").Contains("has no router ID"));
+    T(RShow(lab,lone,"show ip ospf neighbor")=="No OSPF neighbors.");
+    T(RShow(lab,lone,"show ip ospf interface").StartsWith("No interfaces run OSPF"));
+}
+static void OspfPersistence()
+{
+    // Labs without OSPF keep exactly their old file shape.
+    var(plain,_,_,_,_,_,_)=OspfLab(false);
+    T(!Persistence.Encode(plain).Contains("Ospf",StringComparison.Ordinal));
+    var(l,r1,r2,r3,_,pc1,pc3)=OspfLab();
+    // Invalid input is rejected without changing the lab.
+    var before=Persistence.Encode(l);
+    var cli=new RouterConsole(l,r1);
+    foreach(var line in new[]{"enable","configure terminal"})T(cli.Execute(line).Succeeded);
+    void No(string line,string text){var r=cli.Execute(line);T(!r.Succeeded&&r.Text.Contains(text),$"{line}: {r.Text}");}
+    No("router ospf 0","from 1 to 65535");No("router ospf 65536","from 1 to 65535");No("router ospf x","from 1 to 65535");
+    No("router ospf 2","already runs OSPF process 1");No("no router ospf 2","not configured");
+    No("network 10.0.0.0 0.0.0.255 area 0","Unsupported command");No("router-id 1.1.1.1","Unsupported command");
+    T(cli.Execute("router ospf 1").Succeeded);
+    No("network 10.0.0.0 0.0.0.255 area 1","use area 0");No("network 10.0.0 0.0.0.255 area 0","wildcard-mask");No("network 2001:db8:: 0.0.0.255 area 0","wildcard-mask");
+    No("no network 10.9.0.0 0.0.0.255 area 0","No matching network");
+    No("router-id 0.0.0.0","other than 0.0.0.0");No("router-id 1.1.1","dotted IPv4");
+    No("passive-interface Gi0/9","Interface not found");
+    T(cli.Execute("interface Gi0/0").Succeeded);
+    No("ip ospf cost 0","from 1 to 65535");No("ip ospf cost 65536","from 1 to 65535");No("ip ospf hello-interval -1","from 1 to 65535");
+    No("ip ospf dead-interval x","from 1 to 65535");No("no ip ospf priority","Use ip ospf cost");
+    T(cli.Execute("interface Gi0/0.40").Succeeded);No("ip ospf cost 5","encapsulation dot1q");
+    Eq(before,Persistence.Encode(l));
+    // A network statement is stored masked by its wildcard and only once.
+    RCli(l,r1,"enable","configure terminal","router ospf 1","network 10.1.0.77 0.0.0.255 area 0","network 10.1.0.0 0.0.0.255 area 0","end");
+    T(r1.Ospf!.Networks.Count(n=>n.Address=="10.1.0.0")==1);
+    RCli(l,r1,"enable","configure terminal","router ospf 1","no network 10.1.0.5 0.0.0.255 area 0","end");
+    // Running-config shows the interface and process settings in IOS order.
+    RCli(l,r1,"enable","configure terminal","interface Gi0/1","ip ospf cost 10","ip ospf hello-interval 5","ip ospf dead-interval 15",
+        "router ospf 1","router-id 1.1.1.1","passive-interface Gi0/2","end");
+    var running=RShow(l,r1,"show running-config");
+    T(running.Contains("interface Gi0/1\n ip address 10.0.13.1/30\n ip ospf cost 10\n ip ospf hello-interval 5\n ip ospf dead-interval 15\n no shutdown")&&
+        running.Contains("router ospf 1\n router-id 1.1.1.1\n passive-interface Gi0/2\n network 10.0.0.0 0.255.255.255 area 0\n!"),running);
+    // Settings survive save and reopen and still route.
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    Eq(RShow(l,r1,"show ip route"),RShow(copy,copy.Get(r1.Id),"show ip route"));
+    T(new NetworkEngine(copy).Send(copy.Get(pc1.Id),pc3.Network.IPv4).Success);
+    // Startup-config captures them; reload restores them.
+    var saved=RCli(l,r1,"enable","copy running-config startup-config","show startup-config")[2];
+    T(saved.Contains("router ospf 1")&&saved.Contains(" ip ospf cost 10")&&saved.Contains(" passive-interface Gi0/2"),saved);
+    RCli(l,r1,"enable","configure terminal","no router ospf 1","interface Gi0/1","no ip ospf cost","no ip ospf hello-interval","no ip ospf dead-interval","end");
+    T(r1.Ospf is null&&l.Links.All(k=>k.At(r1.Id).Ospf is null||!k.Has(r1.Id)));
+    T(RCli(l,r1,"enable","reload confirm")[1].Contains("Restored"));
+    Eq(running,RShow(l,r1,"show running-config"));
+    // A startup-config saved before OSPF clears it on reload, as it would on a real router.
+    var(old,o1,_,_,_,_,_)=OspfLab(false);
+    RCli(old,o1,"enable","copy running-config startup-config","configure terminal","router ospf 1","network 10.0.0.0 0.255.255.255 area 0","end");
+    RCli(old,o1,"enable","reload confirm");T(o1.Ospf is null);
+    // Bad lab files are rejected when opened.
+    void Bad(Action<LabState> edit)
+    {
+        var(lab,_,_,_,_,_,_)=OspfLab();
+        Persistence.Decode(Persistence.Encode(lab));
+        edit(lab);
+        Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    }
+    Device R(LabState lab,int n)=>lab.Devices.Where(d=>d.Kind==DeviceKind.Router).ElementAt(n);
+    Port P(LabState lab)=>lab.Links[0].At(R(lab,0).Id);
+    Bad(lab=>R(lab,0).Ospf!.ProcessId=0);Bad(lab=>R(lab,0).Ospf!.ProcessId=65536);
+    Bad(lab=>R(lab,0).Ospf!.RouterId="0.0.0.0");Bad(lab=>R(lab,0).Ospf!.RouterId="1.1.1");Bad(lab=>R(lab,0).Ospf!.RouterId="2001:db8::1");
+    Bad(lab=>R(lab,0).Ospf!.Networks=null!);Bad(lab=>R(lab,0).Ospf!.Networks.Add(null!));
+    Bad(lab=>R(lab,0).Ospf!.Networks[0]=new("10.1.2.3","0.255.255.255"));
+    Bad(lab=>R(lab,0).Ospf!.Networks.Add(new("10.0.0.0","0.255.255.255")));
+    Bad(lab=>R(lab,0).Ospf!.Networks[0]=new("10.0.0.0","bad"));
+    Bad(lab=>R(lab,0).Ospf!.Networks.AddRange(Enumerable.Range(1,OspfProcess.MaxNetworks).Select(i=>new OspfNetwork($"172.16.{i}.0","0.0.0.255"))));
+    Bad(lab=>lab.Devices.First(d=>d.Kind==DeviceKind.Switch).Ospf=new());
+    Bad(lab=>lab.Links.First(k=>lab.Get(k.A).Kind==DeviceKind.Switch||lab.Get(k.B).Kind==DeviceKind.Switch).PortB.Ospf=new(){Cost=5});
+    Bad(lab=>P(lab).Ospf=new());Bad(lab=>P(lab).Ospf=new(){Cost=0});Bad(lab=>P(lab).Ospf=new(){Hello=65536});
+    Bad(lab=>P(lab).Ospf=new(){Dead=-1});Bad(lab=>P(lab).Ospf=new(){Passive=false});
+    Bad(lab=>P(lab).Subinterfaces=[new(){Vlan=10,Ospf=new(){Cost=0}}]);
+    Bad(lab=>R(lab,0).StartupConfig=new(R(lab,0).Name,[],[],null,new(){ProcessId=0}));
+    Bad(lab=>{var sw=lab.Devices.First(d=>d.Kind==DeviceKind.Switch);sw.StartupConfig=new(sw.Name,[],[],null,new());});
+    Bad(lab=>R(lab,0).StartupConfig=new(R(lab,0).Name,[new(lab.Links[0].Id,true,1,[],new()){Ospf=new()}],[]));
+    // Numeric or misspelled JSON values are rejected by the strict reader.
+    var text=Persistence.Encode(l);
+    Reject(()=>Persistence.Decode(text.Replace("\"ProcessId\": 1","\"ProcessId\": \"1\"")));
+}
+/// <summary>
+/// PC01 10.1.0.10 and PC02 10.1.0.11 sit behind RTR01 (Gi0/0 10.1.0.1/24 via SWI). RTR01 Gi0/1 203.0.113.1/24 faces the ISP
+/// router RTR02 (Gi0/0 203.0.113.2/24), whose Gi0/1 198.51.100.1/24 serves SRV01 198.51.100.10 through SWO. RTR01 has a default
+/// route to the ISP; the ISP has no route to the private 10.1.0.0/24.
+/// </summary>
+static (LabState l,Device edge,Device isp,Device pc1,Device pc2,Device srv) NatLab(bool nat=true)
+{
+    var l=new LabState();
+    var edge=l.Add(DeviceKind.Router,0,0);var isp=l.Add(DeviceKind.Router,0,0);
+    var swi=l.Add(DeviceKind.Switch,0,0);var swo=l.Add(DeviceKind.Switch,0,0);
+    var pc1=l.Add(DeviceKind.Computer,0,0);var pc2=l.Add(DeviceKind.Computer,0,0);var srv=l.Add(DeviceKind.Server,0,0);
+    l.Connect(edge,swi);l.Connect(edge,isp);l.Connect(isp,swo);
+    l.Connect(pc1,swi);l.Connect(pc2,swi);l.Connect(srv,swo);
+    pc1.Network.IPv4="10.1.0.10";pc1.Network.Gateway4="10.1.0.1";
+    pc2.Network.IPv4="10.1.0.11";pc2.Network.Gateway4="10.1.0.1";
+    srv.Network.IPv4="198.51.100.10";srv.Network.Gateway4="198.51.100.1";
+    RCli(l,edge,"enable","configure terminal","interface Gi0/0","ip address 10.1.0.1 255.255.255.0","interface Gi0/1","ip address 203.0.113.1 255.255.255.0",
+        "exit","ip route 0.0.0.0 0.0.0.0 203.0.113.2","end");
+    RCli(l,isp,"enable","configure terminal","interface Gi0/0","ip address 203.0.113.2 255.255.255.0","interface Gi0/1","ip address 198.51.100.1 255.255.255.0","end");
+    if(nat)RCli(l,edge,"enable","configure terminal","interface Gi0/0","ip nat inside","interface Gi0/1","ip nat outside","exit",
+        "ip nat inside source static 10.1.0.10 203.0.113.10","end");
+    return(l,edge,isp,pc1,pc2,srv);
+}
+static void NatTranslates()
+{
+    // Without NAT the private source has no return route at the ISP.
+    var(plain,_,_,ppc1,_,psrv)=NatLab(false);
+    var lost=new NetworkEngine(plain).Send(ppc1,psrv.Network.IPv4);
+    T(!lost.Success&&lost.Message.Contains("RTR02 has no route to 10.1.0.10"),lost.Message);
+    var(l,edge,isp,pc1,pc2,srv)=NatLab();
+    var engine=new NetworkEngine(l);
+    var before=Persistence.Encode(l);
+    // Inside to outside: the source becomes the global address, and the reply is translated back (RFC 3022 §2.1).
+    var outbound=engine.Send(pc1,srv.Network.IPv4);
+    T(outbound.Success,outbound.Message);
+    T(outbound.Trace.Contains("RTR01: NAT inside source 10.1.0.10 → 203.0.113.10")&&outbound.Trace.Contains("RTR01: NAT destination 203.0.113.10 → 10.1.0.10"),string.Join("\n",outbound.Trace));
+    T(outbound.Trace.Contains("SRV01  198.51.100.10 → 203.0.113.10  Icmp")||outbound.Trace.Any(t=>t.Contains("ARP 203.0.113.10")),string.Join("\n",outbound.Trace));
+    // Outside to inside: the global address reaches PC01, because RTR01 answers ARP for it on the outside subnet.
+    var inbound=engine.Send(srv,"203.0.113.10");
+    T(inbound.Success&&inbound.ResponderId==pc1.Id&&inbound.Message=="PC01 replied from 203.0.113.10.",inbound.Message);
+    // The inside local address stays unreachable from outside, and PC02 has no mapping.
+    T(!engine.Send(srv,"10.1.0.10").Success);
+    var unmapped=engine.Send(pc2,srv.Network.IPv4);
+    T(!unmapped.Success&&unmapped.Message.Contains("RTR02 has no route to 10.1.0.11"),unmapped.Message);
+    // Inside-to-inside traffic is not translated.
+    var local=engine.Send(pc1,pc2.Network.IPv4);
+    T(local.Success&&!local.Trace.Any(t=>t.Contains("NAT")),string.Join("\n",local.Trace));
+    // Pings and checks never change the lab.
+    Eq(before,Persistence.Encode(l));
+    // Translation needs both roles: no outside interface, or swapped roles, break it.
+    RCli(l,edge,"enable","configure terminal","interface Gi0/1","no ip nat outside","end");
+    T(!engine.Send(pc1,srv.Network.IPv4).Success&&!engine.Send(srv,"203.0.113.10").Success);
+    RCli(l,edge,"enable","configure terminal","interface Gi0/1","ip nat inside","interface Gi0/0","ip nat outside","end");
+    T(!engine.Send(pc1,srv.Network.IPv4).Success);
+    RCli(l,edge,"enable","configure terminal","interface Gi0/0","ip nat inside","interface Gi0/1","ip nat outside","end");
+    T(engine.Send(pc1,srv.Network.IPv4).Success);
+    // A global address outside the outside subnet needs a route to the NAT router; no ARP is answered for it.
+    RCli(l,edge,"enable","configure terminal","no ip nat inside source static 10.1.0.10 203.0.113.10","ip nat inside source static 10.1.0.10 192.0.2.10","end");
+    T(!engine.Send(pc1,srv.Network.IPv4).Success);
+    RCli(l,isp,"enable","configure terminal","ip route 192.0.2.0 255.255.255.0 203.0.113.1","end");
+    var routed=engine.Send(pc1,srv.Network.IPv4);
+    T(routed.Success&&routed.Trace.Contains("RTR01: NAT inside source 10.1.0.10 → 192.0.2.10"),routed.Message);
+    T(engine.Send(srv,"192.0.2.10").ResponderId==pc1.Id);
+    // A console ping learns the translated neighbor in ARP without storing any NAT state.
+    RCli(l,edge,"enable","configure terminal","no ip nat inside source static 10.1.0.10 192.0.2.10","ip nat inside source static 10.1.0.10 203.0.113.10","end");
+    T(engine.Send(srv,"203.0.113.10",learnArp:true).Success);
+    var arp=new NetworkEngine(l).ArpEntries(isp);
+    T(arp.Any(a=>a.Address=="203.0.113.10"),string.Join(",",arp.Select(a=>a.Address)));
+    // A second mapping works for PC02, and OSPF-learned or static routing is unaffected.
+    RCli(l,edge,"enable","configure terminal","ip nat inside source static 10.1.0.11 203.0.113.11","end");
+    T(engine.Send(pc2,srv.Network.IPv4).Success&&engine.Send(srv,"203.0.113.11").ResponderId==pc2.Id);
+    var table=RShow(l,edge,"show ip nat translations");
+    T(table.Contains("---  203.0.113.10      10.1.0.10         ---               ---")&&table.Contains("Inside interfaces: Gi0/0")&&table.Contains("Outside interfaces: Gi0/1"),table);
+    // Router-on-a-stick: a subinterface can be the inside interface.
+    RCli(l,edge,"enable","configure terminal","interface Gi0/0","no ip nat inside","interface Gi0/0.5","encapsulation dot1q 5","ip nat inside","end");
+    T(RShow(l,edge,"show ip nat translations").Contains("Inside interfaces: Gi0/0.5"));
+    T(!engine.Send(pc1,srv.Network.IPv4).Success,"untagged LAN translated without an inside role");
+}
+static void NatConflictsOspfAndReopen()
+{
+    // A global that is one of the router's own addresses is refused, inside or outside.
+    var(l,edge,isp,pc1,pc2,srv)=NatLab();
+    var cli=new RouterConsole(l,edge);cli.Execute("enable");cli.Execute("configure terminal");
+    var own=cli.Execute("ip nat inside source static 10.1.0.11 203.0.113.1");
+    T(!own.Succeeded&&own.Text.Contains("this router's own address on Gi0/1"),own.Text);
+    own=cli.Execute("ip nat inside source static 10.1.0.11 10.1.0.1");
+    T(!own.Succeeded&&own.Text.Contains("own address on Gi0/0"),own.Text);
+    T(edge.NatStatics!.Count==1);
+    // If the outside interface is later readdressed onto the global, the router keeps its own address.
+    RCli(l,edge,"enable","configure terminal","interface Gi0/1","ip address 203.0.113.10 255.255.255.0","end");
+    var engine=new NetworkEngine(l);
+    var hit=engine.Send(isp,"203.0.113.10");
+    T(hit.Success&&hit.ResponderId==edge.Id,hit.Message);
+    RCli(l,edge,"enable","configure terminal","interface Gi0/1","ip address 203.0.113.1 255.255.255.0","end");
+    T(engine.Send(isp,"203.0.113.10").ResponderId==pc1.Id);
+    // A global that another device already uses (here the ISP's own address) is accepted, as IOS would, but the failure says where the reply went.
+    RCli(l,edge,"enable","configure terminal","ip nat inside source static 10.1.0.11 203.0.113.2","end");
+    var clash=engine.Send(pc2,srv.Network.IPv4);
+    T(!clash.Success&&clash.Message=="Reply failed: the reply to 203.0.113.2 reached RTR02 instead of PC02",clash.Message);
+    T(engine.Send(pc1,srv.Network.IPv4).Success,"one bad mapping broke another");
+    RCli(l,edge,"enable","configure terminal","no ip nat inside source static 10.1.0.11 203.0.113.2","end");
+
+    // NAT over OSPF: the edge learns the server LAN from the ISP; the private LAN is not advertised, so only mapped hosts get replies.
+    var(o,oedge,oisp,opc1,opc2,osrv)=NatLab();
+    RCli(o,oedge,"enable","configure terminal","no ip route 0.0.0.0 0.0.0.0 203.0.113.2","router ospf 1","network 203.0.113.0 0.0.0.255 area 0","end");
+    RCli(o,oisp,"enable","configure terminal","router ospf 1","network 0.0.0.0 255.255.255.255 area 0","end");
+    T(RShow(o,oedge,"show ip route").Contains("O  198.51.100.0/24 [110/2] via 203.0.113.2, Gi0/1"),RShow(o,oedge,"show ip route"));
+    T(!RShow(o,oisp,"show ip route").Contains("10.1.0.0"),RShow(o,oisp,"show ip route"));
+    var oengine=new NetworkEngine(o);
+    var through=oengine.Send(opc1,osrv.Network.IPv4);
+    T(through.Success&&through.Trace.Contains("RTR01: NAT inside source 10.1.0.10 → 203.0.113.10"),through.Message);
+    T(oengine.Send(osrv,"203.0.113.10").ResponderId==opc1.Id);
+    T(oengine.Send(opc2,osrv.Network.IPv4).Message.Contains("RTR02 has no route to 10.1.0.11"));
+    // The outside link fails: the OSPF route is withdrawn and translation can't help; recovery restores both directions.
+    var outside=o.Links.Single(k=>k.Has(oedge.Id)&&k.Has(oisp.Id));
+    outside.Enabled=false;
+    var down=oengine.Send(opc1,osrv.Network.IPv4);
+    T(!down.Success&&down.Message.Contains("RTR01 has no route to 198.51.100.10"),down.Message);
+    T(!oengine.Send(osrv,"203.0.113.10").Success);
+    outside.Enabled=true;
+    T(oengine.Send(opc1,osrv.Network.IPv4).Success&&oengine.Send(osrv,"203.0.113.10").ResponderId==opc1.Id);
+
+    // Save and reopen from a file: mappings, roles and OSPF come back, and both directions translate again.
+    var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".eits.json");
+    try
+    {
+        Persistence.Write(file,o);
+        var copy=Persistence.Read(file);
+        Eq(Persistence.Encode(o),Persistence.Encode(copy));
+        var c=new NetworkEngine(copy);
+        T(c.Send(copy.Get(opc1.Id),osrv.Network.IPv4).Success);
+        T(c.Send(copy.Get(osrv.Id),"203.0.113.10").ResponderId==opc1.Id);
+        Eq(RShow(o,oedge,"show ip nat translations"),RShow(copy,copy.Get(oedge.Id),"show ip nat translations"));
+        Eq(RShow(o,oedge,"show ip route"),RShow(copy,copy.Get(oedge.Id),"show ip route"));
+        T(!File.ReadAllText(file).Contains("Translation",StringComparison.Ordinal),"a translation table was saved");
+    }
+    finally{File.Delete(file);}
+}
+static void NatPersistence()
+{
+    var(plain,_,_,_,_,_)=NatLab(false);
+    T(!Persistence.Encode(plain).Contains("Nat",StringComparison.Ordinal));
+    var(l,edge,isp,pc1,pc2,srv)=NatLab();
+    var before=Persistence.Encode(l);
+    var cli=new RouterConsole(l,edge);
+    foreach(var line in new[]{"enable","configure terminal"})T(cli.Execute(line).Succeeded);
+    void No(string line,string text){var r=cli.Execute(line);T(!r.Succeeded&&r.Text.Contains(text),$"{line}: {r.Text}");}
+    No("ip nat inside source static 10.1.0.10 203.0.113.99","already translated to 203.0.113.10");
+    No("ip nat inside source static 10.1.0.99 203.0.113.10","already used for 10.1.0.10");
+    No("ip nat inside source static 10.1.0.20 10.1.0.20","must differ");
+    No("ip nat inside source static 203.0.113.10 203.0.113.20","both an inside local and an inside global");
+    No("ip nat inside source static 10.1.0.20 224.0.0.5","unicast IPv4");No("ip nat inside source static 0.0.0.0 203.0.113.20","unicast IPv4");
+    No("ip nat inside source static 10.1.0 203.0.113.20","dotted IPv4");No("ip nat inside source static 2001:db8::1 203.0.113.20","dotted IPv4");
+    No("no ip nat inside source static 10.1.0.20 203.0.113.20","No matching static NAT");
+    No("ip nat inside","Unsupported command");
+    T(cli.Execute("interface Gi0/0").Succeeded);
+    No("ip nat sideways","Use ip nat inside or ip nat outside");No("no ip nat outside","not a NAT outside interface");
+    T(cli.Execute("interface Gi0/0.7").Succeeded);No("ip nat inside","encapsulation dot1q");
+    Eq(before,Persistence.Encode(l));
+    // Running-config shows interface roles and the static entries.
+    var running=RShow(l,edge,"show running-config");
+    T(running.Contains("interface Gi0/0\n ip address 10.1.0.1/24\n ip nat inside\n no shutdown")&&running.Contains(" ip nat outside\n")&&
+        running.Contains("ip nat inside source static 10.1.0.10 203.0.113.10\nip route 0.0.0.0/0 203.0.113.2"),running);
+    // Save and reopen keep translating.
+    var copy=Persistence.Decode(Persistence.Encode(l));
+    T(new NetworkEngine(copy).Send(copy.Get(srv.Id),"203.0.113.10").ResponderId==pc1.Id);
+    // Startup-config captures NAT; reload restores it after it is removed.
+    RCli(l,edge,"enable","copy running-config startup-config");
+    RCli(l,edge,"enable","configure terminal","no ip nat inside source static 10.1.0.10 203.0.113.10","interface Gi0/0","no ip nat inside","interface Gi0/1","no ip nat outside","end");
+    T(edge.NatStatics is null&&l.Links.All(k=>!k.Has(edge.Id)||k.At(edge.Id).Nat is null));
+    RCli(l,edge,"enable","reload confirm");
+    Eq(running,RShow(l,edge,"show running-config"));
+    T(new NetworkEngine(l).Send(pc1,srv.Network.IPv4).Success);
+    // Bad lab files are rejected.
+    void Bad(Action<LabState> edit)
+    {
+        var(lab,_,_,_,_,_)=NatLab();
+        Persistence.Decode(Persistence.Encode(lab));
+        edit(lab);
+        Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    }
+    Device E(LabState lab)=>lab.Devices.First(d=>d.Kind==DeviceKind.Router);
+    Bad(lab=>E(lab).NatStatics=[]);Bad(lab=>E(lab).NatStatics!.Add(null!));
+    Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.10","203.0.113.50")));Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.50","203.0.113.10")));
+    Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.50","10.1.0.50")));Bad(lab=>E(lab).NatStatics!.Add(new("203.0.113.10","203.0.113.60")));
+    Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.050","203.0.113.60")));Bad(lab=>E(lab).NatStatics!.Add(new("10.1.0.60","255.255.255.255")));
+    Bad(lab=>E(lab).NatStatics!.Add(new("127.0.0.1","203.0.113.60")));Bad(lab=>E(lab).NatStatics!.Add(new(null!,"203.0.113.60")));
+    Bad(lab=>E(lab).NatStatics!.AddRange(Enumerable.Range(1,Nat.MaxStatics).Select(i=>new NatStatic($"10.2.{i/250}.{i%250+1}",$"198.18.{i/250}.{i%250+1}"))));
+    Bad(lab=>lab.Devices.First(d=>d.Kind==DeviceKind.Switch).NatStatics=[new("10.1.0.20","203.0.113.20")]);
+    Bad(lab=>lab.Links.First(k=>lab.Get(k.B).Kind==DeviceKind.Switch&&lab.Get(k.A).Kind==DeviceKind.Router).PortB.Nat=NatRole.Inside);
+    Bad(lab=>lab.Links.First(k=>lab.Get(k.A).Kind==DeviceKind.Computer||lab.Get(k.B).Kind==DeviceKind.Computer).PortA.Nat=NatRole.Outside);
+    Bad(lab=>E(lab).StartupConfig=new(E(lab).Name,[],[],null,null,[]));
+    Bad(lab=>{var sw=lab.Devices.First(d=>d.Kind==DeviceKind.Switch);sw.StartupConfig=new(sw.Name,[],[],null,null,[new("10.1.0.20","203.0.113.20")]);});
+    Bad(lab=>{var sw=lab.Devices.First(d=>d.Kind==DeviceKind.Switch);sw.StartupConfig=new(sw.Name,[new(lab.Links.First(k=>k.Has(sw.Id)).Id,true,1,[],new()){Nat=NatRole.Inside}],[]);});
+    var text=Persistence.Encode(l);
+    T(text.Contains("\"Nat\": \"Inside\""));
+    Reject(()=>Persistence.Decode(text.Replace("\"Nat\": \"Inside\"","\"Nat\": \"0\"")));
+    Reject(()=>Persistence.Decode(text.Replace("\"Nat\": \"Inside\"","\"Nat\": \"Inside, Outside\"")));
 }
 static void LacpPersistence()
 {

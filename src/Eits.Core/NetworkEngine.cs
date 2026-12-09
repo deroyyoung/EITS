@@ -17,7 +17,8 @@ public sealed class NetworkEngine(LabState lab)
     public record FrameStep(Guid DeviceId, Guid CableId, string Label);
     public record L2Hop(Interface Interface, IReadOnlyList<FrameStep> Path);
     public IEnumerable<Interface> Interfaces(Device d) => d.Kind == DeviceKind.Switch ? [] :
-        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l)).SelectMany(l => PortInterfaces(d,l))
+        // A gateway's interface on a cable that port security has err-disabled is down: no connected route or OSPF use.
+        d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l) && !new PortSecurity(lab).CableDown(l)).SelectMany(l => PortInterfaces(d,l))
         : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
     static IEnumerable<Interface> PortInterfaces(Device d, Link wire, bool includeDown=false)
     {
@@ -47,12 +48,14 @@ public sealed class NetworkEngine(LabState lab)
             if(!IpMath.Parse(iface.Address.IPv4,out var local)||local.AddressFamily!=AddressFamily.InterNetwork)continue;
             var remembered=lab.LearnedArp.Entries(iface).ToArray();
             if(remembered.Length==0)continue;
-            var current=Neighbors(iface).Select(n=>n.Interface)
+            var reachable=Neighbors(iface).Select(n=>n.Interface).ToArray();
+            var current=reachable
                 .Where(n=>IpMath.Parse(n.Address.IPv4,out var ip)&&ip.AddressFamily==AddressFamily.InterNetwork)
                 .ToLookup(n=>n.Address.IPv4,StringComparer.Ordinal);
             foreach(var (ip,entry) in remembered)
             {
-                var peers=current[ip].Take(2).ToArray();
+                // A static NAT global is answered by the NAT router's outside interface, as Walk resolves it.
+                var peers=current[ip].Concat(reachable.Where(n=>Nat.AnswersArp(n,IPAddress.Parse(ip)))).Take(2).ToArray();
                 if(entry.LocalAddress==local.ToString() && IpMath.Matches(IPAddress.Parse(ip),local,iface.Address.Prefix4)
                     && peers.Length==1 && entry.Peer==ArpCache.Identity(peers[0]))
                     rows.Add(new(AdapterName(iface),local.ToString(),ip,entry.Mac));
@@ -137,8 +140,17 @@ public sealed class NetworkEngine(LabState lab)
             }
         }
     }
+    // OSPF routes for the current operation, computed at most once per send.
+    Ospf? ospf;
+    Ospf.Route[] OspfRoutes(Device router)
+    {
+        if (router.Kind != DeviceKind.Router || router.Ospf is null) return [];
+        ospf ??= new Ospf(lab);
+        return [.. ospf.For(router).Routes];
+    }
     public PacketResult Send(Device source, string target, Traffic traffic = Traffic.Icmp, bool learnArp = false)
     {
+        ospf = null;
         var trace = new List<string>();
         var steps = new List<PacketStep>();
         PacketResult Fail(string message,Guid? deviceId)
@@ -166,9 +178,10 @@ public sealed class NetworkEngine(LabState lab)
         if (outbound.node is null) return Fail(outbound.error,outbound.failedAt);
         trace.Add("Reply");
         steps.Add(new(PacketStage.Reply,outbound.node.Id,null,$"{outbound.node.Name} starts the reply."));
-        var inbound = Walk(outbound.node, destination, origin, traffic, trace, steps, learnArp);
+        // The reply answers the addresses the responder saw, which NAT may have translated on the way.
+        var inbound = Walk(outbound.node, outbound.target, outbound.origin, traffic, trace, steps, learnArp);
         if (inbound.node != source)
-            return Fail($"Reply failed: {(string.IsNullOrEmpty(inbound.error) ? "reply reached a different device" : inbound.error)}",inbound.failedAt ?? inbound.node?.Id);
+            return Fail($"Reply failed: {(string.IsNullOrEmpty(inbound.error) ? $"the reply to {outbound.origin} reached {inbound.node?.Name ?? "another device"} instead of {source.Name}" : inbound.error)}",inbound.failedAt ?? inbound.node?.Id);
         steps.Add(new(PacketStage.Delivered,source.Id,null,$"Reply delivered to {source.Name}."));
         return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {ResponderId=outbound.node.Id, Steps=steps.AsReadOnly()};
     }
@@ -177,71 +190,96 @@ public sealed class NetworkEngine(LabState lab)
     internal (Device? Server,string Error,IReadOnlyList<string> Trace) DhcpRelay(Interface relay,IPAddress target)
     {
         var trace=new List<string>();
+        ospf=null;
         if(!IpMath.Parse(relay.Address.IPv4,out var giaddr) || giaddr.AddressFamily!=AddressFamily.InterNetwork)
             return (null,"The helper interface needs an IPv4 address.",trace);
-        var (peer,error,_)=Walk(relay.Device,giaddr,target,Traffic.Dhcp,trace,[],false);
+        var (peer,error,_,_,_)=Walk(relay.Device,giaddr,target,Traffic.Dhcp,trace,[],false);
         if(peer is null)return (null,error,trace);
         if(peer.Kind!=DeviceKind.Server || peer.Network.IPv4!=target.ToString())
             return (null,"Helper destination is not a simulated DHCP server.",trace);
         trace.Add($"DHCP reply from {peer.Name} to relay {giaddr}.");
-        var (reply,replyError,_)=Walk(peer,target,giaddr,Traffic.Dhcp,trace,[],false);
+        var (reply,replyError,_,_,_)=Walk(peer,target,giaddr,Traffic.Dhcp,trace,[],false);
         return reply==relay.Device ? (peer,"",trace) :
             (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
     }
-    (Device? node, string error, Guid? failedAt) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp)
+    /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
+    /// <param name="hopLimit">The packet's TTL: how many layer 3 hops it may take. It stops where the TTL runs out, so nothing past that point learns from it.</param>
+    /// <param name="arrivalSources">Collects the packet's source address as each hop received it; NAT may have translated it on the way.</param>
+    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null)
     {
         var current = start;
         var visited = new HashSet<Guid>();
+        Interface? ingress = null;
         bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
         string resolution = v6 ? "Neighbor Discovery" : "ARP";
-        for (int hop = 0; hop < 24; hop++)
+        for (int hop = 0; hop < hopLimit; hop++)
         {
-            if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id);
+            if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id,origin,target);
             var selection = Select(current, target, v6);
-            if (selection is not { } route) return (null, $"{current.Name} has no route to {target}.",current.Id);
+            if (selection is not { } route) return (null, $"{current.Name} has no route to {target}.",current.Id,origin,target);
+            // Static NAT, inside to outside: the source is translated after the routing decision (RFC 3022 §2.1).
+            if (!v6 && ingress is not null && Nat.Source(ingress, route.output, origin) is { } global)
+            {
+                trace.Add($"{current.Name}: NAT inside source {origin} → {global}");
+                steps.Add(new(PacketStage.Forward,current.Id,null,trace[^1]));
+                origin = global;
+            }
             steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
             var blocked = new List<string>();
-            var candidates = Neighbors(route.output, learnArp, blocked).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next)).Take(2).ToArray();
+            // A NAT router's outside interface also answers ARP for its static global addresses in that subnet.
+            var candidates = Neighbors(route.output, learnArp, blocked).Where(n => IpMath.Parse(n.Interface.Address.Ip(v6), out var address) && address.Equals(route.next) ||
+                !v6 && Nat.AnswersArp(n.Interface, route.next)).Take(2).ToArray();
             if (candidates.Length != 1)
             {
                 if(learnArp&&!v6)lab.LearnedArp.Forget(route.output,route.next.ToString());
                 return (null, $"{current.Name}: {resolution} for {route.next} {(candidates.Length == 0 ? "got no reply" : "found duplicate addresses")}." +
-                    (candidates.Length == 0 && blocked.Count > 0 ? " " + string.Join(" ", blocked) : ""),current.Id);
+                    (candidates.Length == 0 && blocked.Count > 0 ? " " + string.Join(" ", blocked) : ""),current.Id,origin,target);
             }
             var next = candidates[0];
             if(learnArp&&!v6)lab.LearnedArp.Learn(route.output,route.next.ToString(),next.Interface);
             trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path.Select(h=>h.Label))}");
             current = next.Interface.Device;
+            ingress = next.Interface;
+            arrivals?.Add(next.Interface);
+            arrivalSources?.Add(origin);
             foreach (var stage in next.Path)
                 steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label));
+            // Static NAT, outside to inside: a packet for a static global is readdressed to the inside host before routing.
+            // An address the router itself owns is never translated, so a mapping can't take over the router's own interface.
+            if (!v6 && !Adapters(current).Any(i => i.Address.IPv4 == target.ToString()) && Nat.Destination(ingress, target) is { } local)
+            {
+                trace.Add($"{current.Name}: NAT destination {target} → {local}");
+                steps.Add(new(PacketStage.Forward,current.Id,null,trace[^1]));
+                target = local;
+            }
             // A gateway owns every address on its active ports, not only the one facing the sender.
-            bool delivered = route.next.Equals(target) || Interfaces(current).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target));
-            if (!delivered && !current.IsGateway) return (null, $"{current.Name} cannot forward packets.",current.Id);
+            bool delivered = route.next.Equals(target) && !Nat.AnswersArp(next.Interface, route.next) || Interfaces(current).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target));
+            if (!delivered && !current.IsGateway) return (null, $"{current.Name} cannot forward packets.",current.Id,origin,target);
             // Firewall rules filter traffic to the firewall itself as well as traffic through it.
             if (current.Kind == DeviceKind.Firewall)
             {
                 var rule = current.Rules.FirstOrDefault(r => (r.Protocol is null || r.Protocol == protocol) &&
                     MatchRule(r.Source, origin) && MatchRule(r.Destination, target));
-                if (rule?.Allow != true) return (null, $"{current.Name} blocked {protocol} ({(rule is null ? "default deny" : "matched deny")}).",current.Id);
+                if (rule?.Allow != true) return (null, $"{current.Name} blocked {protocol} ({(rule is null ? "default deny" : "matched deny")}).",current.Id,origin,target);
                 trace.Add($"{current.Name}: allowed {protocol}");
             }
-            if (delivered) return (current, "", null);
+            if (delivered) return (current, "", null, origin, target);
             steps.Add(new(PacketStage.Forward,current.Id,null,$"{current.Name}: routing toward {target}."));
         }
-        return (null, "Hop limit exceeded.",current.Id);
+        return (null, "Hop limit exceeded.",current.Id,origin,target);
     }
     static bool MatchRule(string pattern, IPAddress address) => pattern == "*" ||
         (IpMath.Cidr(pattern, out var net, out var bits) && IpMath.Matches(address, net, bits));
-    (Interface output, IPAddress next)? Select(Device source, IPAddress target, bool v6)
+    internal (Interface output, IPAddress next)? Select(Device source, IPAddress target, bool v6)
     {
         var interfaces = Interfaces(source).Where(i => IpMath.Parse(i.Address.Ip(v6), out var ip) && ip.AddressFamily == target.AddressFamily).ToArray();
-        var candidates = new List<(Interface output, IPAddress next, int bits, bool connected)>();
+        var candidates = new List<(Interface output, IPAddress next, int bits, bool connected, int distance)>();
         foreach (var i in interfaces)
         {
             IpMath.Parse(i.Address.Ip(v6), out var ip);
-            if (IpMath.Matches(target, ip, i.Address.Prefix(v6))) candidates.Add((i, target, i.Address.Prefix(v6), true));
+            if (IpMath.Matches(target, ip, i.Address.Prefix(v6))) candidates.Add((i, target, i.Address.Prefix(v6), true, 0));
             if (IpMath.Parse(i.Address.Gateway(v6), out var gateway) && IpMath.Matches(gateway, ip, i.Address.Prefix(v6)) && !gateway.Equals(ip))
-                candidates.Add((i, gateway, 0, false));
+                candidates.Add((i, gateway, 0, false, 1));
         }
         if (source.IsGateway)
         foreach (var route in source.Routes)
@@ -249,10 +287,15 @@ public sealed class NetworkEngine(LabState lab)
             if (!IpMath.Cidr(route.Network, out var net, out int bits) || !IpMath.Matches(target, net, bits) || !IpMath.Parse(route.NextHop, out var next)) continue;
             var eligible = interfaces.Where(i => IpMath.Parse(i.Address.Ip(v6), out var ip) && !ip.Equals(next) && IpMath.Matches(next, ip, i.Address.Prefix(v6)))
                 .OrderByDescending(i => i.Address.Prefix(v6)).FirstOrDefault();
-            if (eligible is not null) candidates.Add((eligible, next, bits, false));
+            if (eligible is not null) candidates.Add((eligible, next, bits, false, 1));
         }
+        // OSPF routes lose to connected and static routes for the same prefix length (administrative distance 110).
+        if (!v6)
+            foreach (var route in OspfRoutes(source))
+                if (IpMath.Cidr(route.Network, out var net, out int bits) && IpMath.Matches(target, net, bits))
+                    candidates.Add((route.Output, route.NextHop, bits, false, Ospf.Distance));
         if (candidates.Count == 0) return null;
-        var best = candidates.OrderByDescending(c => c.bits).ThenByDescending(c => c.connected).First();
+        var best = candidates.OrderByDescending(c => c.bits).ThenBy(c => c.distance).First();
         return (best.output, best.next);
     }
 }

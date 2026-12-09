@@ -4,7 +4,9 @@ using System.Text.Json.Serialization;
 namespace Eits.Core;
 
 public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<StaticRoute> Routes,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BridgePriority = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BridgePriority = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OspfProcess? Ospf = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<NatStatic>? NatStatics = null);
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
@@ -14,7 +16,9 @@ public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SecurePort = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? SecureMaximum = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SecurityViolation? SecureViolation = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SecureMacs = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SecureMacs = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OspfInterface? Ospf = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NatRole? Nat = null);
 
 /// <summary>Lab-only device startup configuration. Copies administrative settings, not live topology or sessions.</summary>
 public sealed class StartupConfiguration(LabState lab,Device device)
@@ -30,7 +34,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             throw new InvalidOperationException("Select an online lab router or switch.");
     }
     static List<VlanSubinterface>? CloneSubinterfaces(List<VlanSubinterface>? source) =>
-        source?.Select(s=>new VlanSubinterface {Vlan=s.Vlan,Enabled=s.Enabled,Network=s.Network with {}}).ToList();
+        source?.Select(s=>new VlanSubinterface {Vlan=s.Vlan,Enabled=s.Enabled,Network=s.Network with {},Ospf=s.Ospf?.Clone(),Nat=s.Nat}).ToList();
 
     DeviceConfig Capture()
     {
@@ -40,9 +44,9 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 Router?null:p.StpCost,Router?null:p.StpPriority)
                 {ChannelGroup=Router?null:p.ChannelGroup,ChannelMode=Router?null:p.ChannelMode,
                  SecurePort=Router?null:p.SecurePort,SecureMaximum=Router?null:p.SecureMaximum,SecureViolation=Router?null:p.SecureViolation,
-                 SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs]};
+                 SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs],Ospf=Router?p.Ospf?.Clone():null,Nat=Router?p.Nat:null};
         }).ToList();
-        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority);
+        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ospf?.Clone():null,Router&&device.NatStatics is { } nat?[..nat]:null);
     }
     DeviceConfig RequireSaved()
     {
@@ -88,12 +92,13 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             change.Port.TaggedVlans=change.Tags;
             change.Port.Network=change.Net;
             change.Port.Subinterfaces=change.Subinterfaces;
+            if(Router){change.Port.Ospf=change.Config.Ospf?.Clone();change.Port.Nat=change.Config.Nat;}
             if(!Router){change.Port.StpCost=change.Config.StpCost;change.Port.StpPriority=change.Config.StpPriority;
                 change.Port.ChannelGroup=change.Config.ChannelGroup;change.Port.ChannelMode=change.Config.ChannelMode;
                 change.Port.SecurePort=change.Config.SecurePort;change.Port.SecureMaximum=change.Config.SecureMaximum;
                 change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;}
         }
-        if(routes is not null)device.Routes=routes;
+        if(routes is not null){device.Routes=routes;device.Ospf=saved.Ospf?.Clone();device.NatStatics=saved.NatStatics is { } nat?[..nat]:null;}
         else device.BridgePriority=saved.BridgePriority;
         lab.LearnedArp.ClearDevice(device.Id);
         // A reload drops learned secure MACs, violation counts and err-disabled ports, as a real reboot does.
@@ -122,6 +127,8 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 AddSecurity(lines,p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs);
             }
             AddAddress(lines,p.Network);
+            AddOspf(lines,p.Ospf);
+            if(p.Nat is { } role)lines.Add($" ip nat {role.ToString().ToLowerInvariant()}");
             lines.Add(p.Enabled?" no shutdown":" shutdown");
             lines.Add("!");
             if(p.Subinterfaces is { } subs)
@@ -130,10 +137,27 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                     lines.Add(alias is null ? $"! Removed subinterface VLAN {sub.Vlan}" : $"interface {alias}.{sub.Vlan}");
                     lines.Add($" encapsulation dot1q {sub.Vlan}");
                     AddAddress(lines,sub.Network);
+                    AddOspf(lines,sub.Ospf);
+                    if(sub.Nat is { } subRole)lines.Add($" ip nat {subRole.ToString().ToLowerInvariant()}");
                     lines.Add(sub.Enabled?" no shutdown":" shutdown");
                     lines.Add("!");
                 }
         }
+        if(cfg.Ospf is { } ospf)
+        {
+            lines.Add($"router ospf {ospf.ProcessId}");
+            if(ospf.RouterId is { } id)lines.Add($" router-id {id}");
+            foreach(var p in cfg.Ports)
+            {
+                var alias=aliases.GetValueOrDefault(p.LinkId);
+                if(alias is null)continue;
+                if(p.Ospf?.Passive==true)lines.Add($" passive-interface {alias}");
+                foreach(var sub in (p.Subinterfaces??[]).Where(s=>s.Ospf?.Passive==true).OrderBy(s=>s.Vlan))lines.Add($" passive-interface {alias}.{sub.Vlan}");
+            }
+            foreach(var n in ospf.Networks)lines.Add($" network {n.Address} {n.Wildcard} area 0");
+            lines.Add("!");
+        }
+        foreach(var n in cfg.NatStatics??[])lines.Add($"ip nat inside source static {n.Local} {n.Global}");
         foreach(var r in cfg.Routes)
             lines.Add($"{(r.Network.Contains(':')?"ipv6":"ip")} route {r.Network} {r.NextHop}");
         lines.Add("end");
@@ -146,6 +170,12 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         if(maximum is { } max)lines.Add($" switchport port-security maximum {max}");
         if(violation is { } mode)lines.Add($" switchport port-security violation {PortSecurity.Name(mode)}");
         foreach(var mac in macs??[])lines.Add($" switchport port-security mac-address {PortSecurity.Dotted(mac)}");
+    }
+    static void AddOspf(List<string> lines,OspfInterface? ospf)
+    {
+        if(ospf?.Cost is { } cost)lines.Add($" ip ospf cost {cost}");
+        if(ospf?.Hello is { } hello)lines.Add($" ip ospf hello-interval {hello}");
+        if(ospf?.Dead is { } dead)lines.Add($" ip ospf dead-interval {dead}");
     }
     static void AddAddress(List<string> lines,Addressing network)
     {
@@ -163,10 +193,14 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             !cfg.Hostname.Any(char.IsControl) && cfg.Ports is {Count:<=MaxPorts} && cfg.Routes is {Count:<=MaxRoutes} &&
             (kind==DeviceKind.Router || cfg.Routes.Count==0) &&
             SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
+            OspfProcess.Valid(cfg.Ospf) && (kind==DeviceKind.Router || cfg.Ospf is null) &&
+            Nat.Valid(cfg.NatStatics) && (kind==DeviceKind.Router || cfg.NatStatics is null) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
                 p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
                 SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&
                 (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null) &&
+                OspfInterface.Valid(p.Ospf) && (kind==DeviceKind.Router || p.Ospf is null) &&
+                Nat.ValidRole(p.Nat) && (kind==DeviceKind.Router || p.Nat is null) &&
                 p.TaggedVlans is not null && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,kind==DeviceKind.Switch)) &&
             cfg.Ports.Select(p=>p.LinkId).Distinct().Count()==cfg.Ports.Count &&
             EtherChannel.ValidPorts(cfg.Ports.Select(p=>(p.ChannelGroup,p.ChannelMode)),kind==DeviceKind.Switch) &&
@@ -175,7 +209,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
     }
     static bool ValidSubinterfaces(DeviceKind kind,List<VlanSubinterface>? subs) =>
         subs is null || kind==DeviceKind.Router && subs.Count<=VlanSubinterface.MaxPerPort &&
-        subs.All(s=>s is not null && s.Vlan is >=1 and <=4094 && ValidAddress(s.Network)) &&
+        subs.All(s=>s is not null && s.Vlan is >=1 and <=4094 && ValidAddress(s.Network) && OspfInterface.Valid(s.Ospf) && Nat.ValidRole(s.Nat)) &&
         subs.Select(s=>s.Vlan).Distinct().Count()==subs.Count;
     static bool ValidAddress(Addressing? a)
     {

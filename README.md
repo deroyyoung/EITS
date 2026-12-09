@@ -21,14 +21,14 @@ The full documentation index is [docs/README.md](docs/README.md).
 
 ## What you can practice
 
-- **Networking:** Ethernet cabling, IPv4 and IPv6 addressing, default gateways, access VLANs and 802.1Q trunks, Rapid Spanning Tree, EtherChannel/LACP port-channels between switches, switch port security, router-on-a-stick, connected and static routes, stateless first-match firewall rules, and step-by-step packet traces.
+- **Networking:** Ethernet cabling, IPv4 and IPv6 addressing, default gateways, access VLANs and 802.1Q trunks, Rapid Spanning Tree, EtherChannel/LACP port-channels between switches, switch port security, router-on-a-stick, connected and static routes, single-area OSPF, static one-to-one NAT, stateless first-match firewall rules, and step-by-step packet traces.
 - **Windows Server 2022 (simulated):** promote a domain controller, manage users, groups and OUs, DNS A/AAAA records, IPv4 DHCP scopes, reservations and relay, file shares with Share and NTFS permissions, and OU-linked mapped-drive policies.
 - **Windows clients (simulated):** sign-in, a command prompt with familiar commands (`ipconfig`, `ping`, `nslookup`, `gpresult`, `net use` and more), File Explorer, a lab-only web browser and email app.
 - **Help desk skills:** seven guided labs with automatic grading, an offline ticket queue, and a Lab Builder for writing your own graded labs.
 
 ## What it does not do
 
-EITS is not a replacement for Packet Tracer, Cisco IOS or a real Windows Server. There is no dynamic routing (OSPF, BGP), per-VLAN spanning tree, NAT, stateful firewall, IPv6 DHCP/SLAAC, AD forests or replication, nested OUs, real SMB/NTFS files, real Group Policy enforcement or a full shell. See [docs/user-guide/limitations.md](docs/user-guide/limitations.md) for the complete list.
+EITS is not a replacement for Packet Tracer, Cisco IOS or a real Windows Server. There is no BGP, multi-area or other dynamic routing beyond single-area OSPF, per-VLAN spanning tree, dynamic NAT or PAT, stateful firewall, IPv6 DHCP/SLAAC, AD forests or replication, nested OUs, real SMB/NTFS files, real Group Policy enforcement or a full shell. See [docs/user-guide/limitations.md](docs/user-guide/limitations.md) for the complete list.
 
 ## Safety and privacy
 

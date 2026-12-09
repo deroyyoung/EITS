@@ -40,6 +40,12 @@ public sealed class Device
     /// <summary>Switch spanning-tree bridge priority; null means the default 32768.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? BridgePriority { get; set; }
+    /// <summary>Router OSPF process (single-area OSPFv2); null when OSPF is not configured.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OspfProcess? Ospf { get; set; }
+    /// <summary>Router static 1:1 NAT entries (ip nat inside source static); null when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<NatStatic>? NatStatics { get; set; }
     public List<FirewallRule> Rules { get; set; } = [];
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
@@ -56,6 +62,10 @@ public sealed class VlanSubinterface
     public int Vlan { get; init; }
     public bool Enabled { get; set; } = true;
     public Addressing Network { get; set; } = new();
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OspfInterface? Ospf { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NatRole? Nat { get; set; }
 }
 public sealed class Port
 {
@@ -89,6 +99,11 @@ public sealed class Port
     /// <summary>Statically configured secure MACs, in the dashed upper-case form ipconfig shows; null when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? SecureMacs { get; set; }
+    /// <summary>Router-port OSPF cost, timers and passive setting; null uses the defaults.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public OspfInterface? Ospf { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NatRole? Nat { get; set; }
 }
 public sealed class Link
 {
