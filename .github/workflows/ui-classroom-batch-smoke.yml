@@ -16,10 +16,10 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-          ref: 'fd23f56472cec41d8f84fd0f3b57353e4ee271f8'
+          ref: '06f00aae918693aa073291735ab1668d50433201'
       - name: Verify exact classroom candidate
         run: |
-          if ((git rev-parse HEAD).Trim() -ne 'fd23f56472cec41d8f84fd0f3b57353e4ee271f8') { throw 'Wrong source commit.' }
+          if ((git rev-parse HEAD).Trim() -ne '06f00aae918693aa073291735ab1668d50433201') { throw 'Wrong source commit.' }
       - name: Set up .NET 8
         uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
         with:
@@ -60,7 +60,7 @@ jobs:
       - name: Upload verified installer and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: EITS-windows-x64-fd23f56472cec41d8f84fd0f3b57353e4ee271f8-${{ github.run_attempt }}
+          name: EITS-windows-x64-06f00aae918693aa073291735ab1668d50433201-${{ github.run_attempt }}
           path: |
             artifacts/EITS-Setup-0.1.0-x64.exe
             artifacts/SHA256SUMS.txt
