@@ -5,16 +5,23 @@ Checks, under a repository root:
 
   * companion files: every ``docs/labs/*.eits.json`` is listed in
     ``docs/labs/README.md``, has a learner handout (a page in ``docs/labs`` or
-    ``docs/tutorials`` that links it) and an instructor key (a page in
-    ``docs/instructor`` that links the lab file or its handout). Files passed
-    with ``--author-only`` need only the README entry.
+    ``docs/tutorials`` that links it) and an instructor answer key. A key is
+    identified explicitly by its file name: ``docs/instructor/*-answer-key.md``
+    or ``docs/instructor/*-rubric.md`` that links the lab file or its handout.
+    Other instructor pages, such as a catalog, never count as a key. Files
+    passed with ``--author-only`` need only the README entry.
   * answer separation: no learner handout links into ``docs/instructor``.
   * duplicate exercise IDs: two lab files with the same exercise title
     (``CustomExercise.Title``) or the same lab ``Name``, compared without case
     or repeated spaces. Learners and instructors pick labs by these names.
-  * broken local links: every relative Markdown link in ``README.md`` and
+  * broken local links: every relative link in ``README.md`` and
     ``docs/**/*.md`` points to a file or folder that exists and, for ``#anchor``
-    links into Markdown, to a heading that exists.
+    links into Markdown, to a heading that exists. Links are inline
+    ``[text](target)``, images, reference definitions ``[label]: target``, and
+    HTML ``href``/``src`` attributes. A full or collapsed reference
+    (``[text][label]``, ``[label][]``) whose label has no definition on the
+    page is reported. Every kind also counts for the companion and separation
+    checks.
 
 The tool only reads files. It never writes, deletes, runs EITS or opens a
 network connection. Exit status: 0 = clean, 1 = findings, 2 = usage error.
@@ -34,6 +41,10 @@ IMAGE = re.compile(r"!\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:name|id)=\"([^\"]+)\"", re.IGNORECASE)
 INLINE_CODE = re.compile(r"`[^`]*`")
+REF_DEF = re.compile(r"^ {0,3}\[((?:[^\]\\]|\\.)+)\]:\s*(?:<([^>]*)>|(\S+))")
+REF_USE = re.compile(r"(?<![\]\\])\[((?:[^\]\\]|\\.)+)\]\[((?:[^\]\\]|\\.)*)\]")
+HTML_LINK = re.compile(r"<(?:a|img|link|source)\b[^>]*?\s(?:href|src)\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
+KEY_NAME = re.compile(r".+-(answer-key|rubric)\.md$", re.IGNORECASE)
 FENCE = re.compile(r"^\s*(```|~~~)")
 
 
@@ -88,11 +99,35 @@ def anchors(path: Path, cache: dict[Path, set[str]]) -> set[str]:
     return cache[path]
 
 
+def label(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
 def links(path: Path) -> list[tuple[int, str]]:
+    """Every link target on a page: inline, image, reference definition and HTML."""
     out = []
     for number, line in strip_code(path.read_text(encoding="utf-8")):
-        for rx in (LINK, IMAGE):
+        d = REF_DEF.match(line)
+        if d:
+            out.append((number, d.group(2) if d.group(2) is not None else d.group(3)))
+            continue
+        for rx in (LINK, IMAGE, HTML_LINK):
             out.extend((number, m.group(1)) for m in rx.finditer(line))
+    return out
+
+
+def undefined_references(path: Path) -> list[tuple[int, str]]:
+    """Full and collapsed references whose label has no definition on the page."""
+    lines = strip_code(path.read_text(encoding="utf-8"))
+    defined = {label(m.group(1)) for _, line in lines if (m := REF_DEF.match(line))}
+    out = []
+    for number, line in lines:
+        if REF_DEF.match(line):
+            continue
+        for m in REF_USE.finditer(line):
+            name = m.group(2) if m.group(2).strip() else m.group(1)
+            if label(name) not in defined:
+                out.append((number, name))
     return out
 
 
@@ -138,6 +173,8 @@ def check_links(root: Path, findings: list[Finding]) -> None:
             if anchor and dest.suffix.lower() == ".md" and dest.is_file():
                 if anchor.lower() not in anchors(dest, cache):
                     findings.append(Finding("broken-link", rel(root, page), line, f"{target}: no heading for #{anchor}"))
+        for line, name in undefined_references(page):
+            findings.append(Finding("broken-link", rel(root, page), line, f"[{name}]: reference has no definition on this page"))
 
 
 def norm(name: str) -> str:
@@ -163,7 +200,7 @@ def check_labs(root: Path, author_only: set[str], findings: list[Finding]) -> No
     readme = labs_dir / "README.md"
     handout_pages = sorted(p for p in labs_dir.glob("*.md") if p.name != "README.md") if labs_dir.is_dir() else []
     handout_pages += sorted(tutorials.glob("*.md")) if tutorials.is_dir() else []
-    key_pages = sorted(instructor.rglob("*.md")) if instructor.is_dir() else []
+    key_pages = sorted(p for p in instructor.rglob("*.md") if KEY_NAME.match(p.name)) if instructor.is_dir() else []
 
     for name in sorted(author_only - {p.name for p in lab_files}):
         findings.append(Finding("companion", f"docs/labs/{name}", 0, "--author-only names a lab file that does not exist"))
@@ -202,7 +239,7 @@ def check_labs(root: Path, author_only: set[str], findings: list[Finding]) -> No
             findings.append(Finding("companion", where, 0, "no learner handout in docs/labs or docs/tutorials links this lab file"))
         keyed = me | {h.resolve() for h in handouts}
         if not linked_from(root, key_pages, keyed):
-            findings.append(Finding("companion", where, 0, "no instructor key in docs/instructor links this lab file or its handout"))
+            findings.append(Finding("companion", where, 0, "no instructor answer key (docs/instructor/*-answer-key.md or *-rubric.md) links this lab file or its handout"))
 
     for page in handout_pages:
         for line, target in links(page):
