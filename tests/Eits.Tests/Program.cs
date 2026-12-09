@@ -90,6 +90,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("DNS or connectivity lab: same browser symptom, a DNS client fault and a gateway fault told apart by simulator output, both repaired and reopened",DnsOrConnectivityLab),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
@@ -3411,6 +3412,82 @@ static string RepoFile(string relative)
         if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,relative);
     throw new FileNotFoundException("EITS.sln not found above the test binary.",relative);
 }
+static void DnsOrConnectivityLab()
+{
+    var path=RepoFile(Path.Combine("docs","labs","dns-or-connectivity.eits.json"));
+    const string Site="http://intranet.corp.test";
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    string Run(LabState lab,string pc,string cmd)=>new LabShell(lab).Run(D(lab,pc),cmd);
+    WebResult Web(LabState lab,string pc,string url)=>new WebSimulation(lab).Open(D(lab,pc),url);
+    void FixAcc(LabState lab){T(Run(lab,"ACC-PC01","signin-local administrator "+WorkstationAccounts.PracticePassword).StartsWith("Signed in"));T(Run(lab,"ACC-PC01","dnsclient 10.10.20.10")=="Simulated DNS settings updated.");}
+    void FixHr(LabState lab)=>D(lab,"HR-PC01").Network.Gateway4="10.10.30.1";
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-dnslab-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+
+    // A guided learner export with two faults behind one symptom; the ticket names neither.
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:3,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    T(G(l)=="P--",G(l));
+    var plain=LabBuilder.LearnerCopy(l,l.CustomExercise!,false).CustomExercise!;
+    T(plain.Hints.Count==0&&!plain.Ticket.Contains("10.10.20.11")&&!plain.Ticket.Contains("254")&&!plain.Ticket.Contains("gateway",StringComparison.OrdinalIgnoreCase));
+    // Opening and reading the lab with the browser changes nothing.
+    var before=Persistence.Encode(l);
+    T(Web(l,"ACC-PC01",Site).Outcome==WebOutcome.DnsFailed&&Persistence.Encode(l)==before);
+
+    // Accounting: a name-resolution fault. By name fails at DNS; by address the page loads; the network to DNS01 is fine.
+    var accName=Web(l,"ACC-PC01",Site);
+    T(accName is {Outcome:WebOutcome.DnsFailed,Detail:"DNS: No unique simulated DNS server at that address."},accName.Detail);
+    T(Web(l,"ACC-PC01","http://10.10.20.40") is {Outcome:WebOutcome.Ok,Detail:"HTTP 200 OK • WEB01 (10.10.20.40)"});
+    T(Run(l,"ACC-PC01","nslookup intranet.corp.test")=="ERROR: No unique simulated DNS server at that address.");
+    T(Run(l,"ACC-PC01","ping 10.10.20.10").StartsWith("PASS"));
+    var accCfg=Run(l,"ACC-PC01","ipconfig");
+    T(accCfg.Contains("GW 10.10.10.1 ")&&accCfg.Contains("DNS 10.10.20.11"),accCfg);
+    T(Run(l,"ACC-PC01","ping 10.10.10.1").StartsWith("PASS"));
+
+    // HR: a connectivity fault that shows up as a DNS error. By address fails too, and the off-subnet path dies at the gateway's ARP.
+    var hrName=Web(l,"HR-PC01",Site);
+    T(hrName is {Outcome:WebOutcome.DnsFailed,Detail:"DNS: The configured DNS server is unreachable."},hrName.Detail);
+    var hrIp=Web(l,"HR-PC01","http://10.10.20.40");
+    T(hrIp is {Outcome:WebOutcome.NetworkFailed,Detail:"Network: HR-PC01: ARP for 10.10.30.254 got no reply."},hrIp.Detail);
+    T(Run(l,"HR-PC01","nslookup intranet.corp.test")=="ERROR: The configured DNS server is unreachable.");
+    T(Run(l,"HR-PC01","ping 10.10.30.1").StartsWith("PASS"));
+    var hrPing=Run(l,"HR-PC01","ping 10.10.20.10");
+    T(hrPing.StartsWith("FAIL")&&hrPing.Contains("ARP for 10.10.30.254 got no reply"),hrPing);
+    T(Run(l,"HR-PC01","ipconfig").Contains("GW 10.10.30.254"));
+
+    // Grader limit: fixing HR alone gives 3 / 3 while Accounting still cannot resolve the name.
+    var hrOnly=Persistence.Read(path);
+    FixHr(hrOnly);
+    T(G(hrOnly)=="PPP"&&Web(hrOnly,"ACC-PC01",Site).Outcome==WebOutcome.DnsFailed);
+    // Wrong fixes: pointing Accounting's DNS at the web server, or changing HR's DNS server, changes nothing.
+    var wrongDns=Persistence.Read(path);
+    T(Run(wrongDns,"ACC-PC01","signin-local administrator "+WorkstationAccounts.PracticePassword).StartsWith("Signed in"));
+    Run(wrongDns,"ACC-PC01","dnsclient 10.10.20.40");
+    T(Web(wrongDns,"ACC-PC01",Site).Detail=="DNS: No unique simulated DNS server at that address.");
+    D(wrongDns,"HR-PC01").Network.Dns="10.10.20.40";
+    T(Web(wrongDns,"HR-PC01",Site).Detail=="DNS: No unique simulated DNS server at that address."&&G(wrongDns)=="P--");
+
+    // Both repairs: each PC opens the intranet by name, nslookup answers, and Grade is 3 / 3.
+    FixAcc(l);FixHr(l);
+    void Repaired(LabState lab)
+    {
+        foreach(var pc in new[]{"ACC-PC01","HR-PC01"})
+        {
+            var page=Web(lab,pc,Site);
+            T(page is {Outcome:WebOutcome.Ok,Detail:"HTTP 200 OK • WEB01 (10.10.20.40)",Page.Title:"Corp intranet"},pc+" "+page.Detail);
+            T(Run(lab,pc,"nslookup intranet.corp.test")=="intranet.corp.test → 10.10.20.40",pc);
+        }
+        T(D(lab,"ACC-PC01").Network is {Dns:"10.10.20.10",Gateway4:"10.10.10.1"}&&D(lab,"HR-PC01").Network is {Dns:"10.10.20.10",Gateway4:"10.10.30.1"});
+        T(G(lab)=="PPP");
+    }
+    Repaired(l);
+    Repaired(Reopen(l));
+}
+
 static void SmallOfficeStarterLab()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";
