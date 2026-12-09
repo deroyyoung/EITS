@@ -43,6 +43,6 @@ Each router should show two FULL neighbors, and each site should reach the other
 
 The test `enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen` checks all of this, including save and reopen.
 
-If you edit a file, re-export it from Lab Builder rather than hand-editing the JSON, and run the tests.
+If you edit a file, re-export it from Lab Builder rather than hand-editing the JSON, and run the tests. To check companion files, duplicate names and local links, run `python3 scripts/audit-classroom-labs.py --author-only enterprise-capstone-baseline.eits.json` ([details](../../tests/lab-audit/README.md)).
 
 **Instructors:** See the [Tutorial 12 answer key](../instructor/12-small-office-routing-answer-key.md), the [capstone failover answer key](../instructor/capstone-failover-answer-key.md), the [DHCP relay answer key](../instructor/dhcp-relay-answer-key.md), the [DNS or connectivity answer key](../instructor/dns-or-connectivity-answer-key.md), the [IPv4 duplicate-address answer key](../instructor/ipv4-duplicate-address-answer-key.md), the [VLAN trunk rubric](../instructor/vlan-trunk-rubric.md), and the [LACP member failure rubric](../instructor/lacp-member-failure-rubric.md) for marking and reset instructions.
