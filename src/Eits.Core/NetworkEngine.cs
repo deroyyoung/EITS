@@ -212,6 +212,8 @@ public sealed class NetworkEngine(LabState lab)
         Interface? ingress = null;
         bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
         string resolution = v6 ? "Neighbor Discovery" : "ARP";
+        // Router access lists only count matches for committed console traffic, like port security learning.
+        var acl = new RouterAcl(lab);
         for (int hop = 0; hop < hopLimit; hop++)
         {
             if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id,origin,target);
@@ -224,6 +226,10 @@ public sealed class NetworkEngine(LabState lab)
                 steps.Add(new(PacketStage.Forward,current.Id,null,trace[^1]));
                 origin = global;
             }
+            // An outbound list filters traffic the router forwards, not traffic it sends itself. As on IOS it runs after
+            // inside-to-outside NAT, so it sees the translated (global) source.
+            if (hop > 0 && acl.Check(route.output, AdapterName(route.output), false, origin, target, learnArp, trace) is { } outDenied)
+                return (null, outDenied, current.Id, origin, target);
             steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
             var blocked = new List<string>();
             // A NAT router's outside interface also answers ARP for its static global addresses in that subnet.
@@ -244,6 +250,10 @@ public sealed class NetworkEngine(LabState lab)
             arrivalSources?.Add(origin);
             foreach (var stage in next.Path)
                 steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label));
+            // An inbound list filters traffic to the router itself as well as traffic through it. As on IOS it runs before
+            // outside-to-inside NAT, so it sees the global destination; the source is as the packet arrived.
+            if (acl.Check(next.Interface, AdapterName(next.Interface), true, origin, target, learnArp, trace) is { } inDenied)
+                return (null, inDenied, current.Id, origin, target);
             // Static NAT, outside to inside: a packet for a static global is readdressed to the inside host before routing.
             // An address the router itself owns is never translated, so a mapping can't take over the router's own interface.
             if (!v6 && !Adapters(current).Any(i => i.Address.IPv4 == target.ToString()) && Nat.Destination(ingress, target) is { } local)

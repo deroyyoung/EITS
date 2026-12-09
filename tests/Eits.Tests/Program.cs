@@ -88,6 +88,10 @@ var tests = new (string Name,Action Test)[] {
     ("tracert probes stop where their TTL runs out and reach past 24 hops",TracertTtlLimits),
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
+    ("router ACLs isolate a guest LAN inbound, deny stateless return traffic, count console matches and permit undefined lists",RouterAclGuestIsolation),
+    ("router ACLs filter forwarded traffic outbound, skip router-originated traffic, apply per VLAN subinterface and only to IPv4",RouterAclOutboundAndSubinterfaces),
+    ("router ACLs save to running and startup config, survive reload and reopen, report CLI errors and reject malformed files",RouterAclConfigAndFiles),
+    ("router ACLs and static NAT follow IOS order: inbound before outside-to-inside NAT, outbound after inside-to-outside NAT",RouterAclNatOrder),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
@@ -3224,6 +3228,282 @@ static void PortSecurityPersistence()
     // Enum values must be one declared name, not a number.
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"1\"")));
     Reject(()=>Persistence.Decode(text.Replace("\"SecureViolation\": \"Restrict\"","\"SecureViolation\": \"Restrict, Shutdown\"")));
+}
+// --- Router interface ACLs (#51) ---
+static void RouterAclNatOrder()
+{
+    // NatLab: PC01 10.1.0.10 is mapped to 203.0.113.10 on RTR01 (Gi0/0 inside, Gi0/1 outside); SRV01 198.51.100.10 is beyond the ISP.
+    // Each case binds one list, checks the address it should see passes and the address it should not see is denied,
+    // using the order of operations IOS documents for NAT: input ACL, outside-to-inside NAT, routing, inside-to-outside NAT, output ACL.
+    LabState Bound(string port,string dir,string deny)
+    {
+        var(l,edge,_,_,_,_)=NatLab();
+        RCli(l,edge,"enable","configure terminal","ip access-list extended T",$"deny ip {deny}","permit ip any any","exit",
+            $"interface {port}",$"ip access-group T {dir}","end");
+        return l;
+    }
+    Device D(LabState l,string name)=>l.Devices.Single(d=>d.Name==name);
+    PacketResult Out(LabState l)=>new NetworkEngine(l).Send(D(l,"PC01"),"198.51.100.10");
+    PacketResult In(LabState l)=>new NetworkEngine(l).Send(D(l,"SRV01"),"203.0.113.10");
+
+    // Outside, outbound: runs after inside-to-outside NAT, so it sees the global source.
+    T(Out(Bound("Gi0/1","out","host 10.1.0.10 any")).Success);
+    var r=Out(Bound("Gi0/1","out","host 203.0.113.10 any"));
+    T(!r.Success&&r.Message.Contains("RTR01 Gi0/1 out: access list T denied 203.0.113.10 → 198.51.100.10"),r.Message);
+    // Outside, inbound: runs before outside-to-inside NAT, so it sees the global destination,
+    // both for traffic from outside and for PC01's (stateless) replies.
+    T(In(Bound("Gi0/1","in","any host 10.1.0.10")).Success);
+    r=In(Bound("Gi0/1","in","any host 203.0.113.10"));
+    T(!r.Success&&r.Message.Contains("RTR01 Gi0/1 in: access list T denied 198.51.100.10 → 203.0.113.10"),r.Message);
+    r=Out(Bound("Gi0/1","in","any host 203.0.113.10"));
+    T(!r.Success&&r.Message.StartsWith("Reply failed:")&&r.Message.Contains("denied 198.51.100.10 → 203.0.113.10"),r.Message);
+    // Inside, inbound: before any translation, so it sees the local source.
+    T(Out(Bound("Gi0/0","in","host 203.0.113.10 any")).Success);
+    r=Out(Bound("Gi0/0","in","host 10.1.0.10 any"));
+    T(!r.Success&&r.Message.Contains("RTR01 Gi0/0 in: access list T denied 10.1.0.10 → 198.51.100.10"),r.Message);
+    // Inside, outbound: after outside-to-inside NAT, so traffic from outside shows the local destination.
+    T(In(Bound("Gi0/0","out","any host 203.0.113.10")).Success);
+    r=In(Bound("Gi0/0","out","any host 10.1.0.10"));
+    T(!r.Success&&r.Message.Contains("RTR01 Gi0/0 out: access list T denied 198.51.100.10 → 10.1.0.10"),r.Message);
+
+    // tracert agrees: with the global denied outbound, RTR01 still answers hop 1 (the TTL runs out before the output list),
+    // and nothing past it answers. An inbound deny on the inside port drops even hop 1.
+    var l2=Bound("Gi0/1","out","host 203.0.113.10 any");
+    var trace=new Traceroute(l2).Run(D(l2,"PC01"),"198.51.100.10",3);
+    var hops=Hops(trace);
+    T(hops.Length==3&&hops[0].EndsWith("10.1.0.1")&&hops.Skip(1).All(h=>h.Contains("Request timed out.")),string.Join("\n",trace));
+    T(trace.Any(x=>x.Contains("access list T denied 203.0.113.10 → 198.51.100.10")),string.Join("\n",trace));
+    var l3=Bound("Gi0/0","in","host 10.1.0.10 any");
+    var inbound=new Traceroute(l3).Run(D(l3,"PC01"),"198.51.100.10",2);
+    T(Hops(inbound).All(h=>h.Contains("Request timed out."))&&inbound.Any(x=>x.Contains("RTR01 Gi0/0 in: access list T denied 10.1.0.10")),string.Join("\n",inbound));
+
+    // NAT, ACLs and OSPF-free static routing save together: running-config lists both, and a reopened lab behaves the same.
+    var(l,edge,_,_,_,_)=NatLab();
+    RCli(l,edge,"enable","configure terminal","ip access-list extended EDGE-IN","deny ip any host 203.0.113.99","permit ip any any","exit",
+        "interface Gi0/1","ip access-group EDGE-IN in","end","copy running-config startup-config");
+    var run=RShow(l,edge,"show running-config");
+    T(run.Contains("ip access-group EDGE-IN in")&&run.Contains("ip nat outside")&&run.Contains("ip nat inside source static 10.1.0.10 203.0.113.10")&&run.Contains("ip access-list extended EDGE-IN"),run);
+    var back=Persistence.Decode(Persistence.Encode(l));
+    T(Persistence.Encode(back)==Persistence.Encode(l));
+    T(new NetworkEngine(back).Send(D(back,"PC01"),"198.51.100.10").Success&&new NetworkEngine(back).Send(D(back,"SRV01"),"203.0.113.10").Success);
+    T(RShow(back,D(back,"RTR01"),"show running-config")==run);
+    // reload confirm restores both from startup-config.
+    RCli(back,D(back,"RTR01"),"enable","configure terminal","no ip nat inside source static 10.1.0.10 203.0.113.10","interface Gi0/1","no ip access-group EDGE-IN in","end","reload confirm");
+    T(RShow(back,D(back,"RTR01"),"show running-config")==run,RShow(back,D(back,"RTR01"),"show running-config"));
+}
+static string[] Rcli(LabState l,Device r,params string[] lines)
+{
+    var cli=new RouterConsole(l,r);
+    return lines.Select(line=>{var x=cli.Execute(line);if(!x.Succeeded)throw new Exception($"{line}: {x.Text}");return x.Text;}).ToArray();
+}
+static (LabState l,Device r,Device staff,Device guest,Device web) AclLab()
+{
+    // R01 Gi0/0 = staff 10.51.10.0/24, Gi0/1 = guest 10.51.20.0/24, Gi0/2 = web server 10.51.30.0/24.
+    var l=new LabState();
+    var r=l.Add(DeviceKind.Router,0,0);
+    var staff=l.Add(DeviceKind.Computer,0,0);var guest=l.Add(DeviceKind.Computer,0,0);var web=l.Add(DeviceKind.Server,0,0);
+    l.Connect(r,staff);l.Connect(r,guest);l.Connect(r,web);
+    Rcli(l,r,"enable","configure terminal","interface Gi0/0","ip address 10.51.10.1 /24","interface Gi0/1","ip address 10.51.20.1 /24",
+        "interface Gi0/2","ip address 10.51.30.1 /24","end");
+    staff.Network.IPv4="10.51.10.10";staff.Network.Gateway4="10.51.10.1";
+    guest.Network.IPv4="10.51.20.10";guest.Network.Gateway4="10.51.20.1";
+    web.Network.IPv4="10.51.30.10";web.Network.Gateway4="10.51.30.1";
+    return(l,r,staff,guest,web);
+}
+static void RouterAclGuestIsolation()
+{
+    var(l,r,staff,guest,web)=AclLab();
+    var engine=new NetworkEngine(l);
+    T(engine.Send(guest,"10.51.10.10").Success);
+    Eq("No access lists are defined.",Rcli(l,r,"show access-lists")[0]);
+    var made=Rcli(l,r,"enable","configure terminal","ip access-list extended GUEST","deny ip 10.51.20.0 0.0.0.255 10.51.10.0/24","permit ip any any",
+        "interface Gi0/1","ip access-group GUEST in","end");
+    Eq("Added 10 deny ip 10.51.20.0 0.0.0.255 10.51.10.0 0.0.0.255.",made[3]);Eq("Added 20 permit ip any any.",made[4]);
+    // Guests reach the web server; the permit line is in the trace.
+    var ok=engine.Send(guest,"10.51.30.10");
+    T(ok.Success,ok.Message);
+    T(ok.Trace.Contains($"{r.Name} Gi0/1 in: access list GUEST permitted 10.51.20.10 → 10.51.30.10 (line 20 permit ip any any)."),string.Join("\n",ok.Trace));
+    // Guests cannot reach staff, or the router's staff-side address: inbound lists filter traffic to the router too.
+    var denied=engine.Send(guest,"10.51.10.10");
+    T(!denied.Success&&denied.Message==$"{r.Name} Gi0/1 in: access list GUEST denied 10.51.20.10 → 10.51.10.10 (line 10 deny ip 10.51.20.0 0.0.0.255 10.51.10.0 0.0.0.255).",denied.Message);
+    T(!engine.Send(guest,"10.51.10.1").Success);
+    T(engine.Send(guest,"10.51.20.1").Success);
+    // The list is stateless: staff's request reaches the guest, but the reply is denied entering Gi0/1.
+    var back=engine.Send(staff,"10.51.20.10");
+    T(!back.Success&&back.Message.StartsWith("Reply failed: ")&&back.Message.Contains("access list GUEST denied 10.51.20.10 → 10.51.10.10"),back.Message);
+    // Checks are read-only; console traffic counts matches.
+    T(!Rcli(l,r,"show access-lists")[0].Contains("match"));
+    T(engine.Send(guest,"10.51.30.10",learnArp:true).Success);
+    T(!engine.Send(guest,"10.51.10.10",learnArp:true).Success);T(!engine.Send(guest,"10.51.10.10",learnArp:true).Success);
+    var shown=Rcli(l,r,"show access-lists GUEST")[0];
+    Eq("Extended IP access list GUEST\n    10 deny ip 10.51.20.0 0.0.0.255 10.51.10.0 0.0.0.255 (2 matches)\n    20 permit ip any any (1 match)",shown);
+    T(new LabShell(l).Run(guest,"ping 10.51.10.10").Contains("access list GUEST denied"),new LabShell(l).Run(guest,"ping 10.51.10.10"));
+    var iface=Rcli(l,r,"show ip interface Gi0/1")[0];
+    T(iface.Contains("Gi0/1 is up, line protocol is up")&&iface.Contains("Outgoing access list is not set")&&iface.Contains("Inbound  access list is GUEST"),iface);
+    Rcli(l,r,"enable","clear access-list counters GUEST");
+    T(!Rcli(l,r,"show access-lists")[0].Contains("match"));
+    // Removing the permit line leaves only the implicit deny for everything else.
+    Rcli(l,r,"enable","configure terminal","ip access-list extended guest","no 20","end");
+    var implicitDeny=engine.Send(guest,"10.51.30.10");
+    T(implicitDeny.Message.EndsWith("(implicit deny)."),implicitDeny.Message);
+    // Removing the last entry leaves an empty list, which permits everything, as on IOS.
+    Rcli(l,r,"enable","configure terminal","ip access-list extended GUEST","no 10","end");
+    var empty=engine.Send(guest,"10.51.10.10");
+    T(empty.Success&&empty.Trace.Contains($"{r.Name} Gi0/1 in: access list GUEST has no entries, so traffic is permitted."),string.Join("\n",empty.Trace));
+    T(Rcli(l,r,"show access-lists GUEST")[0].Contains("(no entries: permits all traffic until an entry is added)"));
+    T(Rcli(l,r,"show ip interface Gi0/1")[0].Contains("Inbound  access list is GUEST (no entries, permits all)"));
+    Rcli(l,r,"enable","configure terminal","ip access-list extended GUEST","deny ip any any","end");
+    T(!engine.Send(guest,"10.51.30.10").Success);
+    // An applied list that is not defined permits everything, as on IOS.
+    var deleted=Rcli(l,r,"enable","configure terminal","no ip access-list extended GUEST","end")[2];
+    T(deleted.Contains("Gi0/1 still name it"),deleted);
+    var open=engine.Send(guest,"10.51.10.10");
+    T(open.Success&&open.Trace.Contains($"{r.Name} Gi0/1 in: access list GUEST is not defined, so traffic is permitted."),string.Join("\n",open.Trace));
+    T(Rcli(l,r,"show ip interface Gi0/1")[0].Contains("Inbound  access list is GUEST (not defined, permits all)"));
+    Rcli(l,r,"enable","configure terminal","interface Gi0/1","no ip access-group in","end");
+    T(Rcli(l,r,"show ip interface Gi0/1")[0].Contains("Inbound  access list is not set"));
+}
+static void RouterAclOutboundAndSubinterfaces()
+{
+    var(l,r,staff,guest,web)=AclLab();
+    var engine=new NetworkEngine(l);
+    // Only the web subnet may send into the staff LAN; host and wildcard forms both work.
+    Rcli(l,r,"enable","configure terminal","ip access-list extended STAFF-OUT","permit ip 10.51.30.0 0.0.0.255 any",
+        "5 permit ip host 10.51.20.10 host 10.51.10.10","interface Gi0/0","ip access-group STAFF-OUT out","end");
+    Eq("Extended IP access list STAFF-OUT\n    5 permit ip host 10.51.20.10 host 10.51.10.10\n    10 permit ip 10.51.30.0 0.0.0.255 any",Rcli(l,r,"show access-lists")[0]);
+    T(engine.Send(staff,"10.51.30.10").Success);
+    T(engine.Send(guest,"10.51.10.10").Success);
+    Rcli(l,r,"enable","configure terminal","ip access-list extended STAFF-OUT","no 5","end");
+    var denied=engine.Send(guest,"10.51.10.10");
+    T(denied.Message==$"{r.Name} Gi0/0 out: access list STAFF-OUT denied 10.51.20.10 → 10.51.10.10 (implicit deny).",denied.Message);
+    // An outbound list does not filter what the router sends itself, and does not touch traffic to the router.
+    T(engine.Send(r,"10.51.10.10").Success);
+    T(engine.Send(guest,"10.51.10.1").Success);
+    // Router-on-a-stick: a list on a VLAN subinterface filters only that VLAN.
+    var lab=new LabState();
+    var rr=lab.Add(DeviceKind.Router,0,0);var sw=lab.Add(DeviceKind.Switch,0,0);
+    var a=lab.Add(DeviceKind.Computer,0,0);var b=lab.Add(DeviceKind.Computer,0,0);var c=lab.Add(DeviceKind.Computer,0,0);
+    lab.Connect(rr,sw).At(sw.Id).TaggedVlans=[10,20];
+    lab.Connect(a,sw).At(sw.Id).AccessVlan=10;lab.Connect(b,sw).At(sw.Id).AccessVlan=20;lab.Connect(c,sw).At(sw.Id).AccessVlan=20;
+    Rcli(lab,rr,"enable","configure terminal","interface Gi0/0.10","encapsulation dot1q 10","ip address 10.51.110.1 /24",
+        "interface Gi0/0.20","encapsulation dot1q 20","ip address 10.51.120.1 /24","exit",
+        "ip access-list extended V20","deny ip any 10.51.110.0/24","permit ip any any","interface Gi0/0.20","ip access-group V20 in","end");
+    a.Network.IPv4="10.51.110.10";a.Network.Gateway4="10.51.110.1";
+    b.Network.IPv4="10.51.120.10";b.Network.Gateway4="10.51.120.1";
+    c.Network.IPv4="10.51.120.11";c.Network.Gateway4="10.51.120.1";
+    var sub=new NetworkEngine(lab);
+    var blocked=sub.Send(b,"10.51.110.10");
+    T(!blocked.Success&&blocked.Message.StartsWith($"{rr.Name} Gi0/0.20 in: access list V20 denied"),blocked.Message);
+    T(sub.Send(b,"10.51.120.11").Success);
+    T(sub.Send(b,"10.51.120.1").Success);
+    T(!sub.Send(a,"10.51.120.10").Success);
+    var running=Rcli(lab,rr,"enable","show running-config")[1];
+    T(running.Contains("ip access-list extended V20\n 10 deny ip any 10.51.110.0 0.0.0.255\n 20 permit ip any any\n!")&&
+      running.Contains("interface Gi0/0.20\n encapsulation dot1q 20\n ip address 10.51.120.1/24\n ip access-group V20 in"),running);
+    var x=Rcli(lab,rr,"show ip interface Gi0/0.20")[0];
+    T(x.StartsWith("Gi0/0.20 is up")&&x.Contains("Inbound  access list is V20"),x);
+    // IPv6 traffic is not filtered by IPv4 lists.
+    Rcli(lab,rr,"enable","configure terminal","ip access-list extended V20","no 20","end");
+    lab.Links[0].At(rr.Id).Subinterfaces!.Single(s=>s.Vlan==20).Network.IPv6="2001:db8:120::1";
+    b.Network.IPv6="2001:db8:120::10";
+    T(sub.Send(b,"2001:db8:120::1").Success);
+    T(!sub.Send(b,"10.51.120.1").Success);
+}
+static void RouterAclConfigAndFiles()
+{
+    var(l,r,staff,guest,web)=AclLab();
+    var engine=new NetworkEngine(l);
+    Rcli(l,r,"enable","configure terminal","ip access-list extended GUEST","deny ip 10.51.20.0/24 10.51.10.0/24","permit ip any any",
+        "interface Gi0/1","ip access-group GUEST in","interface Gi0/0","ip access-group Audit out","end");
+    var running=Rcli(l,r,"enable","show running-config")[1];
+    T(running.Contains("ip access-list extended GUEST\n 10 deny ip 10.51.20.0 0.0.0.255 10.51.10.0 0.0.0.255\n 20 permit ip any any\n!")&&
+      running.Contains(" ip access-group GUEST in")&&running.Contains(" ip access-group Audit out"),running);
+    // Startup-config saves lists and bindings; reload restores them and resets counters.
+    Rcli(l,r,"enable","copy running-config startup-config");
+    T(!engine.Send(guest,"10.51.10.10",learnArp:true).Success);
+    T(Rcli(l,r,"show access-lists")[0].Contains("(1 match)"));
+    Rcli(l,r,"enable","configure terminal","no ip access-list extended GUEST","interface Gi0/1","no ip access-group GUEST in","end");
+    T(engine.Send(guest,"10.51.10.10").Success);
+    T(Rcli(l,r,"enable","show startup-config")[1].Contains("ip access-list extended GUEST"));
+    T(Rcli(l,r,"enable","reload confirm")[1].StartsWith("Reloaded"));
+    T(!engine.Send(guest,"10.51.10.10",learnArp:true).Success);
+    T(Rcli(l,r,"show access-lists")[0].Contains("(1 match)"));
+    Rcli(l,r,"enable","reload confirm");
+    var after=Rcli(l,r,"show access-lists")[0];T(!after.Contains("match"),after);
+    // Save and reopen keeps lists and bindings, not counters.
+    T(!engine.Send(guest,"10.51.10.10",learnArp:true).Success);
+    var text=Persistence.Encode(l);
+    T(text.Contains("\"AccessLists\"")&&text.Contains("\"AclIn\": \"GUEST\"")&&text.Contains("\"AclOut\": \"Audit\""),text);
+    var copy=Persistence.Decode(text);
+    T(!new NetworkEngine(copy).Send(copy.Get(guest.Id),"10.51.10.10").Success);
+    Eq(Rcli(l,r,"show access-lists")[0].Replace(" (1 match)",""),Rcli(copy,copy.Get(r.Id),"show access-lists")[0]);
+    // The cable inspector's address editor builds a fresh address; the bindings it does not show are kept.
+    var guestLink=l.Links[1];
+    PortEdit Edit(Port p)=>new(p.Enabled,p.AccessVlan,p.TaggedVlans,new Addressing {IPv4=p.Network.IPv4,Prefix4=p.Network.Prefix4});
+    CableSettings.Apply(l,guestLink,true,Edit(guestLink.PortA),Edit(guestLink.PortB));
+    Eq("GUEST",guestLink.At(r.Id).Network.AclIn);
+    var staffLink=l.Links[0];
+    CableSettings.Apply(l,staffLink,true,Edit(staffLink.PortA),Edit(staffLink.PortB));
+    Eq("Audit",staffLink.At(r.Id).Network.AclOut);
+    // A lab without lists writes none of the new fields.
+    T(!Persistence.Encode(AclLab().l).Contains("Acl")&&!Persistence.Encode(AclLab().l).Contains("AccessLists"));
+    // CLI errors.
+    var cli=new RouterConsole(l,r);
+    foreach(var line in new[]{"enable","configure terminal"})T(cli.Execute(line).Succeeded);
+    T(!cli.Execute("ip access-list extended 1abc").Succeeded);
+    T(!cli.Execute("ip access-list extended "+new string('a',33)).Succeeded);
+    T(cli.Execute("ip access-list extended GUEST").Succeeded);Eq($"{r.Name}(config-ext-nacl)#",cli.Prompt);
+    T(cli.Execute("permit tcp any any").Text.Contains("Only the ip protocol keyword"));
+    T(cli.Execute("permit ip 10.0.0.0 0.0.255.0 any").Text.Contains("contiguous wildcard"));
+    T(cli.Execute("permit ip any any log").Text.Contains("log are not simulated"));
+    T(cli.Execute("permit ip any").Text.StartsWith("Use any, host"));
+    T(cli.Execute("permit ip host 10.0.0.300 any").Text.StartsWith("Use any, host"));
+    T(cli.Execute("10 permit ip any host 10.51.10.10").Text.Contains("Sequence number 10 is already in use"));
+    T(cli.Execute("permit ip any any").Text.Contains("already exists as line 20"));
+    T(cli.Execute("0 permit ip any host 10.0.0.1").Text.StartsWith("Use a sequence number"));
+    T(cli.Execute("99999999999 permit ip any host 10.0.0.1").Text.StartsWith("Use a sequence number"));
+    T(!cli.Execute("no 15").Succeeded);
+    T(cli.Execute("2147483647 permit ip any host 10.0.0.1").Succeeded);
+    T(cli.Execute("permit ip any host 10.0.0.2").Text.Contains("No sequence number is left"));
+    T(cli.Execute("interface Gi0/1").Succeeded);
+    T(cli.Execute("ip access-group GUEST both").Text.Contains("in or out"));
+    T(!cli.Execute("no ip access-group out").Succeeded);
+    T(!cli.Execute("no ip access-group Other in").Succeeded);
+    T(cli.Execute("ip access-group Later out").Text.Contains("not defined yet"));
+    T(cli.Execute("exit").Succeeded);
+    T(!cli.Execute("no ip access-list extended Nope").Succeeded);
+    for(var i=(r.AccessLists?.Count??0);i<RouterAcl.MaxLists;i++)T(cli.Execute($"ip access-list extended L{i}").Succeeded);
+    T(cli.Execute("ip access-list extended OneMore").Text.Contains($"up to {RouterAcl.MaxLists}"));
+    T(cli.Execute("ip access-list extended L5").Succeeded);
+    for(var i=0;i<RouterAcl.MaxEntries;i++)T(cli.Execute($"permit ip any host 10.0.{i/256}.{i%256}").Succeeded);
+    T(cli.Execute("permit ip any any").Text.Contains($"up to {RouterAcl.MaxEntries} entries"));
+    T(!new RouterConsole(l,r).Execute("show access-lists Missing").Succeeded);
+    // Bad lab files are rejected when opened.
+    void Bad(Action<LabState,Device> edit)
+    {
+        var(lab,rt,_,_,_)=AclLab();
+        Rcli(lab,rt,"enable","configure terminal","ip access-list extended GUEST","deny ip 10.51.20.0/24 10.51.10.0/24","interface Gi0/1","ip access-group GUEST in","end");
+        Persistence.Decode(Persistence.Encode(lab));
+        edit(lab,rt);
+        Reject(()=>Persistence.Decode(Persistence.Encode(lab)));
+    }
+    Bad((_,rt)=>rt.AccessLists=[]);
+    Bad((_,rt)=>rt.AccessLists!.Add(new(){Name="guest"}));
+    Bad((_,rt)=>rt.AccessLists![0].Name="1guest");
+    Bad((_,rt)=>rt.AccessLists![0].Entries.Add(new(5,true,"0.0.0.0/0","0.0.0.0/0")));
+    Bad((_,rt)=>rt.AccessLists![0].Entries.Add(new(10,true,"0.0.0.0/0","0.0.0.0/0")));
+    Bad((_,rt)=>rt.AccessLists![0].Entries.Add(new(20,true,"10.51.20.5/24","0.0.0.0/0")));
+    Bad((_,rt)=>rt.AccessLists![0].Entries.Add(new(20,true,"2001:db8::/32","0.0.0.0/0")));
+    Bad((_,rt)=>rt.AccessLists![0].Entries.Add(new(20,true,"any","0.0.0.0/0")));
+    Bad((_,rt)=>rt.AccessLists![0].Entries.Add(new(0,true,"0.0.0.0/0","0.0.0.0/0")));
+    Bad((_,rt)=>rt.AccessLists![0].Entries.AddRange(Enumerable.Range(1,RouterAcl.MaxEntries).Select(i=>new AclEntry(100+i,true,"0.0.0.0/0",$"10.0.0.{i}/32"))));
+    Bad((_,rt)=>rt.AccessLists!.AddRange(Enumerable.Range(0,RouterAcl.MaxLists).Select(i=>new AccessList{Name=$"X{i}"})));
+    Bad((lab,_)=>lab.Links[1].PortA.Network.AclIn="bad name");
+    Bad((lab,_)=>lab.Devices.First(d=>d.Kind==DeviceKind.Server).AccessLists=[new(){Name="X"}]);
+    Bad((lab,_)=>lab.Devices.First(d=>d.Kind==DeviceKind.Computer).Network.AclOut="GUEST");
+    Bad((lab,_)=>{var pc=lab.Devices.First(d=>d.Kind==DeviceKind.Computer);lab.Links.First(k=>k.Has(pc.Id)).At(pc.Id).Network.AclIn="GUEST";});
+    Bad((lab,rt)=>rt.StartupConfig=new(rt.Name,[],[],AccessLists:[new(){Name="1x"}]));
+    Bad((lab,rt)=>rt.StartupConfig=new(rt.Name,[new(lab.Links[0].Id,true,1,[],new(){AclIn="bad name"})],[]));
 }
 static (LabState l,Device pc,Device r,Device s,Device srv) TraceLab()
 {

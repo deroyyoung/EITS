@@ -34,7 +34,7 @@ Trace complete.
 - **Through static NAT:** routers past the NAT router see the translated source and answer the global address. The NAT router translates their answers back, so a mapped host sees every hop. An unmapped host gets answers only up to the NAT router, then timeouts.
 - **Routing loops stay bounded:** a loop prints the routers taking turns until the hop limit, and a note names the loop. A loop on the return path shows timeouts from the first hop whose answer can't get back.
 - **Unreachable reports:** a router with no route to the destination reports `Destination net unreachable`. A router that gets no ARP reply for the destination reports `Destination host unreachable`. Either report ends the trace. If the PC cannot reach its own gateway, its own address reports `Destination host unreachable`.
-- **Silent drops:** a firewall that denies the probe, or a device that does not route, drops it without answering. Every later hop times out up to the hop limit (`-h`, default 30). The same happens when the destination's echo reply cannot get back.
+- **Silent drops:** a firewall or router access list that denies the probe, or a device that does not route, drops it without answering. A router with a denying outbound list still answers its own hop. Every later hop times out up to the hop limit (`-h`, default 30). The same happens when the destination's echo reply cannot get back.
 - **Routing loops:** the routers in the loop take turns answering until the hop limit.
 - **EITS notes:** after the trace, notes name the device and interface behind each hop and explain any timeouts or reports.
 

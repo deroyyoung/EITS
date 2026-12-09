@@ -81,6 +81,7 @@
 ## Unreleased: router route table
 - [x] Shared IPv4/IPv6 table for connected, static, and default routes with next-hop eligibility.
 - [x] Added acceptance tests and compiled WPF smoke for route removal after interface shutdown.
+- [x] Router interface access lists (first part of #51): named extended IPv4 lists (`ip access-list extended`, sequenced `permit|deny ip <source> <destination>`, first match, implicit deny) applied `in` or `out` on interfaces and VLAN subinterfaces with `ip access-group`. Inbound lists also filter traffic to the router; outbound lists skip router-originated traffic; an undefined applied list permits all. Denials name the router, interface, direction, list and line in pings and traces. Adds `show access-lists` with console-only match counters, `show ip interface <port>` and `clear access-list counters`. Saved in labs and startup-config. Address matching only: protocol and port entries wait for transport #41. A native Windows check is pending.
 - [ ] Native Windows runtime and visual checks.
 
 ## Unreleased: offline help desk tickets

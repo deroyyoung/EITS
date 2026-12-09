@@ -97,7 +97,9 @@ public sealed class Traceroute(LabState lab)
                 else TimeOutToLimit($"The probes reach {reached.Name}, but its echo reply does not get back: {echo}");
                 return false;
             }
-            if (last && failedAt == device.Id && !looping && Silent(device, failure))
+            // An outbound access list acts after routing, so a probe whose TTL runs out at this router still gets time exceeded;
+            // only probes that would leave through the denied interface are dropped. An inbound list drops the probe on arrival.
+            if (last && failedAt == device.Id && !looping && Silent(device, failure) && !failure.Contains(" out: access list ", StringComparison.Ordinal))
             {
                 TimeOutToLimit($"{failure} Probes that get this far are dropped without an answer.");
                 return false;
@@ -151,8 +153,10 @@ public sealed class Traceroute(LabState lab)
             "  Round-trip times are not simulated: every answer shows <1 ms."];
     }
 
-    // Firewalls drop denied traffic silently, and a host that does not route drops transit packets without answering.
+    // Firewalls and router access lists drop denied traffic silently, and a host that does not route drops transit packets
+    // without answering. (IOS would send an administratively prohibited unreachable for an ACL deny; EITS does not model it.)
     static bool Silent(Device device, string failure) =>
         failure.StartsWith($"{device.Name} blocked ", StringComparison.Ordinal) ||
+        failure.StartsWith($"{device.Name} ", StringComparison.Ordinal) && failure.Contains(": access list ", StringComparison.Ordinal) ||
         failure.StartsWith($"{device.Name} cannot forward packets", StringComparison.Ordinal);
 }

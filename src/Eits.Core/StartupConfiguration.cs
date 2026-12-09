@@ -6,7 +6,8 @@ namespace Eits.Core;
 public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<StaticRoute> Routes,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BridgePriority = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OspfProcess? Ospf = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<NatStatic>? NatStatics = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<NatStatic>? NatStatics = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<AccessList>? AccessLists = null);
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
@@ -46,7 +47,8 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                  SecurePort=Router?null:p.SecurePort,SecureMaximum=Router?null:p.SecureMaximum,SecureViolation=Router?null:p.SecureViolation,
                  SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs],Ospf=Router?p.Ospf?.Clone():null,Nat=Router?p.Nat:null};
         }).ToList();
-        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ospf?.Clone():null,Router&&device.NatStatics is { } nat?[..nat]:null);
+        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ospf?.Clone():null,
+            Router&&device.NatStatics is { } nat?[..nat]:null,Router?RouterAcl.Clone(device.AccessLists):null);
     }
     DeviceConfig RequireSaved()
     {
@@ -98,7 +100,15 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 change.Port.SecurePort=change.Config.SecurePort;change.Port.SecureMaximum=change.Config.SecureMaximum;
                 change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;}
         }
-        if(routes is not null){device.Routes=routes;device.Ospf=saved.Ospf?.Clone();device.NatStatics=saved.NatStatics is { } nat?[..nat]:null;}
+        if(routes is not null)
+        {
+            device.Routes=routes;
+            device.Ospf=saved.Ospf?.Clone();
+            device.NatStatics=saved.NatStatics is { } nat?[..nat]:null;
+            device.AccessLists=RouterAcl.Clone(saved.AccessLists);
+            // A reboot starts every access list counter from zero.
+            new RouterAcl(lab).ClearCounters(device);
+        }
         else device.BridgePriority=saved.BridgePriority;
         lab.LearnedArp.ClearDevice(device.Id);
         // A reload drops learned secure MACs, violation counts and err-disabled ports, as a real reboot does.
@@ -114,6 +124,12 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         var aliases=links.Select((l,i)=>(l.Id,Alias:Router?$"Gi0/{i}":$"Gi1/0/{i+1}")).ToDictionary(l=>l.Id,l=>l.Alias);
         var lines=new List<string>{$"hostname {cfg.Hostname}","!"};
         if(cfg.BridgePriority is { } bridge){lines.Add($"spanning-tree priority {bridge}");lines.Add("!");}
+        foreach(var list in cfg.AccessLists??[])
+        {
+            lines.Add($"ip access-list extended {list.Name}");
+            lines.AddRange(list.Entries.Select(e=>" "+RouterAcl.Show(e)));
+            lines.Add("!");
+        }
         foreach(var p in cfg.Ports)
         {
             lines.Add(aliases.TryGetValue(p.LinkId,out var alias)?$"interface {alias}":$"! Removed cable {p.LinkId}");
@@ -185,6 +201,8 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         if(network.Gateway6.Length>0)lines.Add($" ipv6 gateway {network.Gateway6}");
         if(network.Dns.Length>0)lines.Add($" dns server {network.Dns}");
         if(network.DhcpHelper is { } helper)lines.Add($" ip helper-address {helper}");
+        if(network.AclIn is { } aclIn)lines.Add($" ip access-group {aclIn} in");
+        if(network.AclOut is { } aclOut)lines.Add($" ip access-group {aclOut} out");
     }
     internal static bool Valid(DeviceKind kind,DeviceConfig? cfg)
     {
@@ -195,8 +213,9 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
             OspfProcess.Valid(cfg.Ospf) && (kind==DeviceKind.Router || cfg.Ospf is null) &&
             Nat.Valid(cfg.NatStatics) && (kind==DeviceKind.Router || cfg.NatStatics is null) &&
+            RouterAcl.Valid(cfg.AccessLists,kind==DeviceKind.Router) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
-                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
+                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null && RouterAcl.Unbound(p.Network)) && ValidSubinterfaces(kind,p.Subinterfaces) &&
                 SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&
                 (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null) &&
                 OspfInterface.Valid(p.Ospf) && (kind==DeviceKind.Router || p.Ospf is null) &&
@@ -218,6 +237,6 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         return a is not null && a.Prefix4 is >=0 and <=32 && a.Prefix6 is >=0 and <=128 &&
             Optional(a.IPv4,AddressFamily.InterNetwork) && Optional(a.Gateway4,AddressFamily.InterNetwork) &&
             Optional(a.IPv6,AddressFamily.InterNetworkV6) && Optional(a.Gateway6,AddressFamily.InterNetworkV6) &&
-            a.Dns is not null && (a.Dns.Length==0||IpMath.Parse(a.Dns,out _)) && Addressing.ValidDhcpHelper(a.DhcpHelper);
+            a.Dns is not null && (a.Dns.Length==0||IpMath.Parse(a.Dns,out _)) && Addressing.ValidDhcpHelper(a.DhcpHelper) && RouterAcl.ValidBinding(a);
     }
 }
