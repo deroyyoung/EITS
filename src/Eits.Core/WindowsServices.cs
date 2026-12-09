@@ -180,7 +180,8 @@ public sealed partial class WindowsServices
         lab.Log(client.Name,$"Joined {d.Name} in {ou}.");
     }
     static void CheckOu(DirectoryDomain d, string ou) => Need(d.Ous.Contains(ou,StringComparer.OrdinalIgnoreCase), "OU not found.");
-    public void SignIn(Device client, string name, string password)
+    public void SignIn(Device client, string name, string password) => DomainSignIn(client, name, password, "Incorrect or disabled lab account.");
+    void DomainSignIn(Device client, string name, string password, string rejected)
     {
         // An unsuccessful credential check leaves the existing session unchanged.
         Need(client.Domain.Length > 0, "Join a domain first.");
@@ -188,26 +189,72 @@ public sealed partial class WindowsServices
         Need(Eq(d.Name, client.Domain) && d.Computers.Any(c=>c.Id==client.Id) && net.Send(client,client.Network.Dns,Traffic.Directory).Success,
             "Cannot reach a controller for this joined domain.");
         var user = d.Users.FirstOrDefault(u=>Eq(u.Name,name));
-        bool verified = false;
-        if (user?.Enabled == true && password.Length <= 128)
-        {
-            var split = user.Password.Split(':');
-            if (split.Length == 2 && split[0].Length == 32 && split[1].Length == 64)
-            {
-                try
-                {
-                    var calculated = Rfc2898DeriveBytes.Pbkdf2(password,Convert.FromHexString(split[0]),120_000,HashAlgorithmName.SHA256,32);
-                    verified = CryptographicOperations.FixedTimeEquals(calculated,Convert.FromHexString(split[1]));
-                }
-                catch (FormatException) { }
-            }
-        }
+        var verified = PasswordMatches(user, password);
         if (!verified) lab.Log(client.Name,"Rejected simulated sign-in.");
-        Need(verified,"Incorrect or disabled lab account.");
+        Need(verified,rejected);
         WorkstationAccounts.SignOut(client);
         client.SignedIn = user!.Name;
         client.DesktopSessionId = Guid.NewGuid();
         lab.Log(client.Name,$"Signed in as {user.Name}.");
+    }
+    /// <summary>Shown when server console credentials are rejected. The session is left unchanged.</summary>
+    public const string IncorrectSignIn = "The user name or password is incorrect.";
+    /// <summary>Server console sign-in. A domain controller checks its own directory and does not send traffic. A joined member server asks its domain controller, like a workstation. A local name is only the built-in administrator.</summary>
+    public void SignInConsole(Device server, string typed, string password)
+    {
+        Need(server.Kind == DeviceKind.Server && server.Online && lab.Devices.Contains(server), "Power on this simulated server to sign in.");
+        var name = ServerLogonName.Parse(typed, server);
+        if (!name.IsDomain)
+        {
+            if (!name.Account.Equals("administrator", StringComparison.OrdinalIgnoreCase) || password != WorkstationAccounts.PracticePassword)
+            {
+                RejectConsole(server);
+                return;
+            }
+            WorkstationAccounts.SignOut(server);
+            server.LocalRole = LocalPcRole.Administrator;
+            server.DesktopSessionId = Guid.NewGuid();
+            lab.Log(server.Name, $"Signed in as {server.Name}\\administrator.");
+            return;
+        }
+        if (server.Server.Directory is not { } directory)
+        {
+            if (server.Domain.Length == 0 || !name.NamesDomain(typed, server.Domain))
+            {
+                RejectConsole(server);
+                return;
+            }
+            DomainSignIn(server, name.Account, password, IncorrectSignIn);
+            return;
+        }
+        var realmOk = name.NamesDomain(typed, directory.Name);
+        var user = directory.Users.FirstOrDefault(u => Eq(u.Name, name.Account));
+        if (!realmOk || !PasswordMatches(user, password))
+        {
+            RejectConsole(server);
+            return;
+        }
+        WorkstationAccounts.SignOut(server);
+        server.SignedIn = user!.Name;
+        server.DesktopSessionId = Guid.NewGuid();
+        lab.Log(server.Name, $"Signed in as {user.Name}.");
+    }
+    void RejectConsole(Device server)
+    {
+        lab.Log(server.Name, "Rejected simulated sign-in.");
+        throw new InvalidOperationException(IncorrectSignIn);
+    }
+    static bool PasswordMatches(DirectoryUser? user, string password)
+    {
+        if (user?.Enabled != true || password.Length is 0 or > 128) return false;
+        var split = user.Password.Split(':');
+        if (split.Length != 2 || split[0].Length != 32 || split[1].Length != 64) return false;
+        try
+        {
+            var calculated = Rfc2898DeriveBytes.Pbkdf2(password, Convert.FromHexString(split[0]), 120_000, HashAlgorithmName.SHA256, 32);
+            return CryptographicOperations.FixedTimeEquals(calculated, Convert.FromHexString(split[1]));
+        }
+        catch (FormatException) { return false; }
     }
     public void SetPolicy(Device s,string name,string ou,string key,string value)
     {

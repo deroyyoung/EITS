@@ -38,6 +38,11 @@ var tests = new (string Name,Action Test)[] {
     ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
     ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
     ("a local sign-in ends the domain session",LocalSignInEndsDomainSession),
+    ("a server sign-in name selects local or domain",ServerLogonChoosesLocalOrDomain),
+    ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
+    ("joined member server console signs in domain users through its controller",MemberServerConsoleSignsInDomainUsers),
+    ("a wrong server password starts no session",ServerWrongPasswordStartsNoSession),
+    ("a wrong server password keeps the other kind of session on a DC and a member server",ServerWrongPasswordKeepsOtherSession),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -126,6 +131,11 @@ return failed>0?1:0;
 
 static void T(bool ok,string? message=null){if(!ok) throw new Exception(message??"Expected true.");}
 static void Eq<TValue>(TValue expected,TValue actual){if(!EqualityComparer<TValue>.Default.Equals(expected,actual)) throw new Exception($"Expected {expected}; got {actual}.");}
+static string Rejected(Action a)
+{
+    try{a();}catch(InvalidOperationException e){return e.Message;}
+    throw new Exception("Expected rejection.");
+}
 static void Reject(Action a)
 {
     try{a();}catch(Exception e) when(e is InvalidOperationException or InvalidDataException or JsonException or ArgumentException){return;}
@@ -1907,6 +1917,154 @@ static void FailedDomainSignInKeepsTheSession()
     Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);Eq(LocalPcRole.None,a.LocalRole);
     T(new LabShell(office).Run(a,"signin sales1 Wrong-Pass").StartsWith("ERROR:",StringComparison.Ordinal));
     Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);
+}
+static void ServerLogonChoosesLocalOrDomain()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);
+    var bare=ServerLogonName.Parse("Administrator",srv);
+    T(!bare.IsDomain);Eq("Administrator",bare.Account);Eq(srv.Name,bare.SignInTo);
+    var dot=ServerLogonName.Parse(@".\Administrator",srv);
+    T(!dot.IsDomain);Eq("Administrator",dot.Account);Eq(srv.Name,dot.SignInTo);
+    var machine=ServerLogonName.Parse(srv.Name+@"\Administrator",srv);
+    T(!machine.IsDomain);Eq("Administrator",machine.Account);Eq(srv.Name,machine.SignInTo);
+    srv.Network.IPv4="10.1.0.10";
+    new WindowsServices(lab).CreateDomain(srv,"corp.test");
+    var domain=ServerLogonName.Parse("jsmith",srv);
+    T(domain.IsDomain);Eq("jsmith",domain.Account);Eq("CORP",domain.SignInTo);
+    var netbios=ServerLogonName.Parse(@"CORP\jsmith",srv);
+    T(netbios.IsDomain);Eq("jsmith",netbios.Account);Eq("CORP",netbios.SignInTo);
+    var upn=ServerLogonName.Parse("jsmith@corp.test",srv);
+    T(upn.IsDomain);Eq("jsmith",upn.Account);Eq("corp.test",upn.SignInTo);
+    var stillLocal=ServerLogonName.Parse(@".\Administrator",srv);
+    T(!stillLocal.IsDomain);Eq(srv.Name,stillLocal.SignInTo);
+    Eq("CORP",ServerLogonName.Parse("",srv).SignInTo);
+    T(ServerLogonName.Parse("",srv).IsDomain);
+}
+static void MemberServerConsoleSignsInDomainUsers()
+{
+    var(l,a,b,svc)=Happy();
+    var m=l.Add(DeviceKind.Server,0,0);l.Connect(m,l.Find("SW01")!);
+    m.Network.IPv4="10.77.10.41";m.Network.Dns=b.Network.IPv4;
+    var shell=new LabShell(l);
+    // Before joining, a bare name is the local administrator only.
+    T(!ServerLogonName.Parse("sales1",m).IsDomain);
+    T(shell.Run(m,"signin sales1 Demo-Sales-1").StartsWith("ERROR:",StringComparison.Ordinal));
+    svc.Join(m,"corp.test");
+    var bare=ServerLogonName.Parse("sales1",m);
+    T(bare.IsDomain);Eq("CORP",bare.SignInTo);
+    Eq("CORP",ServerLogonName.Parse("",m).SignInTo);T(ServerLogonName.Parse("",m).IsDomain);
+    shell.Run(m,"signin sales1 Demo-Sales-1");
+    Eq("sales1",m.SignedIn);Eq(LocalPcRole.None,m.LocalRole);
+    var session=m.DesktopSessionId;
+    WorkstationAccounts.SignOut(m);
+    svc.SignInConsole(m,@"CORP\sales1","Demo-Sales-1");Eq("sales1",m.SignedIn);
+    WorkstationAccounts.SignOut(m);
+    svc.SignInConsole(m,"sales1@corp.test","Demo-Sales-1");Eq("sales1",m.SignedIn);
+    session=m.DesktopSessionId;
+    // Wrong password or wrong realm: the console message, and the session is unchanged.
+    var bad=Rejected(()=>svc.SignInConsole(m,"sales1","Wrong-Pass"));
+    Eq(WindowsServices.IncorrectSignIn,bad);Eq("sales1",m.SignedIn);Eq(session,m.DesktopSessionId);
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(m,@"OTHER\sales1","Demo-Sales-1")));
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(m,"sales1@other.test","Demo-Sales-1")));
+    Eq("sales1",m.SignedIn);Eq(session,m.DesktopSessionId);
+    // The local administrator still works on a joined member server.
+    Eq($@"Signed in as {m.Name}\administrator.",shell.Run(m,"signin-local administrator "+WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Administrator,m.LocalRole);Eq("",m.SignedIn);
+    // Unreachable controller: the reason is reported, not a password error.
+    l.Find("SW01")!.Online=false;
+    var down=Rejected(()=>svc.SignInConsole(m,"sales1","Demo-Sales-1"));
+    T(down!=WindowsServices.IncorrectSignIn);Eq(LocalPcRole.Administrator,m.LocalRole);
+}
+static void ServerConsoleSignsInLocalAndDomain()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";
+    var shell=new LabShell(lab);
+    var svc=new WindowsServices(lab);
+    Eq($@"Signed in as {srv.Name}\administrator.",shell.Run(srv,"signin-local administrator "+WorkstationAccounts.PracticePassword));
+    Eq(LocalPcRole.Administrator,srv.LocalRole);Eq("",srv.SignedIn);
+    Eq(srv.Name+@"\administrator",shell.Run(srv,"whoami"));
+    WorkstationAccounts.SignOut(srv);
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    Eq(LocalPcRole.Administrator,srv.LocalRole);Eq("",srv.SignedIn);
+    svc.CreateDomain(srv,"corp.test");
+    svc.AddUser(srv,"admin1","Users","Admin-123!");
+    svc.AddGroup(srv,WindowsRights.DomainAdmins);
+    svc.AddMember(srv,WindowsRights.DomainAdmins,"admin1");
+    Eq(@"Signed in as CORP\admin1.",shell.Run(srv,@"signin CORP\admin1 Admin-123!"));
+    Eq("admin1",srv.SignedIn);Eq(LocalPcRole.None,srv.LocalRole);Eq("",srv.Domain);
+    Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,srv));
+    Eq(@"CORP\admin1",shell.Run(srv,"whoami"));
+    WorkstationAccounts.SignOut(srv);
+    svc.SignInConsole(srv,"admin1@corp.test","Admin-123!");
+    Eq("admin1",srv.SignedIn);Eq(SessionTier.Administrator,WindowsRights.TierOf(lab,srv));
+}
+static void ServerWrongPasswordKeepsOtherSession()
+{
+    // Domain controller: a wrong local password keeps a domain session, and a wrong domain password keeps a local one.
+    var lab=new LabState();
+    var dc=lab.Add(DeviceKind.Server,0,0);dc.Network.IPv4="10.1.0.10";
+    var svc=new WindowsServices(lab);var shell=new LabShell(lab);
+    svc.CreateDomain(dc,"corp.test");
+    svc.AddUser(dc,"admin1","Users","Admin-123!");
+    svc.SignInConsole(dc,@"CORP\admin1","Admin-123!");
+    var session=dc.DesktopSessionId;
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(dc,@".\Administrator","Wrong-Pass")));
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(dc,"signin-local administrator Wrong-Pass"));
+    Eq("admin1",dc.SignedIn);Eq(LocalPcRole.None,dc.LocalRole);Eq(session,dc.DesktopSessionId);
+    svc.SignInConsole(dc,@".\Administrator",WorkstationAccounts.PracticePassword);
+    session=dc.DesktopSessionId;
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(dc,"admin1@corp.test","Wrong-Pass")));
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(dc,@"CORP\nobody","Admin-123!")));
+    Eq("",dc.SignedIn);Eq(LocalPcRole.Administrator,dc.LocalRole);Eq(session,dc.DesktopSessionId);
+
+    // Joined member server: no session is started from signed out, and a domain session survives a wrong local password.
+    var(l,_,b,msvc)=Happy();
+    var m=l.Add(DeviceKind.Server,0,0);l.Connect(m,l.Find("SW01")!);
+    m.Network.IPv4="10.77.10.41";m.Network.Dns=b.Network.IPv4;
+    msvc.Join(m,"corp.test");
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>msvc.SignInConsole(m,"sales1","Wrong-Pass")));
+    Eq(Guid.Empty,m.DesktopSessionId);Eq("",m.SignedIn);Eq(LocalPcRole.None,m.LocalRole);
+    msvc.SignInConsole(m,@"CORP\sales1","Demo-Sales-1");
+    session=m.DesktopSessionId;
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>msvc.SignInConsole(m,@".\Administrator","Wrong-Pass")));
+    Eq("sales1",m.SignedIn);Eq(LocalPcRole.None,m.LocalRole);Eq(session,m.DesktopSessionId);
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>msvc.SignInConsole(m,"sales1@corp.test","Wrong-Pass")));
+    Eq("sales1",m.SignedIn);Eq(LocalPcRole.None,m.LocalRole);Eq(session,m.DesktopSessionId);
+    var text=string.Join("|",lab.Events.Concat(l.Events).Select(e=>e.Message));
+    T(!text.Contains("Wrong-Pass"));
+}
+static void ServerWrongPasswordStartsNoSession()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";
+    var shell=new LabShell(lab);
+    var svc=new WindowsServices(lab);
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(srv,"signin-local administrator Wrong-Pass"));
+    Eq(Guid.Empty,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);Eq("",srv.SignedIn);
+    svc.SignInConsole(srv,@".\Administrator",WorkstationAccounts.PracticePassword);
+    var local=srv.DesktopSessionId;
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(srv,"signin-local administrator Wrong-Pass"));
+    Eq(local,srv.DesktopSessionId);Eq(LocalPcRole.Administrator,srv.LocalRole);Eq("",srv.SignedIn);
+    svc.CreateDomain(srv,"corp.test");
+    svc.AddUser(srv,"admin1","Users","Admin-123!");
+    svc.AddUser(srv,"std1","Users","Standard-1!");
+    svc.AddGroup(srv,WindowsRights.DomainAdmins);
+    svc.AddMember(srv,WindowsRights.DomainAdmins,"admin1");
+    svc.SignInConsole(srv,@"CORP\admin1","Admin-123!");
+    var domain=srv.DesktopSessionId;
+    try { svc.SignInConsole(srv,@"CORP\admin1","Wrong-Pass"); throw new Exception("Wrong password was accepted."); }
+    catch(InvalidOperationException ex) { Eq(WindowsServices.IncorrectSignIn,ex.Message); }
+    Eq("admin1",srv.SignedIn);Eq(domain,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(srv,"signin admin1@elsewhere.test Admin-123!"));
+    Eq("admin1",srv.SignedIn);Eq(domain,srv.DesktopSessionId);
+    svc.SetAccountEnabled(srv,"std1",false);
+    Eq("ERROR: "+WindowsServices.IncorrectSignIn,shell.Run(srv,"signin CORP\\std1 Standard-1!"));
+    Eq("admin1",srv.SignedIn);Eq(domain,srv.DesktopSessionId);
+    var text=string.Join("|",lab.Events.Select(e=>e.Message));
+    T(!text.Contains("Wrong-Pass"));T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));
+    T(!text.Contains(WorkstationAccounts.PracticePassword));
 }
 static void LocalSignInEndsDomainSession()
 {

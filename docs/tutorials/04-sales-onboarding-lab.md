@@ -13,7 +13,7 @@ Onboard a new Sales employee: a domain, an account, an address for the PC, a sig
 You can do most steps in three places: the **server desktop** (closest to real Windows), the **inspector → Server / PC** tab, or the **Console** with SRV01 or PC01 selected. Console commands are given for each step because they are the quickest to check.
 
 1. Click **Grade**. **Expected:** `0 / 6`.
-2. **Promote SRV01.** Double-click **SRV01** → Server Manager → **Dashboard** → expand **Add roles** → under *Add Active Directory Domain Services (new lab domain)* type `corp.test` → **Promote server**.
+2. **Promote SRV01.** Double-click **SRV01**, sign in as `.\Administrator` / `Practice123!` (**Send Ctrl+Alt+Del** → **Administrator**) → Server Manager → **Dashboard** → expand **Add roles** → under *Add Active Directory Domain Services (new lab domain)* type `corp.test` → **Promote server**.
    Console alternative: select SRV01, run `domain new corp.test`. **Expected:** `Domain corp.test ready.` Promotion also turns on DNS and adds records for `corp.test` and `SRV01.corp.test`.
 3. **Create the OU, user and group.** **Start → Active Directory** (shown after promotion) → **New organizational unit** `Sales`; **New user** `sales1` in OU `Sales` with an invented password of 6–128 characters; **New group** `SalesStaff`; select sales1 → **Add to group…** `SalesStaff`.
    Console: `ou add Sales`, `user add sales1 Sales <password>`, `group add SalesStaff`, `group member SalesStaff sales1`. The console hides the password line in its transcript.

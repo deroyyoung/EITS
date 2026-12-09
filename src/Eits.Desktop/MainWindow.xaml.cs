@@ -1042,6 +1042,7 @@ public partial class MainWindow : Window
         savedRevision=lab.Revision;
         SmokeServiceDeskLab();
         SmokeServerWorkspace();
+        SmokeServerWrongPassword();
         SmokeSwitchWorkspace();
         SmokeWorkspaceMinimize();
         SmokeFirewallWorkspace();
@@ -1282,6 +1283,18 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("Server workspace did not update the same lab as the inspector.");
     }
 
+    void SmokeServerWrongPassword()
+    {
+        var project=new LabState();
+        var dc=project.Add(DeviceKind.Server,100,100);dc.Network.IPv4="10.77.30.10";
+        var svc=new WindowsServices(project);
+        svc.CreateDomain(dc,"corp.test");
+        svc.AddUser(dc,"admin1","Users","Admin-123!");
+        svc.SignInConsole(dc,@"CORP\admin1","Admin-123!");
+        var desktop=new ServerWindow(project,dc);
+        try { desktop.SmokeWrongPasswordKeepsSession(@"CORP\admin1"); }
+        finally { desktop.Close(); }
+    }
     void SmokeSwitchWorkspace()
     {
         var project=new LabState();

@@ -240,5 +240,45 @@
         <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Style="{StaticResource TaskButton}" Margin="0"/>
       </DockPanel>
     </Border>
+    <Border x:Name="ServerLock" Grid.RowSpan="4" Background="{StaticResource WorkspaceBlue}">
+      <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource Panel}" Padding="12,8">
+          <DockPanel>
+            <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Text}" Text="Windows Server 2022 (simulated)"/>
+            <Button x:Name="SendSecureAttention" DockPanel.Dock="Right" Content="Send Ctrl+Alt+Del"
+                    Click="SendSecureAttentionClick" ToolTip="Simulation only. This does not press Ctrl+Alt+Del on your computer."
+                    AutomationProperties.Name="Send Ctrl+Alt+Del"/>
+          </DockPanel>
+        </Border>
+        <StackPanel x:Name="LockPrompt" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
+          <TextBlock Text="Locked" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <TextBlock TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0" Foreground="{StaticResource Muted}"
+                     Text="This simulated server is locked. Send Ctrl+Alt+Del is a button in EITS. It does not send that shortcut to Windows."/>
+        </StackPanel>
+        <Grid x:Name="ServerSignIn" Visibility="Collapsed" Margin="24">
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360">
+            <TextBlock Text="Other user" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock x:Name="ServerSignInHint" Margin="0,8,0,16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" TextAlignment="Center"
+                       Text="Sign in with .\Administrator, the server name, a domain name, or a user@domain name. This is simulated."/>
+            <TextBlock Text="User name" Foreground="{StaticResource Muted}"/>
+            <TextBox x:Name="ServerUser" Margin="0,4,0,10" TextChanged="ServerUserChanged" AutomationProperties.Name="Server user name"/>
+            <TextBlock Text="Password" Foreground="{StaticResource Muted}"/>
+            <PasswordBox x:Name="ServerPassword" Margin="0,4,0,8" Background="{StaticResource Raised}" Foreground="{StaticResource Text}"
+                         BorderBrush="{StaticResource Stroke}" AutomationProperties.Name="Server password"/>
+            <TextBlock x:Name="ServerSignInTo" Margin="0,0,0,12" Foreground="{StaticResource Accent}" Text="Sign in to: "/>
+            <Button x:Name="ServerSignInButton" Content="Sign in" Click="ServerSignInClick" HorizontalAlignment="Stretch"
+                    AutomationProperties.Name="Sign in to the simulated server"/>
+            <TextBlock x:Name="ServerSignInError" Margin="0,10,0,0" Foreground="{StaticResource Accent}" TextWrapping="Wrap"
+                       AutomationProperties.LiveSetting="Assertive"/>
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Left">
+            <Button x:Name="AdministratorTile" Content="Administrator" Margin="0,0,8,0" Click="AdministratorTileClick"
+                    Style="{StaticResource TaskButton}" AutomationProperties.Name="Administrator"/>
+            <Button x:Name="OtherUserTile" Content="Other user" Click="OtherUserTileClick" Style="{StaticResource TaskButton}"
+                    AutomationProperties.Name="Other user"/>
+          </StackPanel>
+        </Grid>
+      </DockPanel>
+    </Border>
   </Grid>
 </Window>

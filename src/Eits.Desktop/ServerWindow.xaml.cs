@@ -275,9 +275,94 @@ public partial class ServerWindow : Window
         Transcript.AppendText(Environment.NewLine+text);Transcript.ScrollToEnd();
     }
 
+    // Host button only. EITS does not register a Ctrl+Alt+Del hook on the real Windows desktop.
+    void SendSecureAttentionClick(object sender,RoutedEventArgs e)
+    {
+        LockPrompt.Visibility=Visibility.Collapsed;
+        ServerSignIn.Visibility=Visibility.Visible;
+        RefreshSignInHint();
+        ServerUser.Focus();
+    }
+    void ServerUserChanged(object sender,TextChangedEventArgs e)=>RefreshSignInHint();
+    void RefreshSignInHint()
+    {
+        var parsed=ServerLogonName.Parse(ServerUser.Text,server);
+        var target=parsed.SignInTo.Length==0?server.Name:parsed.SignInTo;
+        ServerSignInTo.Text="Sign in to: "+target;
+    }
+    void AdministratorTileClick(object sender,RoutedEventArgs e)
+    {
+        ServerUser.Text=@".\Administrator";
+        ServerPassword.Password="";
+        ServerSignInError.Text="";
+        ServerPassword.Focus();
+    }
+    void OtherUserTileClick(object sender,RoutedEventArgs e)
+    {
+        ServerUser.Text="";
+        ServerPassword.Password="";
+        ServerSignInError.Text="";
+        ServerUser.Focus();
+    }
+    void ServerSignInClick(object sender,RoutedEventArgs e)
+    {
+        try
+        {
+            services.SignInConsole(server,ServerUser.Text,ServerPassword.Password);
+            ServerPassword.Password="";
+            ServerLock.Visibility=Visibility.Collapsed;
+            Refresh(true);
+        }
+        catch(InvalidOperationException ex)
+        {
+            ServerSignInError.Text=ex.Message;
+            ServerPassword.Password="";
+        }
+    }
+    // A window opens locked even when the server already has a session. A wrong password from that lock screen,
+    // for a local or a domain name, must clear the password box and keep the existing session exactly as it was.
+    internal void SmokeWrongPasswordKeepsSession(string domainUser)
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var session=server.DesktopSessionId;var signedIn=server.SignedIn;var role=server.LocalRole;
+        if(session==Guid.Empty||ServerLock.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("The wrong-password smoke needs a locked server with a session.");
+        Click(SendSecureAttention);
+        foreach(var (tile,user) in new[]{(OtherUserTile,domainUser),(AdministratorTile,@".\Administrator")})
+        {
+            Click(tile);
+            if(tile==OtherUserTile)ServerUser.Text=domainUser;
+            if(ServerUser.Text!=user)throw new InvalidOperationException($"The sign-in screen did not select {user}.");
+            ServerPassword.Password="not-the-password";
+            Click(ServerSignInButton);
+            if(ServerPassword.Password.Length!=0||ServerSignInError.Text!=WindowsServices.IncorrectSignIn
+                ||ServerLock.Visibility!=Visibility.Visible||ServerSignIn.Visibility!=Visibility.Visible)
+                throw new InvalidOperationException($"A wrong password for {user} left the password box filled or left the sign-in screen.");
+            if(server.DesktopSessionId!=session||server.SignedIn!=signedIn||server.LocalRole!=role)
+                throw new InvalidOperationException($"A wrong password for {user} changed the existing server session.");
+        }
+    }
     internal void Smoke()
     {
         static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(ServerLock.Visibility!=Visibility.Visible||SendSecureAttention.Content as string!="Send Ctrl+Alt+Del")
+            throw new InvalidOperationException("The server lock screen did not offer Send Ctrl+Alt+Del.");
+        Click(SendSecureAttention);
+        if(ServerSignIn.Visibility!=Visibility.Visible||LockPrompt.Visibility!=Visibility.Collapsed)
+            throw new InvalidOperationException("Send Ctrl+Alt+Del did not open server sign-in.");
+        Click(AdministratorTile);
+        if(ServerUser.Text!=@".\Administrator"||!ServerSignInTo.Text.EndsWith(server.Name,StringComparison.Ordinal))
+            throw new InvalidOperationException("The Administrator tile did not select the local account.");
+        ServerPassword.Password="not-the-password";
+        Click(ServerSignInButton);
+        if(ServerLock.Visibility!=Visibility.Visible||ServerSignIn.Visibility!=Visibility.Visible
+            ||ServerSignInError.Text!=WindowsServices.IncorrectSignIn||ServerPassword.Password.Length!=0
+            ||server.LocalRole!=LocalPcRole.None||server.SignedIn.Length!=0||server.DesktopSessionId!=Guid.Empty)
+            throw new InvalidOperationException("A wrong server password changed the session or left the sign-in screen.");
+        ServerPassword.Password=WorkstationAccounts.PracticePassword;
+        Click(ServerSignInButton);
+        if(ServerLock.Visibility!=Visibility.Collapsed||server.LocalRole!=LocalPcRole.Administrator||server.SignedIn.Length!=0)
+            throw new InvalidOperationException("Local administrator sign-in did not open the server desktop.");
         if(!Overview.Text.Contains(server.Network.IPv4,StringComparison.Ordinal) || !Overview.Text.Contains("Active Directory",StringComparison.Ordinal))
             throw new InvalidOperationException("Server dashboard is missing addressing and roles.");
         if(DesktopSurface.Visibility!=Visibility.Visible || WorkspaceTabs.Visibility!=Visibility.Collapsed)

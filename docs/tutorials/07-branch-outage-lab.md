@@ -37,7 +37,7 @@ After this, `ipconfig /renew` on PC01 gives `DHCP lease: 10.66.10.100`, and Grad
 <details>
 <summary>Root cause 2 and fix</summary>
 
-`nslookup` fails with `No unique simulated DNS server at that address.` `ipconfig /all` shows DNS `10.66.20.99`, which came from the DHCP scope. The change record says DNS is `10.66.20.10`. Fix the scope on **SRV01** (server desktop **DHCP** tab, or Console `dhcp scope 10.66.10.100 10.66.10.119 24 10.66.10.1 10.66.20.10`), then renew PC01.
+`nslookup` fails with `No unique simulated DNS server at that address.` `ipconfig /all` shows DNS `10.66.20.99`, which came from the DHCP scope. The change record says DNS is `10.66.20.10`. Fix the scope on **SRV01** (server desktop **DHCP** tab after signing in as `.\Administrator` / `Practice123!`, or Console `dhcp scope 10.66.10.100 10.66.10.119 24 10.66.10.1 10.66.20.10`), then renew PC01.
 </details>
 
 5. Retest: PC01 resolves and opens `http://support.corp.test/`; PC02 still works; PC03 still cannot reach the portal (`FW01 blocked Http`). Do not change firewall rules or static routes.

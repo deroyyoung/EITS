@@ -213,7 +213,7 @@ Most devices have their own window. Double-click a device card to open it (or se
 
 ## Part 12: Open the server
 
-33. Double-click **SRV01**.
+33. Double-click **SRV01**. The window opens locked: click **Send Ctrl+Alt+Del** → **Administrator**, type `Practice123!` and click **Sign in**.
     - **Expected:** a **Server desktop** window. **Start → Server Manager** (or the Server Manager button on the taskbar) opens the dashboard with **Active Directory**, **DNS Server**, **DHCP Server** and **File and Storage Services** tiles.
 34. Look around **Dashboard**, **DNS**, **DHCP**, **File Shares** and **Events**. In this lab SRV01 has no roles yet; later labs use them. Close the window without changing anything.
 
