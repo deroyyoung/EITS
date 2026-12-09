@@ -84,7 +84,11 @@ Each row is a learner file that the test builds and grades.
 
 ## Hints
 
-The Guided file has five hints: open Address Plan first; ping the printer and read the ARP error; compare `ipconfig` with the plan; work out PC03's subnet; recheck after each fix and leave the printer alone. **No Hints** files contain no hint text.
+The shipped file is a **Guided** export with five hints: open Address Plan first; ping the printer and read the ARP error; compare `ipconfig` with the plan; work out PC03's subnet; recheck after each fix and leave the printer alone.
+
+Choosing **No Hints** in the hint selector only hides them; the hint text is still in the file. For a class with no hint text at all, open your master in Lab Builder and use **Export without hints**. That writes a separate learner file without the hints. Hand that out instead. Both files grade the same way.
+
+Learners are told to copy the file and work in the copy, because EITS has no **Save As** and **Save** overwrites the opened file. Mark the copy they hand in.
 
 ## Resetting
 

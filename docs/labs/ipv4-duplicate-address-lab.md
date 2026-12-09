@@ -1,6 +1,10 @@
 # Classroom lab: IPv4 addressing and a duplicate address
 
-**Lab file:** [ipv4-duplicate-address.eits.json](ipv4-duplicate-address.eits.json). Open it, then choose **No Hints** or **Guided** in Lab Builder. Background reading: [Address Plan](../user-guide/troubleshooting-tools.md#address-plan), [free build A](../tutorials/08-free-build.md) and [Tutorial 01](../tutorials/01-routing-lab.md) (gateways).
+**Lab file:** [ipv4-duplicate-address.eits.json](ipv4-duplicate-address.eits.json).
+
+**Before you start, make a working copy.** EITS has no **Save As**: **Save** overwrites the file you opened. In File Explorer, copy the lab file to a new name, for example `ipv4-duplicate-address-yourname.eits.json`, and open only that copy. Keep the original untouched so you can start again.
+
+Then choose **No Hints** or **Guided** in the hint selector. Both grade the same way. **No Hints** only hides the hints: this file contains five, and **Guided** reveals them one at a time. If your instructor wants a lab with no hint text at all, they hand out a separate file exported with **Export without hints**, which leaves the hints out of the file. Background reading: [Address Plan](../user-guide/troubleshooting-tools.md#address-plan), [free build A](../tutorials/08-free-build.md) and [Tutorial 01](../tutorials/01-routing-lab.md) (gateways).
 
 **Time:** about 30 minutes. Everything is simulated inside EITS. No packets reach your real network.
 
@@ -69,13 +73,13 @@ Answer in one or two sentences each:
 1. Fix each PC according to the address plan. Change only the PC that has the fault.
 2. Rerun **Address Plan**. It should show no warnings.
 3. Rerun every ping from step 2. Each should pass.
-4. Click **Grade**, then save the lab and reopen it. The fixes should still be there.
+4. Click **Grade**, then **Save** your working copy, close it and reopen it. The fixes should still be there.
 
 ## Hand in
 
 - Your table from step 2 and your answers from step 3.
 - The **Address Plan** warnings before your fix, and the empty list after it.
-- Your saved lab file.
+- Your saved working copy, not the original lab file.
 
 ## How this works on real Windows
 
