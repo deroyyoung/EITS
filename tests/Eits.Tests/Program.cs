@@ -85,6 +85,9 @@ var tests = new (string Name,Action Test)[] {
     ("port security settings save, reopen, reload from startup-config and reject bad lab files",PortSecurityPersistence),
     ("lab clock and NTP sync routers through the simulated path, fail closed and save only settings and lab time",NtpChain),
     ("clock set, NTP commands and malformed NTP or lab time in lab files are rejected",NtpRejects),
+    ("routers send Syslog one way to lab servers with their own clock, filter by trap level and report drops",SyslogDelivery),
+    ("Syslog settings and collected messages save, reload from startup-config and reject malformed lab files",SyslogPersistence),
+    ("Syslog crosses OSPF-learned routes, leaving router ospf mode logs CONFIG_I, and a collector behind static NAT sees the translated source",SyslogOverOspfAndNat),
     ("NTP syncs over OSPF-learned routes; running-config, reload and save/reopen keep OSPF and NTP together",NtpOverOspf),
     ("tracert shows per-hop time exceeded, unreachable reports and timeouts",TracertHops),
     ("tracert handles firewalls and routing loops",TracertFirewallAndLoop),
@@ -3642,6 +3645,176 @@ static void NtpRejects()
     Reject(()=>Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": \"soon\"")));
     Reject(()=>Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": null")));
     Eq(new DateTimeOffset(2026,1,5,4,0,0,TimeSpan.Zero),Persistence.Decode(good.Replace("\"LabTime\": \"2026-01-05T09:00:00+00:00\"","\"LabTime\": \"2026-01-05T09:00:00+05:00\"")).LabTime);
+}
+static (LabState Lab,Device R1,Device R2,Device R3,Device Srv) SyslogLab()
+{
+    var lab=new LabState();lab.Clock.Timer=new FakeTime();
+    var r1=lab.Add(DeviceKind.Router,100,100);var r2=lab.Add(DeviceKind.Router,300,100);var r3=lab.Add(DeviceKind.Router,500,100);
+    var srv=lab.Add(DeviceKind.Server,100,300);
+    lab.Connect(r1,srv);lab.Connect(r1,r2);lab.Connect(r2,r3);
+    // The server has no gateway, so nothing it sends can reach R2: Syslog must still arrive, since it is one way.
+    srv.Network=new(){IPv4="10.0.1.10",Prefix4=24};
+    Ios(lab,r1,"configure terminal","interface Gi0/0","ip address 10.0.1.1 255.255.255.0","interface Gi0/1","ip address 10.0.12.1 255.255.255.0");
+    Ios(lab,r2,"configure terminal","interface Gi0/0","ip address 10.0.12.2 255.255.255.0","interface Gi0/1","ip address 10.0.23.2 255.255.255.0","exit","ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    Ios(lab,r3,"configure terminal","interface Gi0/0","ip address 10.0.23.3 255.255.255.0");
+    return (lab,r1,r2,r3,srv);
+}
+static void SyslogOverOspfAndNat()
+{
+    var (lab,r1,r2,_,srv)=SyslogLab();var log=new Syslog(lab);
+    Ios(lab,r2,"configure terminal","no ip route 10.0.1.0 255.255.255.0 10.0.12.1","logging host 10.0.1.10","end");
+    Eq(0,log.Collected(srv).Count); // No route yet: dropped and counted.
+    T(Ios(lab,r2,"show logging").Contains("1 message lines dropped"));
+    Ios(lab,r1,"configure terminal","router ospf 1","network 10.0.0.0 0.255.255.255 area 0","passive-interface Gi0/0","end");
+    // Leaving router ospf mode with end is a console configuration, sent over the route OSPF just learned.
+    Ios(lab,r2,"configure terminal","router ospf 1","network 10.0.12.0 0.0.0.255 area 0","end");
+    T(Ios(lab,r2,"show ip route").Contains("O  10.0.1.0/24"));
+    var seen=log.Collected(srv).Single();
+    Eq("10.0.12.2",seen.Address);Eq("%SYS-5-CONFIG_I: Configured from console by console",Syslog.Body(seen));
+    // exit from router ospf mode stays in configuration mode, so nothing more is logged until it leaves.
+    Ios(lab,r2,"configure terminal","router ospf 1","exit");
+    Eq(1,log.Collected(srv).Count);
+    // R1 translates R2's address on the way to the collector; the collector records what arrives.
+    Ios(lab,r1,"configure terminal","interface Gi0/1","ip nat inside","interface Gi0/0","ip nat outside","exit","ip nat inside source static 10.0.12.2 10.0.1.50","end");
+    Ios(lab,r2,"configure terminal","end");
+    var translated=log.Collected(srv)[^1];
+    Eq(2,log.Collected(srv).Count);Eq("10.0.1.50",translated.Address);Eq("RTR02",translated.Host);
+    var back=Persistence.Decode(Persistence.Encode(lab));Eq(Persistence.Encode(lab),Persistence.Encode(back));
+    Eq("10.0.1.50",new Syslog(back).Collected(back.Find(srv.Name)!)[^1].Address);
+}
+static void SyslogDelivery()
+{
+    var (lab,r1,r2,r3,srv)=SyslogLab();var log=new Syslog(lab);
+    Eq(0,log.Collected(srv).Count);
+    T(!new NetworkEngine(lab).Send(r2,"10.0.1.10").Success);
+    Ios(lab,r2,"configure terminal","logging host 10.0.1.10","end");
+    var first=log.Collected(srv).Single();
+    Eq("RTR02",first.Host);Eq("10.0.12.2",first.Address);Eq(5,first.Severity);T(!first.Synchronized);
+    Eq("*Jan 5 09:00:00.000  RTR02 (10.0.12.2)  %SYS-5-CONFIG_I: Configured from console by console",first.ToString());
+    // Trap warnings (4): an administrative shutdown (5) stays in the local buffer; a link coming up (3) is sent.
+    Ios(lab,r2,"configure terminal","logging trap warnings","interface Gi0/1","shutdown");
+    Eq(1,log.Collected(srv).Count);
+    Ios(lab,r2,"configure terminal","interface Gi0/1","no shutdown");
+    Eq("%LINK-3-UPDOWN: Interface GigabitEthernet0/1, changed state to up",Syslog.Body(log.Collected(srv)[^1]));
+    Eq(2,log.Collected(srv).Count);
+    var shown=Ios(lab,r2,"show logging");
+    T(shown.Contains("Trap logging: level warnings, 2 message lines logged")&&shown.Contains("%LINK-5-CHANGED: Interface GigabitEthernet0/1, changed state to administratively down"),shown);
+    // After NTP synchronizes R2, its messages carry R1's clock without the * mark.
+    Ios(lab,r1,"clock set 12:00:00 1 June 2026","configure terminal","ntp master 4");
+    Ios(lab,r2,"configure terminal","ntp server 10.0.12.1","logging trap 7","end");
+    var synced=log.Collected(srv)[^1];T(synced.Synchronized);
+    Eq("Jun 1 12:00:00.000",Syslog.Stamp(synced.Time,synced.Synchronized));
+    // Failures: no device at the address, a router that is not a collector, and a lost route are each counted and explained.
+    Ios(lab,r2,"configure terminal","logging host 10.0.1.99","logging host 10.0.12.1","no ip route 10.0.1.0 255.255.255.0 10.0.12.1","end");
+    shown=Ios(lab,r2,"show logging");
+    T(shown.Contains("Logging to 10.0.12.1 (udp port 514), 0 message lines logged, 1 message lines dropped")&&shown.Contains("RTR01 does not run a Syslog collector."),shown);
+    T(shown.Contains("Logging to 10.0.1.10 (udp port 514), 3 message lines logged, 1 message lines dropped")&&shown.Contains("EITS: last drop: RTR02 has no usable IPv4 address or route."),shown);
+    // The clock set message records the old and new times.
+    Ios(lab,r2,"configure terminal","ip route 10.0.1.0 255.255.255.0 10.0.12.1");
+    Ios(lab,r3,"configure terminal","ip route 10.0.1.0 255.255.255.0 10.0.23.2","logging host 10.0.1.10","end");
+    Ios(lab,r3,"clock set 08:00:00 2 Jan 2026");
+    var update=log.Collected(srv)[^1];
+    Eq("RTR03 (10.0.23.3)  %SYS-6-CLOCKUPDATE: System clock has been updated from 09:00:00 UTC Mon Jan 5 2026 to 08:00:00 UTC Fri Jan 2 2026, configured from console by console.",
+        update.ToString()[(update.ToString().IndexOf("RTR03"))..]);
+    // Each message is stamped with its sender's clock: R3's new time, not the lab time.
+    Eq("*Jan 2 08:00:00.000",Syslog.Stamp(update.Time,update.Synchronized));
+    var before=log.Collected(srv).Count;
+    // An offline router sends nothing, and the server console lists what it collected, newest first.
+    var r3cli=new RouterConsole(lab,r3);T(r3cli.Execute("enable").Succeeded);T(r3cli.Execute("configure terminal").Succeeded);
+    r3.Online=false;T(!r3cli.Execute("end").Succeeded);Eq(before,log.Collected(srv).Count);r3.Online=true;
+    var shell=new LabShell(lab);
+    var listed=shell.Run(srv,"syslog");
+    T(listed.StartsWith("*Jan 2 08:00:00.000  RTR03 (10.0.23.3)  %SYS-6-CLOCKUPDATE")&&listed.Contains("Jun 1 12:00:00.000  RTR02 (10.0.12.2)  %SYS-5-CONFIG_I"),listed);
+    T(shell.Run(r1,"syslog").StartsWith("Select a lab server"));
+    // Collectors keep at most the newest 300 messages.
+    Ios(lab,r2,"configure terminal","no logging host 10.0.1.99","no logging host 10.0.12.1","end");
+    var cli=new RouterConsole(lab,r2);cli.Execute("enable");
+    for(int i=0;i<310;i++){cli.Execute("configure terminal");cli.Execute("end");}
+    Eq(Syslog.MaxCollected,lab.Syslog!.Count);
+    // The 300-message limit is shared by the lab: a busy collector pushes out another collector's older messages.
+    Eq(0,log.Collected(srv).Count(m=>m.Host=="RTR03"));
+    Eq(Syslog.MaxCollected,log.Collected(srv).Count);
+    Eq(Syslog.BufferLines,Ios(lab,r2,"show logging").Split('\n').Count(l=>l.Contains("%SYS-5-CONFIG_I")));
+}
+static void SyslogPersistence()
+{
+    var (lab,r1,r2,_,srv)=SyslogLab();
+    Ios(lab,r2,"configure terminal","logging host 10.0.1.10","logging trap notifications","end");
+    var running=Ios(lab,r2,"show running-config");
+    T(running.Contains("logging trap notifications\nlogging host 10.0.1.10"),running);
+    Ios(lab,r2,"copy running-config startup-config","configure terminal","no logging host 10.0.1.10","no logging trap","end");
+    T(r2.Logging is null);
+    Ios(lab,r2,"reload confirm");
+    Eq(5,r2.Logging!.Trap);
+    Eq("%SYS-5-RESTART: System restarted --",Syslog.Body(new Syslog(lab).Collected(srv)[^1]));
+    T(Ios(lab,r2,"show logging").EndsWith("Log Buffer (50 lines):\n*Jan 5 09:00:00.000: %SYS-5-RESTART: System restarted --"),Ios(lab,r2,"show logging"));
+    // Turning the router off and on empties its buffer too, but not what the collector already has.
+    var kept=new Syslog(lab).Collected(srv).Count;
+    r2.Online=false;r2.Online=true;
+    T(Ios(lab,r2,"show logging").EndsWith("Log Buffer (50 lines):"));
+    Eq(kept,new Syslog(lab).Collected(srv).Count);
+    var count=new Syslog(lab).Collected(srv).Count;
+    var reopened=Persistence.Decode(Persistence.Encode(lab));
+    Eq(count,new Syslog(reopened).Collected(reopened.Get(srv.Id)).Count);
+    Eq("10.0.1.10",reopened.Get(r2.Id).Logging!.Hosts.Single());
+    T(Ios(reopened,reopened.Get(r2.Id),"show logging").EndsWith("Log Buffer (50 lines):"));
+    // A deleted collector leaves messages that still open but are never listed.
+    var orphan=Persistence.Decode(Persistence.Encode(lab));orphan.Devices.RemoveAll(d=>d.Id==srv.Id);orphan.Links.RemoveAll(l=>l.Has(srv.Id));
+    Eq(count,Persistence.Decode(Persistence.Encode(orphan)).Syslog!.Count);
+
+    // A second collector keeps its own messages within the shared limit.
+    {
+        var (two,t1,t2,_,s1)=SyslogLab();
+        var s2=two.Add(DeviceKind.Server,300,300);two.Connect(t1,s2);s2.Network=new(){IPv4="10.0.4.10",Prefix4=24};
+        Ios(two,t1,"configure terminal","interface Gi0/2","ip address 10.0.4.1 255.255.255.0");
+        Ios(two,t2,"configure terminal","ip route 10.0.4.0 255.255.255.0 10.0.12.1","logging host 10.0.1.10","logging host 10.0.4.10","end");
+        var both=new Syslog(two);
+        Eq(1,both.Collected(s1).Count);Eq(1,both.Collected(s2).Count);
+        Eq(both.Collected(s1)[0] with {Collector=s2.Id},both.Collected(s2)[0]);
+        var t2cli=new RouterConsole(two,t2);t2cli.Execute("enable");
+        for(int i=0;i<200;i++){t2cli.Execute("configure terminal");t2cli.Execute("end");}
+        Eq(Syslog.MaxCollected,two.Syslog!.Count);Eq(150,both.Collected(s1).Count);Eq(150,both.Collected(s2).Count);
+        var reopenedTwo=Persistence.Decode(Persistence.Encode(two));
+        Eq(150,new Syslog(reopenedTwo).Collected(reopenedTwo.Get(s2.Id)).Count);
+    }
+    // A legacy router name with a control character opens, logs, saves and reopens; the message shows it as '?'.
+    {
+        var (legacy,_,l2,_,ls)=SyslogLab();
+        var text=Persistence.Encode(legacy).Replace("\"Name\": \"RTR02\"","\"Name\": \"RTR\\u000702\"");
+        var opened=Persistence.Decode(text);var o2=opened.Get(l2.Id);
+        Eq("RTR\u000702",o2.Name);
+        Ios(opened,o2,"configure terminal","logging host 10.0.1.10","end");
+        var again=Persistence.Decode(Persistence.Encode(opened));
+        Eq("RTR?02",new Syslog(again).Collected(again.Get(ls.Id)).Single().Host);
+    }
+    var cli=new RouterConsole(lab,r1);cli.Execute("enable");cli.Execute("configure terminal");
+    foreach(var bad in new[]{"logging host 224.0.0.5","logging host 10.0.1.010","logging host x","logging trap 8","logging trap loud","no logging host 10.0.1.10"})
+        T(!cli.Execute(bad).Succeeded,bad);
+    T(cli.Execute("no logging trap").Succeeded);T(r1.Logging is null);
+    foreach(var h in new[]{"1","2","3","4"})T(cli.Execute($"logging host 10.0.9.{h}").Succeeded);
+    T(!cli.Execute("logging host 10.0.9.5").Succeeded);
+    T(cli.Execute("logging trap 0").Succeeded);Eq(0,r1.Logging!.Trap);
+
+    var good=Persistence.Encode(lab);
+    void Bad(Action<LabState> change){var copy=Persistence.Decode(good);change(copy);Reject(()=>Persistence.Decode(Persistence.Encode(copy)));}
+    Bad(l=>l.Find("RTR01")!.Logging!.Trap=8);
+    Bad(l=>l.Find("RTR01")!.Logging!.Hosts.Add("10.0.9.6"));
+    Bad(l=>l.Find("RTR01")!.Logging!.Hosts[1]="10.0.9.1");
+    Bad(l=>l.Find("RTR01")!.Logging!.Hosts[0]="10.0.9.01");
+    Bad(l=>l.Find("RTR01")!.Logging!.Hosts=null!);
+    Bad(l=>l.Find("RTR01")!.Logging=new());
+    Bad(l=>l.Find("SRV01")!.Logging=new(){Trap=3});
+    Bad(l=>{var r=l.Find("RTR01")!;r.StartupConfig=new(r.Name,[],[],null,Ntp:null,Logging:new(){Trap=-1});});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Severity=8});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Text=null!});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Text="a\nb"});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Host=""});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Address="10.0.12.02"});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Mnemonic="CONFIG-I"});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Collector=Guid.Empty});
+    Bad(l=>l.Syslog![0]=l.Syslog[0] with {Time=new DateTimeOffset(1990,1,1,0,0,0,TimeSpan.Zero)});
+    Bad(l=>l.Syslog![0]=null!);
+    Bad(l=>l.Syslog!.AddRange(Enumerable.Repeat(l.Syslog[0],Syslog.MaxCollected)));
 }
 static void CableInspectorKeepsSettings()
 {

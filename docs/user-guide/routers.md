@@ -14,8 +14,8 @@ A small IOS-style CLI. Type `?` at any prompt for the commands available in that
 | Mode (prompt) | Commands |
 | --- | --- |
 | User `RTR01>` | `enable`, `show ip interface brief`, `show ip route`, `show clock`, `show ntp status`, `show ntp associations` |
-| Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm`, `clock set <hh:mm:ss> <day> <month> <year>` |
-| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `ntp server <IPv4>`, `no ntp server <IPv4>`, `ntp master [1-15]`, `no ntp master`, `exit`, `end` |
+| Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm`, `clock set <hh:mm:ss> <day> <month> <year>`, `show logging` |
+| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `ntp server <IPv4>`, `no ntp server <IPv4>`, `ntp master [1-15]`, `no ntp master`, `logging host <IPv4>`, `no logging host <IPv4>`, `logging trap <0-7 or level>`, `no logging trap`, `exit`, `end` |
 | Interface `RTR01(config-if)#` | `ip address <IPv4> <mask>`, `no ip address`, `shutdown`, `no shutdown`, `ip helper-address <IPv4>`, `no ip helper-address <IPv4>`, `encapsulation dot1q <VLAN>` (subinterfaces), `exit`, `end` |
 
 Example:
@@ -140,8 +140,20 @@ Clock is synchronized, stratum 4, reference is 10.0.12.1
 ```
 Simplifications: synchronization is immediate, with no poll interval, delay, offset filtering, peers, broadcast or authentication; times are UTC only; switches, PCs and servers have no NTP; polls do not learn ARP entries. `ntp` settings are part of the running and startup configuration. A clock set by hand is not saved: `reload confirm`, turning the router off and on (**Power on** in the Inspector), or reopening the lab starts it from the lab time again. The main-window event log keeps your computer's time; only router clocks use the lab time.
 
+## Syslog
+Routers log messages in the IOS format `%FACILITY-SEVERITY-MNEMONIC: text`. Severities follow RFC 5424: 0 emergencies, 1 alerts, 2 critical, 3 errors, 4 warnings, 5 notifications, 6 informational and 7 debugging.
+
+- Messages: `%SYS-5-CONFIG_I` when you leave configuration mode, `%LINK-5-CHANGED` on `shutdown`, `%LINK-3-UPDOWN` on `no shutdown`, `%SYS-6-CLOCKUPDATE` on `clock set`, and `%SYS-5-RESTART` after `reload confirm`.
+- `logging host <IPv4>` sends messages to a collector, and up to 4 collectors are allowed. `logging trap <level>` sends only messages at that severity or lower (default `informational`). Every message stays in the router's local buffer, which keeps the last 50 lines.
+- Any online lab server is a collector. On the server console, `syslog` lists the last 30 messages it received, newest first, with the sender's name and source address.
+- Syslog uses UDP, so it is one way: the collector needs no route back to the router. The forward path still has to work, and a firewall must allow `Syslog`. Routes learned by OSPF count. When static NAT on the way translates the router's address, the collector records the translated source, as a real collector would.
+- Each message carries the sending router's clock. A router that NTP has not synchronized marks its time with `*`, so collected logs from several routers line up only when they share an NTP source. That is the main reason to run NTP with Syslog.
+- `show logging` shows the trap level, how many messages each collector got or dropped, an `EITS:` reason for the last drop, and the local buffer.
+
+Simplifications: only the messages above are generated, not cable or power changes made on the canvas; no facility, source interface, rate limiting, TCP or TLS transport; nothing is retransmitted; deliveries do not learn ARP entries. The lab keeps the newest 300 collected messages across all collectors, and they are saved with the lab. That limit is shared: a busy collector can push out another collector's older messages. The local buffer and counters are not saved, and `reload confirm` or turning the router off and on empties them.
+
 ## Startup configuration
-`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, OSPF, static NAT, NTP settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
+`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, OSPF, static NAT, NTP and logging settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
 
 ## Real Cisco IOS differences
 EITS accepts only the commands above, abbreviations are not supported, and dynamic routing is single-area OSPF only (see [OSPF](#ospf)), NAT is static one-to-one only (see [Static NAT](#static-nat)), and there are no ACLs on routers (use a firewall device).

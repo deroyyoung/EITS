@@ -27,7 +27,7 @@ public sealed class LabShell(LabState lab)
              dhcp reserve <IPv4> <client>       get-dhcpserverv4scope
              dhcp remove <first IPv4>
              gpo link <name> <ou> <key> <value>
-             share add <name>
+             share add <name>                   syslog (messages this server collected)
              acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>
         SIMULATOR CLIENT ADMIN:
              join <domain> [ou]                signin <user> <lab-password>
@@ -198,6 +198,9 @@ public sealed class LabShell(LabState lab)
                 case "get-smbshare" when p.Count==1:
                     return List(d.Server.Shares.Select(s=>$"{s.Name}  Share={s.ShareAcl.Count} ACE(s)  NTFS={s.NtfsAcl.Count} ACE(s)"));
                 case "get-winevent" when p.Count==1: return List(lab.Events.Where(e=>e.Source==d.Name).TakeLast(30).Reverse());
+                case "syslog" when p.Count==1:
+                    if (d.Kind!=DeviceKind.Server) return "Select a lab server: servers collect router Syslog messages.";
+                    return List(new Syslog(lab).Collected(d).TakeLast(30).Reverse());
                 case "roles" when p.Count==1:
                     return $"Domain controller: {d.Server.Directory?.Name??"(none)"} | DNS: {d.Server.DnsEnabled} | DHCP: {d.Server.DhcpScopes.Any()} | Shares: {d.Server.Shares.Count} | Joined: {(d.Domain==""?"(none)":d.Domain)}";
                 default: return "Command or arguments not supported. Enter help for the simulated command list.";

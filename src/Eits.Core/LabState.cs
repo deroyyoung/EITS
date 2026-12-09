@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Eits.Core;
 
 public enum DeviceKind { Router, Switch, Firewall, Server, Computer, Printer }
-public enum Traffic { Icmp, Dns, Dhcp, Directory, Smb, Http, Smtp, Pop3, Ntp }
+public enum Traffic { Icmp, Dns, Dhcp, Directory, Smb, Http, Smtp, Pop3, Ntp, Syslog }
 public record Addressing
 {
     public string IPv4 { get; set; } = "";
@@ -53,6 +53,9 @@ public sealed class Device
     /// <summary>Router NTP servers and master stratum; null when NTP is not configured.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NtpSettings? Ntp { get; set; }
+    /// <summary>Router Syslog collectors and trap level; null when logging is not configured.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public SyslogSettings? Logging { get; set; }
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
     [JsonIgnore] public string SignedIn { get; set; } = "";
@@ -143,6 +146,11 @@ public sealed class LabState
     [JsonIgnore] public LabClock Clock { get; } = new();
     /// <summary>How far each router's own clock (from clock set) is from the lab time; runtime only, like an unsaved clock.</summary>
     [JsonIgnore] internal Dictionary<Guid, (TimeSpan Offset, int Boot)> ClockOffsets { get; } = [];
+    /// <summary>Messages lab servers collected over Syslog; omitted from the file until the first one arrives.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<SyslogMessage>? Syslog { get; set; }
+    /// <summary>Each router's local log buffer and per-collector counters; runtime only.</summary>
+    [JsonIgnore] internal Dictionary<Guid, Eits.Core.Syslog.Runtime> SyslogStates { get; } = [];
     /// <summary>Lab-local help desk queue; omitted from the file until the first ticket is opened.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<LabTicket>? Tickets { get; set; }
