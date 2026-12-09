@@ -8,8 +8,8 @@
 
 | ID | Approved mockup | Main / gap | Windows automation evidence | Native follow-up (pending unless noted) |
 | --- | --- | --- | --- | --- |
-| A01 | Main workspace · Topology (revised) | Landed #75 and #83: left device rail, canvas controls, onboarding. | SmokeTopologySlice: rail and scoped shortcut behavior; SmokeTour and SmokeStartHere. | Check focus boundaries with real keyboard, including Del, and minimum-size 150% view. |
-| A02 | Address Plan · opened from the canvas | Landed #75; drawer and pop-out are present. | SmokeAddressPlan and SmokeTopologySlice: open/dismiss and read-only plan. | Check toolbar, right-click, Pop out, closing restores Inspector and focus. |
+| A01 | Main workspace · Topology (revised) | Landed #75 and #83: left device rail, canvas controls, onboarding. | SmokeTopologySlice: rail and scoped shortcuts; SmokeTour, SmokeStartHere and narrow-toolbar geometry. | At 100%, First Steps and Grade worked; the original toolbar clipped Address Plan and Trace in a narrow window. Recheck the wrapped toolbar at 100% and 150%, plus focused keyboard shortcuts. |
+| A02 | Address Plan · opened from the canvas | Landed #75; drawer and pop-out are present. | SmokeAddressPlan and SmokeTopologySlice: open/dismiss and read-only plan. | At 100% on the previous installer, the drawer and Grade fit together in a maximized 1280×800 display. Recheck the toolbar at a narrow width, right-click, Pop out, and focus restoration. |
 | A03 | Workbench · Packet trace + Console | Main workbench and packet replay are present. | MainWindow.Smoke: console history, successful trace and replay to Delivered. | Compare canvas replay and console layout side by side at 100% and 150%. |
 | A04 | Grade results | Landed #75: result card and per-objective rows. | SmokeTopologySlice: score, rows, minimum-size clipping and stale grade cleared on lab replacement. | Verify focus/dismissal and explanation legibility, including drawer open. |
 | A05 | Router workspace | Main router workspace and simulated CLI, contrast #82. | RouterWindow.Smoke: CLI and template contrast. | Check navigation, layout and console contrast against the mockup. |

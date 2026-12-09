@@ -4,6 +4,7 @@ Start at the top and work down. Each page says what it covers in its first lines
 
 ## 1. Get going
 - [Install, first launch and uninstall](install.md)
+- [If an upgrade fails](upgrade-recovery.md)
 - [Tutorial 11: First Steps (5 minutes, no experience needed)](tutorials/11-first-steps-lab.md)
 - [Tutorial 00: Getting started (the whole screen, no experience needed)](tutorials/00-getting-started.md)
 
@@ -40,6 +41,7 @@ See the [tutorial index](tutorials/README.md). Every guided lab has a walkthroug
 - [.NET 10 migration rehearsal](developer/net10-migration-rehearsal.md)
 - [VLSM planner design](developer/vlsm-planner.md)
 - [Release notes conventions](developer/release-notes.md)
+- [Installer upgrade acceptance checklist](qa/installer-upgrade-acceptance.md)
 - [Development tracker](PROGRESS.md)
 
 ## About these docs
