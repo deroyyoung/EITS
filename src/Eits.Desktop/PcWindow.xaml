@@ -244,25 +244,26 @@
           </StackPanel>
         </ScrollViewer>
       </Border>
-      <Border x:Name="LockScreen" Background="#142A49">
+      <Border x:Name="LockScreen" Background="{StaticResource WorkspaceBlue}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <Border Width="340" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10"
-                  Padding="20" CornerRadius="14" Background="#1D3658" BorderBrush="#6E8DB5" BorderThickness="1">
-            <StackPanel>
-              <TextBlock Text="Sign in to this PC" FontSize="23" FontWeight="SemiBold" Margin="0,0,0,12"/>
-              <ComboBox x:Name="AccountType" SelectedIndex="0" SelectionChanged="AccountTypeChanged" AutomationProperties.Name="Account type">
-                <ComboBoxItem Content="Local account"/><ComboBoxItem x:Name="DomainOption" Content="Domain account"/>
-              </ComboBox>
-              <TextBlock x:Name="LoginHint" TextWrapping="Wrap" Margin="0,8"/>
+          <StackPanel Width="380" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
+            <TextBlock Text="Sign in" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{StaticResource Muted}"/>
+            <UniformGrid x:Name="SignInTiles" Columns="3" Margin="0,0,0,12" KeyboardNavigation.TabNavigation="Local">
+              <Button x:Name="StudentTile" Content="Student" Margin="4" TabIndex="0" Click="StudentTileClick" AutomationProperties.Name="Student"/>
+              <Button x:Name="AdministratorTile" Content="Administrator" Margin="4" TabIndex="1" Click="AdministratorTileClick" AutomationProperties.Name="Administrator"/>
+              <Button x:Name="DomainOption" Content="Other user" Margin="4" TabIndex="2" Click="OtherUserTileClick" AutomationProperties.Name="Other user"/>
+            </UniformGrid>
+            <StackPanel x:Name="CredentialPanel" Visibility="Collapsed">
               <TextBlock x:Name="PcLoginUserLabel" Text="Lab username" Margin="0,0,0,3"/>
-              <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
+              <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" KeyDown="UserKey" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
               <TextBlock x:Name="PcLoginPasswordLabel" Text="Lab password" Margin="0,0,0,3"/>
               <PasswordBox x:Name="DrivePassword" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginPasswordLabel}" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
                  Background="{StaticResource Raised}" Foreground="{StaticResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
               <Button x:Name="DriveSignIn" Content="Sign in" Click="DriveSignInClick" Style="{StaticResource Primary}" HorizontalAlignment="Stretch"/>
-              <TextBlock x:Name="LoginFeedback" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
-          </Border>
+            <TextBlock x:Name="LoginFeedback" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
         </ScrollViewer>
       </Border>
     </Grid>

@@ -5,9 +5,9 @@ Double-click a computer (with **Connect cable** off) or use **Configure → Open
 While the PC window is open, the topology waits for it. Minimizing the PC window (the window's own **–** button, not an app's) puts it away and returns you to the topology; the status bar says so. Double-click the PC again to bring its desktop back where you left it: the open app, Terminal output and command history are kept until you sign out. Router, switch, firewall and server workspaces minimize the same way, and their settings are kept in the lab.
 
 ## Sign in
-The window opens at **Sign in to this PC**.
-- **Local account** (default): `student` (standard user) or `administrator` (local administrator). Practice password for both: `Practice123!`. Terminal: `signin-local student Practice123!`.
-- **Domain account** (only on a joined PC): an account from the lab's domain, as `user`, `user@domain` or `DOMAIN\user`, or `signin <user> <password>` in the terminal. A failed domain sign-in leaves the current session alone. Signing in locally afterwards ends the domain session. Domain membership does not by itself grant administrator rights. **Domain Admins** can change this PC's DNS and the directory. **Dns Admins** can change the DNS server, not this PC's adapter, and cannot change the directory.
+The window opens on user tiles. Tab moves between tiles; Enter or Space chooses one. In the form, Enter in the username moves to the password, Enter in the password signs in, and Esc returns to the tiles.
+- **Student** (standard user) and **Administrator** (local administrator) are local accounts. Choosing one fills in the username. Practice password for both: `Practice123!`. Terminal: `signin-local student Practice123!`.
+- **Other user** (only on a joined PC): an account from the lab's domain, as `user`, `user@domain` or `DOMAIN\user`, or `signin <user> <password>` in the terminal. A failed domain sign-in leaves the current session alone. Signing in locally afterwards ends the domain session. Domain membership does not by itself grant administrator rights. **Domain Admins** can change this PC's DNS and the directory. **Dns Admins** can change the DNS server, not this PC's adapter, and cannot change the directory.
 - A powered-off PC shows *Power on this PC from the topology first.*
 - **Start → Sign out / Switch user** returns to sign-in.
 

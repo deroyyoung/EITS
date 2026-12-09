@@ -179,8 +179,8 @@ A *default gateway* is the router a device sends traffic to when the destination
 Most devices have their own window. Double-click a device card to open it (or select it and use the button at the bottom of its **Configure** tab, for example **Open PC desktop**).
 
 22. Make sure **Connect cable** mode is off. Double-click **PC01**.
-    - **Expected:** a window titled **PC desktop** opens on a sign-in screen, **Sign in to this PC**.
-23. Leave the account type on **Local account**. Enter username `student` and password `Practice123!` (the hint under the form shows these practice accounts). Click **Sign in**.
+    - **Expected:** a window titled **PC desktop** opens on a **Sign in** screen with user tiles.
+23. Choose the **Student** tile. Enter password `Practice123!` (the hint above the tiles shows it). Click **Sign in**.
     - **Expected:** the simulated Windows desktop with a Start button and a taskbar.
 24. Open **Start → Terminal** (or click the Terminal icon on the taskbar).
 25. Run `hostname`, then `ipconfig /all`, then `ping 2001:db8:20::10`.

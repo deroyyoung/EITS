@@ -39,6 +39,7 @@ var tests = new (string Name,Action Test)[] {
     ("an unsigned server console can still change DNS and directory objects",UnsignedServerConsoleIsLocalAdmin),
     ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
     ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
+    ("PC sign-in tiles: local tiles on every PC, Other user only when joined",PcSignInTiles),
     ("a local sign-in ends the domain session",LocalSignInEndsDomainSession),
     ("a server sign-in name selects local or domain",ServerLogonChoosesLocalOrDomain),
     ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
@@ -2144,6 +2145,52 @@ static void FailedDomainSignInKeepsTheSession()
     Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);Eq(LocalPcRole.None,a.LocalRole);
     T(new LabShell(office).Run(a,"signin sales1 Wrong-Pass").StartsWith("ERROR:",StringComparison.Ordinal));
     Eq("sales1",a.SignedIn);Eq(domainSession,a.DesktopSessionId);
+}
+static void PcSignInTiles()
+{
+    // An unjoined PC offers only the two local tiles, and Other user cannot sign in.
+    var lab=new LabState();var pc=lab.Add(DeviceKind.Computer,0,0);var svc=new WindowsServices(lab);
+    Eq("Student,Administrator",string.Join(",",PcSignIn.Tiles(pc)));
+    Eq("student",PcSignIn.LocalAccount(PcSignInTile.Student));Eq("administrator",PcSignIn.LocalAccount(PcSignInTile.Administrator));
+    Eq(null,PcSignIn.LocalAccount(PcSignInTile.OtherUser));
+    T(PcSignIn.Hint(pc,null).Contains(WorkstationAccounts.PracticePassword,StringComparison.Ordinal));
+    Reject(()=>PcSignIn.SignIn(svc,pc,PcSignInTile.OtherUser,"sales1","Demo-Sales-1"));
+    Eq(Guid.Empty,pc.DesktopSessionId);
+    // A local tile uses its own account, whatever is typed, and a wrong password starts no session.
+    Reject(()=>PcSignIn.SignIn(svc,pc,PcSignInTile.Student,"student","wrong"));
+    Eq(Guid.Empty,pc.DesktopSessionId);Eq(LocalPcRole.None,pc.LocalRole);
+    PcSignIn.SignIn(svc,pc,PcSignInTile.Administrator,"student",WorkstationAccounts.PracticePassword);
+    Eq(LocalPcRole.Administrator,pc.LocalRole);Eq(pc.Name+@"\administrator",WorkstationAccounts.Identity(pc));
+    PcSignIn.SignIn(svc,pc,PcSignInTile.Student,"",WorkstationAccounts.PracticePassword);
+    Eq(LocalPcRole.Standard,pc.LocalRole);
+    pc.Online=false;Eq("Power on this PC from the topology first.",PcSignIn.Hint(pc,PcSignInTile.Student));
+
+    // A joined PC adds Other user, which accepts user, user@domain and DOMAIN\user from its own domain only.
+    var(office,a,dc,ws)=Happy();
+    Eq("Student,Administrator,OtherUser",string.Join(",",PcSignIn.Tiles(a)));
+    Eq("Use a lab account in "+a.Domain+".",PcSignIn.Hint(a,PcSignInTile.OtherUser));
+    var netbios=a.Domain.Split('.')[0].ToUpperInvariant();
+    Eq("sales1",PcSignIn.DomainAccount(a," sales1 "));
+    Eq("sales1",PcSignIn.DomainAccount(a,"sales1@"+a.Domain.ToUpperInvariant()));
+    Eq("sales1",PcSignIn.DomainAccount(a,netbios+@"\sales1"));
+    Eq("sales1",PcSignIn.DomainAccount(a,a.Domain+@"\sales1"));
+    Reject(()=>PcSignIn.DomainAccount(a,"sales1@other.test"));
+    Reject(()=>PcSignIn.DomainAccount(a,@"OTHER\sales1"));
+    foreach(var typed in new[]{"sales1","sales1@"+a.Domain,netbios+@"\sales1"})
+    {
+        PcSignIn.SignIn(ws,a,PcSignInTile.OtherUser,typed,"Demo-Sales-1");
+        Eq("sales1",a.SignedIn);Eq(a.Domain+@"\sales1",WorkstationAccounts.Identity(a));
+    }
+    // A wrong domain password, or an unreachable controller, keeps the current session.
+    var session=a.DesktopSessionId;
+    Reject(()=>PcSignIn.SignIn(ws,a,PcSignInTile.OtherUser,"sales1","Wrong-Pass"));
+    Eq("sales1",a.SignedIn);Eq(session,a.DesktopSessionId);
+    dc.Online=false;
+    Reject(()=>PcSignIn.SignIn(ws,a,PcSignInTile.OtherUser,"sales1","Demo-Sales-1"));
+    Eq("sales1",a.SignedIn);Eq(session,a.DesktopSessionId);
+    // Local tiles still work while the domain is unavailable, and end the domain session.
+    PcSignIn.SignIn(ws,a,PcSignInTile.Student,"",WorkstationAccounts.PracticePassword);
+    Eq("",a.SignedIn);Eq(LocalPcRole.Standard,a.LocalRole);T(a.DesktopSessionId!=session);
 }
 static void ServerLogonChoosesLocalOrDomain()
 {

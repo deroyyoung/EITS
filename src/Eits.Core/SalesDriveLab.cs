@@ -13,7 +13,7 @@ public static class SalesDriveLab
         1. Open SRV01 (double-click). In File Shares, create Sales.
         2. Allow SalesStaff Read on both Share and NTFS. Check both entries in the list.
         3. Open Drive Policy. Link SalesDrive to the Sales OU. Map S: to \\SRV01\Sales.
-        4. Open PC01 (double-click), choose Domain account, and sign in as sales1 with Demo-Drive-1. Open File Explorer and expand Mapped network drives.
+        4. Open PC01 (double-click), choose Other user, and sign in as sales1 with Demo-Drive-1. Open File Explorer and expand Mapped network drives.
         5. Select S: and click Open selected drive. Look for “Read access granted.” Then click Grade in the main lab.
         Optional: sign out and try accounting1 with Demo-Drive-1. S: should not appear.
         This is an offline lab. “Open” tests SMB read access; it does not open a host folder.
