@@ -62,7 +62,9 @@ class Normalize(unittest.TestCase):
                     "./C:/outside.dll", ".\\C:\\outside.dll", "de/C:x.dll", "a.dll:stream", "a<b.dll", "a|b.dll",
                     "a?.dll", "a*.dll", 'a"b.dll', "a\tb.dll", "a\x00.dll",
                     # an unpaired surrogate (an undecodable byte in a folder name)
-                    "bad\udcff.dll"]:
+                    "bad\udcff.dll",
+                    # reserved device names, with or without an extension, in any segment and any case
+                    "CON", "con.dll", "NUL.txt", "de/aux.dll", "Com1.dll", "LPT9", "lpt\u00b9.dll", "CONIN$", "PRN/x.dll", "nul .dll"]:
             with self.subTest(raw=raw):
                 with self.assertRaises(cpm.ManifestError):
                     cpm.normalize(raw)
@@ -97,6 +99,18 @@ class UnicodeIdentity(unittest.TestCase):
         self.assertEqual({".": ["\u00c4rger.dll"]}, report["stale"])
         self.assertEqual([["\u00c4rger.dll", "\u00e4rger.dll"]], report["ambiguous"])
         self.assertEqual([["de/X.dll", "de/x.dll"]], report["case_changed"])
+
+    def test_device_like_names_that_are_allowed(self):
+        for raw in ["console.dll", "CON1.dll", "COM10.dll", "LPT.dll", "nullable.dll", "de/auxiliary.txt", "x.con"]:
+            with self.subTest(raw=raw):
+                self.assertEqual(raw, cpm.normalize(raw))
+
+    def test_short_names_are_kept_apart_and_flagged(self):
+        report = cpm.compare(["PROGRA~1/x.dll", "EITSSE~2.DLL", "keep.dll"], ["Program Files/x.dll", "keep.dll", "a~b.dll"])
+        self.assertEqual({"PROGRA~1": ["x.dll"], ".": ["EITSSE~2.DLL"]}, report["stale"])
+        self.assertEqual(["EITSSE~2.DLL", "PROGRA~1/x.dll"], report["short_names"])
+        self.assertIn("Possible 8.3 short names", cpm.render(report, False))
+        self.assertNotIn("Possible 8.3 short names", cpm.render(cpm.compare(["a.dll"], ["b.dll"]), False))
 
     def test_fail_on_stale_sees_unicode_differences(self):
         with tempfile.TemporaryDirectory() as tmp:

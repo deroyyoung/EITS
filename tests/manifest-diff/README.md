@@ -28,7 +28,7 @@ Each path is validated **as written**: nothing is trimmed and Unicode is not nor
 - non-ASCII case, such as `Ärger.dll` and `ärger.dll`;
 - expanding folds, such as `Straße.dll` and `Strasse.dll`. These are never folded.
 
-Windows may treat the first two kinds as one file or as two. The report lists such pairs under **Ambiguous names**, so a person can check them on Windows. This is the conservative choice: `--fail-on-stale` fails rather than hiding a possible leftover. Use `--case-sensitive` to compare with case. Entries that collapse into one under these rules are listed once, as duplicates.
+Windows may treat the first two kinds as one file or as two. The report lists such pairs under **Ambiguous names**, so a person can check them on Windows. A stale or added name shaped like an 8.3 short name, such as `PROGRA~1` or `EITSSE~2.DLL`, may be a second name for a long file on Windows; it is never matched to one, and is listed under **Possible 8.3 short names**. This is the conservative choice: `--fail-on-stale` fails rather than hiding a possible leftover. Use `--case-sensitive` to compare with case. Entries that collapse into one under these rules are listed once, as duplicates.
 
 Some inputs are rejected with exit code 2, and the message names the file and line:
 - text that isn't valid UTF-8 or UTF-16, including an undecodable byte in a folder name;
@@ -37,6 +37,7 @@ Some inputs are rejected with exit code 2, and the message names the file and li
 - `..` segments;
 - control characters and `< > " | ? *`;
 - segments ending in a dot or a space;
+- reserved device names in any segment, with or without an extension: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM0`–`COM9`, `LPT0`–`LPT9` (and the superscript-digit forms);
 - a malformed `Delete` line, or one outside `$INSTDIR`.
 
 ## Exit codes and fixtures

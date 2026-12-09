@@ -18,7 +18,10 @@ pair that Windows might or might not treat as one name (non-ASCII case, such
 as Ä/ä, or canonically equivalent spellings, such as a precomposed é and e plus
 a combining accent) is kept as two different files, so the old one counts as
 stale, and the pair is listed as ambiguous for a person to check. Folding that
-expands a character, such as ß to ss, is never applied.
+expands a character, such as ß to ss, is never applied. A stale or added name
+shaped like an 8.3 short name (PROGRA~1) may be a second name for a long file
+on Windows, so it is also listed for a person to check, and never matched.
+Reserved device names (CON, NUL, COM1, LPT1.txt, ...) are input errors.
 
 Exit status: 0 = report printed, 1 = only with --fail-on-stale, a stale file
 was found, 2 = input error (unreadable or undecodable file, or an invalid path).
@@ -39,6 +42,10 @@ DIRECTIVE = re.compile(r"^[ \t]*(?P<word>[A-Za-z]+)(?:[ \t]|$)")
 DRIVE = re.compile(r"^[A-Za-z]:")
 # Characters Windows does not allow in a file or folder name (':' also blocks drive letters and streams).
 INVALID = re.compile(r'[\x00-\x1f<>:"|?*\x7f]')
+# Device names Windows reserves in any folder, with or without an extension (CON, CON.txt, com1.dll).
+RESERVED = re.compile(r"^(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3])(\.|$)", re.IGNORECASE)
+# A name shaped like an 8.3 short-name alias (PROGRA~1, EITSSE~2.DLL). On Windows it may be a second name for a long file.
+SHORT_NAME = re.compile(r"^[^.~]{1,6}~[0-9]{1,6}(\.[^.]{1,3})?$")
 ROOT = "."
 
 
@@ -82,6 +89,8 @@ def normalize(raw: str) -> str:
         raise ManifestError(f"character not allowed in a Windows name (drive, stream, control or reserved): {shown}")
     if any(part != part.rstrip(" .") for part in parts):
         raise ManifestError(f"trailing dot or space in a segment: {shown}")
+    if any(RESERVED.match(part.split(".")[0].rstrip(" ") + ("." if "." in part else "")) for part in parts):
+        raise ManifestError(f"reserved Windows device name: {shown}")
     return "/".join(parts)
 
 
@@ -196,6 +205,8 @@ def compare(old: list[str], new: list[str], case_sensitive: bool = False) -> dic
     for p in [*stale, *added]:
         loose.setdefault(lookalike(p) if not case_sensitive else unicodedata.normalize("NFC", p), []).append(p)
     ambiguous = sorted(sorted(group_) for group_ in loose.values() if len(group_) > 1)
+    # A short-name-shaped path may be the same file as a long name on the other side. Never matched; listed for a person.
+    short_names = sorted(p for p in [*stale, *added] if any(SHORT_NAME.match(part) for part in p.split("/")))
     kept = [b.files[k] for k in b.files if k in a.files]
     case_changed = sorted((a.files[k], b.files[k]) for k in a.files
                           if k in b.files and a.files[k] != b.files[k])
@@ -211,6 +222,7 @@ def compare(old: list[str], new: list[str], case_sensitive: bool = False) -> dic
         "case_changed": [list(pair) for pair in case_changed],
         "duplicates": {"old": sorted(a.duplicates), "new": sorted(b.duplicates)},
         "ambiguous": ambiguous,
+        "short_names": short_names,
     }
 
 
@@ -238,6 +250,10 @@ def render(report: dict, show_added: bool) -> str:
         lines.append("")
         lines.append("Ambiguous names, kept as different files (check by hand on Windows):")
         lines.extend("  " + " | ".join(names) for names in report["ambiguous"])
+    if report["short_names"]:
+        lines.append("")
+        lines.append("Possible 8.3 short names, kept as different files (may alias a long name; check by hand on Windows):")
+        lines.extend(f"  {p}" for p in report["short_names"])
     for side in ("old", "new"):
         if report["duplicates"][side]:
             lines.append("")
