@@ -12,8 +12,8 @@
 ## Steps
 1. Click **Grade**. **Expected:** `0 / 5`.
 2. Double-click **SRV01** to open the server desktop. The window opens locked: click **Send Ctrl+Alt+Del** → **Administrator**, type `Practice123!` and click **Sign in**. Open **Start → File Shares** (or Server Manager → **File Shares** tab).
-3. In **Share name** type `Sales` and click **Create share**. **Expected:** Sales appears in the shares list.
-4. Under **READ PERMISSIONS**, type `SalesStaff` in **User or group**, leave **Allow Read (uncheck to deny)** ticked, and click **Set Share permission**. Then click **Set NTFS permission**. **Expected:** the list shows SalesStaff Read allowed on both the Share and NTFS lists. Both are needed: Windows grants the more restrictive of the two.
+3. Click **New share…**, type `Sales` in **Share name**, and click **Create**. **Expected:** Sales appears in the shares list.
+4. Open **Permissions…**, select `Sales`, type `SalesStaff` in **User or group**, leave **Allow Read (clear to deny)** ticked, and click **Set Share permission**. Then click **Set NTFS permission** and **Close**. **Expected:** the list shows SalesStaff Read allowed on both the Share and NTFS lists. Both are needed: Windows grants the more restrictive of the two.
 5. Open the **Drive Policy** tab (or **Start → Drive Policy**). Enter **Policy name** `SalesDrive`, **Target organizational unit (OU)** `Sales`, **Drive letter** `S:`, **Simulated share path** `\\SRV01\Sales`. Click **Save drive policy**. Close the server window.
    - The same policy can be made in **Start → Group Policy Management → New drive mapping**.
 6. Double-click **PC01**. Change the account type to **Domain account**, sign in as `sales1` with `Demo-Drive-1`.

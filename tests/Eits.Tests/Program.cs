@@ -1865,25 +1865,29 @@ static void ServerShareAclAndDhcpNeedAnAdministrator()
     Eq("",dc.SignedIn);
     svc.Share(dc,"Lab");
     svc.SetAcl(dc,"Lab",false,"Everyone",Access.Read,true);
+    svc.SetAcl(dc,"Lab",true,"Everyone",Access.Read,true);
     svc.SetScope(dc,"10.1.0.100","10.1.0.120",24,"10.1.0.1","10.1.0.10");
     T(dc.Server.Shares.Count==1 && dc.Server.Scope is {Start:"10.1.0.100",Gateway:"10.1.0.1"});
     void Refuse(string user)
     {
         dc.SignedIn=user;
         var shares=dc.Server.Shares.Count;
-        var aces=dc.Server.Shares[0].ShareAcl.Count;
+        var shareAce=dc.Server.Shares[0].ShareAcl.Single();
+        var ntfsAce=dc.Server.Shares[0].NtfsAcl.Single();
         var gateway=dc.Server.Scope!.Gateway;
         var scopes=dc.Server.DhcpScopes.Count();
         var reserved=dc.Server.Scope.Reservations?.Count??0;
         Reject(()=>svc.Share(dc,"Blocked"));
-        Reject(()=>svc.SetAcl(dc,"Lab",false,"Blocked",Access.Read,true));
+        Reject(()=>svc.SetAcl(dc,"Lab",false,"Everyone",Access.Read,false));
+        Reject(()=>svc.SetAcl(dc,"Lab",true,"Everyone",Access.Read,false));
         Reject(()=>svc.SetScope(dc,"10.1.0.100","10.1.0.120",24,"10.1.0.2","10.1.0.10"));
         Reject(()=>svc.EditScope(dc,dc.Server.Scope,"10.1.0.100","10.1.0.120",24,"10.1.0.9","10.1.0.10"));
         Reject(()=>svc.AddScope(dc,"10.2.0.100","10.2.0.120",24,"10.2.0.1","10.1.0.10"));
         Reject(()=>svc.RemoveScope(dc,"10.1.0.100"));
         Reject(()=>svc.ReserveAddress(dc,pc,"10.1.0.110"));
         Eq(shares,dc.Server.Shares.Count);
-        Eq(aces,dc.Server.Shares[0].ShareAcl.Count);
+        Eq(shareAce,dc.Server.Shares[0].ShareAcl.Single());
+        Eq(ntfsAce,dc.Server.Shares[0].NtfsAcl.Single());
         Eq(gateway,dc.Server.Scope.Gateway);
         Eq(scopes,dc.Server.DhcpScopes.Count());
         Eq(reserved,dc.Server.Scope.Reservations?.Count??0);
