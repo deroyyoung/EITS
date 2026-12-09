@@ -118,6 +118,7 @@ var tests = new (string Name,Action Test)[] {
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
     ("capstone failover key: solved, unsaved, carrier, static-route, wrong-place and over-correction variants grade as documented, with the by-hand evidence that separates them",EnterpriseCapstoneGrading),
     ("DHCP relay classroom lab: a wrong VLAN 10 helper, repaired to the right scope, lease and gateway, kept after reopen and reload, with wrong-fix variants",DhcpRelayClassroomLab),
+    ("DHCP scope exhaustion is per VLAN: a full Staff scope never allocates from the Servers scope, reservations hold, and the state survives save/reopen",DhcpScopeExhaustionIsolated),
     ("DNS or connectivity lab: same browser symptom, a DNS client fault and a gateway fault told apart by simulator output, both repaired and reopened",DnsOrConnectivityLab),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
@@ -5360,6 +5361,68 @@ static void LabCatalog()
     // Pending work is named but never linked.
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
+}
+static void DhcpScopeExhaustionIsolated()
+{
+    // Custom topology: RTR01 on a stick for VLAN 10 (Staff) and VLAN 20 (Ops), SRV01 behind RTR01 Gi0/1, a relay on each VLAN.
+    var lab=new LabState{Name="Scope exhaustion"};
+    Device Add(DeviceKind k,string name,double x){var d=lab.Add(k,x,0);d.Name=name;return d;}
+    var r=Add(DeviceKind.Router,"RTR01",0);var sw=Add(DeviceKind.Switch,"SW01",100);var srv=Add(DeviceKind.Server,"SRV01",200);
+    var a=Add(DeviceKind.Computer,"STAFF-A",300);var b=Add(DeviceKind.Computer,"STAFF-B",400);
+    var c=Add(DeviceKind.Computer,"STAFF-C",500);var res=Add(DeviceKind.Computer,"STAFF-R",600);var z=Add(DeviceKind.Computer,"OPS-Z",700);
+    lab.Connect(r,sw).At(sw.Id).TaggedVlans=[10,20];
+    foreach(var pc in new[]{a,b,c,res,z})lab.Connect(pc,sw).At(sw.Id).AccessVlan=pc==z?20:10;
+    lab.Connect(r,srv);
+    srv.Network.IPv4="10.6.30.10";srv.Network.Prefix4=24;srv.Network.Gateway4="10.6.30.1";
+    RCli(lab,r,"enable","configure terminal","interface Gi0/1","ip address 10.6.30.1 /24",
+        "interface Gi0/0.10","encapsulation dot1q 10","ip address 10.6.10.1 /24","ip helper-address 10.6.30.10",
+        "interface Gi0/0.20","encapsulation dot1q 20","ip address 10.6.20.1 /24","ip helper-address 10.6.30.10","end");
+    var svc=new WindowsServices(lab);
+    // Staff: three addresses, one of them reserved. Ops: fifty addresses, plenty free.
+    svc.SetScope(srv,"10.6.10.100","10.6.10.102",24,"10.6.10.1","10.6.30.10");
+    svc.SetScope(srv,"10.6.20.100","10.6.20.149",24,"10.6.20.1","10.6.30.10");
+    svc.ReserveAddress(srv,res,"10.6.10.102");
+    // A reservation for a Staff PC in the Ops scope: allowed by the console, but the Staff relay must never use it.
+    svc.ReserveAddress(srv,c,"10.6.20.120");
+    DhcpScope Scope(LabState l,string start)=>l.Get(srv.Id).Server.DhcpScopes.Single(s=>s.Start==start);
+    string Renew(LabState l,Device pc)=>new LabShell(l).Run(l.Get(pc.Id),"ipconfig /renew");
+    const string Full="ERROR: SRV01: DHCP pool 10.6.10.100–10.6.10.102 is exhausted.";
+    string Leases(LabState l)=>string.Join(" ",l.Get(srv.Id).Server.DhcpScopes.SelectMany(s=>s.Leases.Select(x=>l.Get(x.Key).Name+"="+x.Value)).Order());
+
+    void Check(LabState l)
+    {
+        // The two unreserved Staff addresses go first; the reserved one is held back.
+        T(Renew(l,a).StartsWith("DHCP lease: 10.6.10.100"));T(Renew(l,b).StartsWith("DHCP lease: 10.6.10.101"));
+        // STAFF-C: Staff is full. No address from the Ops scope, not even C's own Ops reservation, and nothing is recorded.
+        var ops=Scope(l,"10.6.20.100").Leases.Count;
+        Eq(Full,Renew(l,c));
+        Eq("",l.Get(c.Id).Network.IPv4);
+        T(!Scope(l,"10.6.10.100").Leases.ContainsKey(c.Id)&&!Scope(l,"10.6.20.100").Leases.ContainsKey(c.Id));
+        Eq(ops,Scope(l,"10.6.20.100").Leases.Count);
+        // The reserved address is still there for its owner, and Ops allocates normally.
+        T(Renew(l,res).StartsWith("DHCP lease: 10.6.10.102"));
+        T(Renew(l,z).StartsWith("DHCP lease: 10.6.20.100"));
+        Eq(Full,Renew(l,c));
+        Eq("10.6.20.120",Scope(l,"10.6.20.100").Reservations![c.Id]);
+    }
+    Check(lab);
+    Eq("OPS-Z=10.6.20.100 STAFF-A=10.6.10.100 STAFF-B=10.6.10.101 STAFF-R=10.6.10.102",Leases(lab));
+
+    // Save and reopen: leases and reservations are kept, renewals keep their addresses, and C is still refused the same way.
+    var tmp=Path.Combine(Path.GetTempPath(),$"eits-exhaust-{Guid.NewGuid():N}.json");
+    LabState back;
+    try{Persistence.Write(tmp,lab);back=Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    Eq(Leases(lab),Leases(back));
+    Eq("10.6.10.102",Scope(back,"10.6.10.100").Reservations![res.Id]);
+    Check(back);
+    Eq(Leases(lab),Leases(back));
+
+    // Moving STAFF-B to Ops gives it an Ops lease but does not free 10.6.10.101: EITS has no lease timers or release
+    // (see Limitations), so Staff stays full until an author edits the scope.
+    back.Links.Single(k=>k.Has(b.Id)&&k.Has(sw.Id)).At(sw.Id).AccessVlan=20;
+    T(Renew(back,b).StartsWith("DHCP lease: 10.6.20.101"),Renew(back,b));
+    Eq("10.6.10.101",Scope(back,"10.6.10.100").Leases[b.Id]);
+    Eq(Full,Renew(back,c));
 }
 static void VlsmPlannerCore()
 {
