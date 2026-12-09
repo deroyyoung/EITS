@@ -18,6 +18,7 @@ var tests = new (string Name,Action Test)[] {
     ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
+    ("Address Plan warns about duplicate IPv4 on one broadcast domain and static addresses in a pool that serves them, not on isolated VLANs",AddressPlanWarningReview),
     ("canvas shortcuts fire only with canvas focus and no modifier",CanvasShortcutGating),
     ("grade report keeps the pane text and summarizes pass or fail",GradeReportSummary),
     ("Legacy DHCP scopes reopen with their original gateway settings",DhcpLegacyGateway),
@@ -2482,6 +2483,79 @@ static void DhcpRelayScopes()
     replay.Links.Single(l=>l.Id==trunk.Id).At(rr.Id).Subinterfaces!.Single(x=>x.Vlan==10).Network.DhcpHelper="::1";
     try { Persistence.Decode(Persistence.Encode(replay));throw new Exception("Malformed DHCP helper reopened."); }
     catch(InvalidDataException){}
+}
+
+static void AddressPlanWarningReview()
+{
+    // One switch, two VLANs with no router between them: VLAN 10 and VLAN 20 are separate broadcast domains.
+    LabState Lab(out Device sw)
+    {
+        var lab=new LabState();
+        sw=lab.Add(DeviceKind.Switch,0,0);sw.Name="SW01";
+        return lab;
+    }
+    Device Host(LabState lab,Device sw,DeviceKind kind,string name,string ip,int vlan)
+    {
+        var d=lab.Add(kind,lab.Devices.Count*40,100);d.Name=name;d.Network.IPv4=ip;d.Network.Prefix4=24;
+        var cable=lab.Connect(sw,d)!;cable.At(sw.Id).AccessVlan=vlan;
+        return d;
+    }
+    string[] Dup(AddressPlanReport r)=>r.Warnings.Where(w=>w.StartsWith("Duplicate IPv4")).ToArray();
+    string[] Pool(AddressPlanReport r)=>r.Warnings.Where(w=>w.Contains("DHCP pool but is not recorded")).ToArray();
+
+    // 1. Duplicate IPv4 on one broadcast domain: one warning naming both devices, also across a second switch in the same VLAN.
+    var a=Lab(out var sw);
+    Host(a,sw,DeviceKind.Computer,"PC01","192.168.1.10",10);Host(a,sw,DeviceKind.Computer,"PC02","192.168.1.10",10);Host(a,sw,DeviceKind.Computer,"PC03","192.168.1.11",10);
+    var before=Persistence.Encode(a);
+    var dup=Dup(AddressPlan.Build(a));
+    T(dup.SequenceEqual(new[]{"Duplicate IPv4 192.168.1.10 on one broadcast domain: PC01 Ethernet and PC02 Ethernet."}),string.Join("\n",dup));
+    T(Persistence.Encode(a)==before);
+    var sw2=a.Add(DeviceKind.Switch,0,200);sw2.Name="SW02";
+    var uplink=a.Connect(sw,sw2)!;uplink.PortA.TaggedVlans=[10];uplink.PortB.TaggedVlans=[10];
+    Host(a,sw2,DeviceKind.Printer,"PRN01","192.168.1.11",10);
+    dup=Dup(AddressPlan.Build(a));
+    T(dup.Length==2&&dup.Contains("Duplicate IPv4 192.168.1.11 on one broadcast domain: PC03 Ethernet and PRN01 Ethernet."),string.Join("\n",dup));
+
+    // 2. Identical addresses on isolated VLANs, and on unconnected devices: no duplicate or overlap warning.
+    var b=Lab(out sw);
+    Host(b,sw,DeviceKind.Computer,"PC10","192.168.1.10",10);Host(b,sw,DeviceKind.Computer,"PC20","192.168.1.10",20);
+    var loose=b.Add(DeviceKind.Computer,0,300);loose.Name="SPARE";loose.Network.IPv4="192.168.1.10";
+    var isolated=AddressPlan.Build(b);
+    T(Dup(isolated).Length==0&&!isolated.Warnings.Any(w=>w.Contains("Overlapping")),string.Join("\n",isolated.Warnings));
+    // A router joining both VLANs on one subnet is a real overlap, not a false positive.
+    var rtr=b.Add(DeviceKind.Router,0,-100);
+    var trunk=b.Connect(sw,rtr)!;trunk.At(sw.Id).TaggedVlans=[10,20];
+    RCli(b,rtr,"enable","configure terminal","interface Gi0/0.10","encapsulation dot1q 10","ip address 192.168.1.1 255.255.255.0","interface Gi0/0.20","encapsulation dot1q 20","ip address 192.168.2.1 255.255.255.0","end");
+    T(Dup(AddressPlan.Build(b)).Length==0);
+
+    // 3. Static addresses inside a DHCP pool.
+    var c=Lab(out sw);
+    var srv=Host(c,sw,DeviceKind.Server,"SRV10","192.168.1.5",10);
+    new WindowsServices(c).AddScope(srv,"192.168.1.100","192.168.1.150",24,"192.168.1.1","");
+    var stat=Host(c,sw,DeviceKind.Computer,"STATIC10","192.168.1.120",10);
+    var lease=Host(c,sw,DeviceKind.Computer,"LEASE10","",10);
+    T(new LabShell(c).Run(lease,"ipconfig /renew")=="DHCP lease: 192.168.1.100");
+    // The same numbers in isolated VLAN 20, which SRV10 cannot serve: neither a pool conflict nor a duplicate.
+    var other=Host(c,sw,DeviceKind.Computer,"STATIC20","192.168.1.120",20);
+    var pools=Pool(AddressPlan.Build(c));
+    T(pools.SequenceEqual(new[]{"STATIC10 Ethernet: 192.168.1.120 is inside SRV10's DHCP pool but is not recorded as its lease. Check for a static-address conflict."}),string.Join("\n",pools));
+    T(Dup(AddressPlan.Build(c)).Length==0);
+    // Relayed: a router in VLAN 20 with a helper to SRV10 and a VLAN 20 scope makes that pool apply there too.
+    rtr=c.Add(DeviceKind.Router,0,-100);
+    trunk=c.Connect(sw,rtr)!;trunk.At(sw.Id).TaggedVlans=[10,20];
+    RCli(c,rtr,"enable","configure terminal","interface Gi0/0.10","encapsulation dot1q 10","ip address 192.168.1.1 255.255.255.0","end");
+    other.Network.IPv4="192.168.2.120";other.Network.Gateway4="192.168.2.1";
+    new WindowsServices(c).AddScope(srv,"192.168.2.100","192.168.2.150",24,"192.168.2.1","");
+    T(Pool(AddressPlan.Build(c)).Length==1);
+    RCli(c,rtr,"enable","configure terminal","interface Gi0/0.20","encapsulation dot1q 20","ip address 192.168.2.1 255.255.255.0","ip helper-address 192.168.1.5","end");
+    pools=Pool(AddressPlan.Build(c));
+    T(pools.Length==2&&pools.Any(p=>p.StartsWith("STATIC20 Ethernet: 192.168.2.120 is inside SRV10's DHCP pool")),string.Join("\n",pools));
+    // Unconnected devices keep the conservative warning: nothing shows they are isolated.
+    var plan=Lab(out sw);
+    var s2=plan.Add(DeviceKind.Server,0,0);s2.Network.IPv4="10.9.0.10";
+    new WindowsServices(plan).AddScope(s2,"10.9.0.100","10.9.0.115",24,"10.9.0.1","");
+    var p2=plan.Add(DeviceKind.Computer,20,0);p2.Network.IPv4="10.9.0.110";p2.Name="PLAN";
+    T(Pool(AddressPlan.Build(plan)).Length==1);
 }
 
 static void AddressPlanInventory()
