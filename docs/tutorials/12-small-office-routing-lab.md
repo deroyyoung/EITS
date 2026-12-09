@@ -8,7 +8,7 @@ You build a small office with three routers in a triangle running OSPF, plus an 
 2. Repair the link and prove OSPF went back to the original path.
 3. Add static NAT on the edge router and use `tracert` to prove the translation is what lets replies come back.
 
-Every **Expected** block below was captured from EITS on main as of #122. If you build the network exactly as described, your output should match it line for line.
+Every **Expected** block below was captured from EITS on main as of #122. If you build the network exactly as described, compare your output against the example, especially the neighbors, route cost, next hop and destination.
 
 ## The network
 
@@ -37,7 +37,7 @@ Every **Expected** block below was captured from EITS on main as of #122. If you
 | PC02 | Staff PC without a mapping | `10.3.30.11/24`, gateway `10.3.30.1` |
 | SRV01 | Stands in for a server on the internet | `203.0.113.50/24`, **no gateway** |
 
-All addresses come from documentation ranges (RFC 1918 private space and RFC 5737 `203.0.113.0/24`). SRV01 deliberately has no gateway and no route to `10.0.0.0/8`, like a real internet host. It can answer only an address on its own subnet, so PC01 reaches it only once NAT gives PC01 the address `203.0.113.10`.
+This lab uses RFC 1918 private addresses and the RFC 5737 documentation range `203.0.113.0/24`. SRV01 deliberately has no gateway and no route back to the office subnet. It can answer only an address on its own subnet, so PC01 reaches it only once NAT gives PC01 the address `203.0.113.10`.
 
 ---
 
@@ -153,13 +153,13 @@ Save the lab now (**Save**), so you can return to this point.
 
 ## Part C. Diagnose a failed link (10 minutes)
 
-**The ticket:** *"Since this morning the internet path from the office looks different and the monitoring shows an extra hop. Nothing is down for users."*
+**The ticket:** *"Since this morning the internet path from the office looks different and the monitoring shows an extra hop. The edge router still responds."*
 
 To create the fault, click the RTR01–RTR03 cable, untick **Cable connected** and click **Apply cable & ports**. (An instructor can do this before handing over the lab. Ask a partner to do it without telling you which cable.)
 
 Diagnose from the user's side first, then work toward the routers.
 
-1. **PC01** → `ping 203.0.113.1`. **Expected:** `PASS  RTR01 replied from 203.0.113.1.` Users are still working: OSPF already found another path. The ARP lines in the trace now name `RTR02`.
+1. **PC01** → `ping 203.0.113.1`. **Expected:** `PASS  RTR01 replied from 203.0.113.1.` The edge router is still reachable: OSPF already found another path. The ARP lines in the trace now name `RTR02`.
 2. **PC01** → `tracert 203.0.113.1`. **Expected:**
    ```text
    Tracing route to 203.0.113.1 over a maximum of 30 hops
@@ -318,7 +318,7 @@ There are no automatic objectives for a free build. An instructor or the learner
 | 8 | Mapped host traced | PC01 `tracert 203.0.113.50` ends `Trace complete.` with SRV01 at hop 3 | 1 |
 | 9 | NAT proved with the control host | PC02 trace times out from hop 3, and the learner explains that SRV01 has no route to `10.3.30.11` while PC01's replies go to `203.0.113.10` | 2 |
 | 10 | Inbound mapping confirmed | SRV01 `tracert 203.0.113.10` reaches PC01 in three hops | 1 |
-| 11 | Optional part E6 or E7 completed | Four-hop trace through RTR02 with NAT, or the same trace after reopening the lab | 1 |
+| 11 | Optional part E6 or E7 completed | Four-hop trace through RTR02 with NAT, or the restored three-hop trace after reopening the lab | 1 |
 
 **Common deductions:** "fixed" by adding a gateway to SRV01 (removes the reason for NAT; items 7–9 score 0); a static route on RTR03 that hides the OSPF failover (item 6 scores 0); the global address set to `203.0.113.1`, which EITS refuses.
 
