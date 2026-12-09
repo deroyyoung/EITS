@@ -107,6 +107,7 @@ var tests = new (string Name,Action Test)[] {
     ("router ACLs filter forwarded traffic outbound, skip router-originated traffic, apply per VLAN subinterface and only to IPv4",RouterAclOutboundAndSubinterfaces),
     ("router ACLs save to running and startup config, survive reload and reopen, report CLI errors and reject malformed files",RouterAclConfigAndFiles),
     ("router ACLs and static NAT follow IOS order: inbound before outside-to-inside NAT, outbound after inside-to-outside NAT",RouterAclNatOrder),
+    ("shared product version: Core and tests use the versions declared in Directory.Build.props",SharedProductVersion),
     ("DNS-result goal: correct name and wrong IP, unreachable DNS, save/reopen, validation and older labs unchanged",DnsResultGoal),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
@@ -5090,6 +5091,33 @@ static void LegacyFaultCorpus()
     var refused=con.Execute("reload confirm");
     T(!refused.Succeeded);Eq(refused.Text,"No startup-config. Run copy running-config startup-config first.");
     T(Fingerprint(nosave).Contains("BR1-PC01->HQ-SRV01: fail"));
+}
+static void SharedProductVersion()
+{
+    // The one source: Directory.Build.props. No project file may set its own version.
+    var props=File.ReadAllText(RepoFile("Directory.Build.props"));
+    string? Prop(string text,string name)=>System.Text.RegularExpressions.Regex.Matches(text,$"<{name}>\\s*([^<]*?)\\s*</{name}>").LastOrDefault()?.Groups[1].Value;
+    var prefix=Prop(props,"VersionPrefix")??throw new Exception("Missing VersionPrefix");
+    var suffix=Prop(props,"VersionSuffix")??"";
+    var fileVersion=Prop(props,"FileVersion")??throw new Exception("Missing FileVersion");
+    var assemblyVersion=Version.Parse(Prop(props,"AssemblyVersion")??throw new Exception("Missing AssemblyVersion"));
+    foreach(var project in new[]{"src/Eits.Core/Eits.Core.csproj","src/Eits.Desktop/Eits.Desktop.csproj","tests/Eits.Tests/Eits.Tests.csproj"})
+    {
+        var text=File.ReadAllText(RepoFile(project));
+        foreach(var key in new[]{"Version","VersionPrefix","VersionSuffix","AssemblyVersion","FileVersion","InformationalVersion"})
+            T(Prop(text,key) is null,$"{project} sets {key}");
+    }
+    // The evaluated values, as compiled: Core (shipped in the app) and this test assembly carry the same version.
+    var product=prefix+(suffix.Length>0?"-"+suffix:"");
+    foreach(var assembly in new[]{typeof(LabState).Assembly,System.Reflection.Assembly.GetExecutingAssembly()})
+    {
+        Eq(assemblyVersion,assembly.GetName().Version);
+        Eq(fileVersion,assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyFileVersionAttribute),false).Cast<System.Reflection.AssemblyFileVersionAttribute>().Single().Version);
+        var info=assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false).Cast<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion;
+        Eq(product,info.Split('+')[0]);                     // the SDK may append +<commit>
+        Eq(info,System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location).ProductVersion);
+        Eq(fileVersion,System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location).FileVersion);
+    }
 }
 static void SmallOfficeStarterLab()
 {
