@@ -93,7 +93,7 @@ public static class StudyCatalog
             Expected: PASS  SRV01 replied from 10.77.20.10.
             12. Double-click RTR01, open CLI, and run show ip interface brief.
             Expected: Gi0/0 and Gi0/1 are up/up. Before the cable was connected, Gi0/1 showed down/down.
-            13. Double-click SRV01. It opens locked: click Send Ctrl+Alt+Del, then Administrator, type Practice123! and click Sign in. Open Start → Server Manager to see the dashboard. Close it without changing anything.
+            13. Double-click SRV01. It opens locked: click Send Ctrl+Alt+Del, then Administrator, type Practice123! and click Sign in. Choose Yes on the simulated User Account Control prompt to open Server Manager and see the dashboard. Close it without changing anything.
             14. Click Grade.
             Expected: 3 / 3 objectives met.
             15. Click Save if you want to keep this attempt (the first save asks for a folder and name). To start the lab again, save your work first, or choose No to stay in your lab, then choose Labs → Routing.
@@ -181,9 +181,9 @@ public static class StudyCatalog
             """
             1. Click Sales lab, then Grade.
             Expected: 0 / 6.
-            2. Promote SRV01 to corp.test: double-click SRV01, sign in as .\Administrator with Practice123! (Send Ctrl+Alt+Del → Administrator), then Server Manager → Add roles; or select SRV01 and run domain new corp.test.
+            2. Promote SRV01 to corp.test: double-click SRV01, sign in as .\Administrator with Practice123! (Send Ctrl+Alt+Del → Administrator), choose Yes on the UAC prompt for Server Manager, then Add roles; or select SRV01 and run domain new corp.test.
             Expected: Domain corp.test ready.
-            3. Create OU Sales, user sales1 in that OU with an invented password of 6–128 characters, group SalesStaff, and add sales1 to SalesStaff. Console: ou add Sales, then user add, group add, and group member.
+            3. Start, Active Directory opens Active Directory Users and Computers (no second UAC prompt in the same sign-in). Create OU Sales, user sales1 in that OU with an invented password of 6–128 characters, group SalesStaff, and add sales1 to SalesStaff. Console: ou add Sales, then user add, group add, and group member.
             4. Create the DHCP scope on SRV01: first 10.77.10.100, last 10.77.10.119, prefix 24, no gateway, DNS 10.77.10.10. Console: dhcp scope 10.77.10.100 10.77.10.119 24 - 10.77.10.10.
             Expected: DHCP scope enabled.
             5. Select PC01, run ipconfig /renew, then join corp.test, then signin sales1 with the password you set.

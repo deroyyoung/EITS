@@ -47,6 +47,7 @@ var tests = new (string Name,Action Test)[] {
     ("a UAC approval lasts only for the desktop session that gave it",ElevationGrantEndsWithSession),
     ("Server Manager tiers and UAC: administrators allowed, standard users denied, member servers ask their controller",ServerManagerElevationTiers),
     ("an MMC refusal is the Core message and changes nothing",MmcRefusalIsTheCoreMessage),
+    ("ADUC: Domain Admins and the local administrator manage users and groups; standard and Dns Admins sign-ins change nothing",AducRightsMatrix),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -2169,6 +2170,85 @@ static void ServerElevationLeavesTheSession()
     Eq("std1",srv.SignedIn);Eq(standard,srv.DesktopSessionId);Eq(LocalPcRole.None,srv.LocalRole);
     var text=string.Join("|",lab.Events.Select(e=>e.Message));
     T(!text.Contains("Admin-123!"));T(!text.Contains("Standard-1!"));T(!text.Contains(WorkstationAccounts.PracticePassword));
+}
+static void AducRightsMatrix()
+{
+    // Every write the Active Directory Users and Computers console calls, for each sign-in tier.
+    var (lab,dc,_,svc)=RightsLab();
+    var d=dc.Server.Directory!;
+    svc.AddUser(dc,"victim","Users","Victim-1!");
+    svc.DeleteAccount(dc,"victim");
+    var deleted=d.DeletedUsers![0].Id;
+    var profile=new DirectoryProfile("Blocked","Blocked","blocked@corp.test","Nowhere");
+    var writes=new (string Name,Action Write)[]{
+        ("new OU",()=>svc.AddOu(dc,"BlockedOu")),
+        ("new user",()=>svc.AddUser(dc,"blocked","Users","Blocked-1!")),
+        ("new group",()=>svc.AddGroup(dc,"Blocked Group")),
+        ("add to Domain Admins",()=>svc.AddMember(dc,WindowsRights.DomainAdmins,"std1")),
+        ("properties",()=>svc.SetAccountProfile(dc,"admin1",profile)),
+        ("reset password",()=>svc.ResetAccountPassword(dc,"admin1","Taken-Over-1!")),
+        ("delete",()=>svc.DeleteAccount(dc,"admin1")),
+        ("restore",()=>svc.RestoreAccount(dc,deleted)),
+    };
+    string Snapshot()=>System.Text.Json.JsonSerializer.Serialize(d);
+    foreach(var (user,password) in new[]{("std1","Standard-1!"),("dns1","Dnsadm-1!")})
+    {
+        svc.SignInConsole(dc,@"CORP\"+user,password);
+        var before=Snapshot();var shell=new LabShell(lab);
+        foreach(var (name,write) in writes)
+        {
+            try{write();throw new Exception($"{user} could {name}.");}
+            catch(InvalidOperationException ex){Eq(WindowsRights.DirectoryRefusal,ex.Message);}
+            Eq(before,Snapshot());
+        }
+        Eq("ERROR: "+WindowsRights.DirectoryRefusal,shell.Run(dc,"user add blocked2 Users Blocked-2!"));
+        Eq(before,Snapshot());
+        Eq(user,dc.SignedIn);
+    }
+    T(!string.Join("|",lab.Events.Select(e=>e.Message)).Contains("Taken-Over-1!"));
+    T(!svc.ConfirmsAdministrator(dc,@"CORP\admin1","Taken-Over-1!"));
+    T(svc.ConfirmsAdministrator(dc,@"CORP\admin1","Admin-123!"));
+
+    // Domain Admins: the same writes succeed.
+    svc.SignInConsole(dc,@"CORP\admin1","Admin-123!");
+    svc.AddOu(dc,"Sales");
+    svc.AddUser(dc,"sales9","Sales","Sales-9-Pass!");
+    svc.AddGroup(dc,"Sales Team");
+    svc.AddMember(dc,"Sales Team","sales9");
+    svc.SetAccountProfile(dc,"sales9",new DirectoryProfile("Sales Nine","Seller","sales9@corp.test","HQ"));
+    svc.ResetAccountPassword(dc,"sales9","Sales-9-New!");
+    svc.RestoreAccount(dc,deleted,"Sales");
+    var info=svc.GetAccountInfo(dc,"sales9");
+    Eq("Sales",info.Ou);Eq("Sales Nine",info.Profile!.DisplayName);T(info.Groups.Contains("Sales Team"));
+    Eq("Sales",svc.GetAccountInfo(dc,"victim").Ou);
+    svc.DeleteAccount(dc,"victim");
+    T(!d.Users.Any(u=>u.Name=="victim"));Eq(1,svc.GetDeletedAccounts(dc).Count);
+    // The new password signs in; the old one does not; neither is logged.
+    Eq(WindowsServices.IncorrectSignIn,Rejected(()=>svc.SignInConsole(dc,@"CORP\sales9","Sales-9-Pass!")));
+    Eq("admin1",dc.SignedIn);
+    // The local administrator may also manage the directory.
+    WorkstationAccounts.SignOut(dc);
+    svc.SignInConsole(dc,@".\Administrator",WorkstationAccounts.PracticePassword);
+    svc.AddGroup(dc,"Local Admin Group");
+    T(d.Groups.Any(g=>g.Name=="Local Admin Group"));
+    var text=string.Join("|",lab.Events.Select(e=>e.Message));
+    T(!text.Contains("Sales-9-Pass!"));T(!text.Contains("Sales-9-New!"));
+
+    // Save and reopen keep the managed directory.
+    var file=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".eits.json");
+    try
+    {
+        Persistence.Write(file,lab);
+        var copy=Persistence.Read(file);
+        var cdc=copy.Devices.Single(x=>x.Id==dc.Id);var csvc=new WindowsServices(copy);
+        Eq(Snapshot(),System.Text.Json.JsonSerializer.Serialize(cdc.Server.Directory));
+        T(!File.ReadAllText(file).Contains("Sales-9-New!"));
+        WorkstationAccounts.SignOut(cdc);
+        csvc.SignInConsole(cdc,@"CORP\sales9","Sales-9-New!");
+        Eq("sales9",cdc.SignedIn);
+        Eq("ERROR: "+WindowsRights.DirectoryRefusal,new LabShell(copy).Run(cdc,"user add blocked3 Users Blocked-3!"));
+    }
+    finally{File.Delete(file);}
 }
 static void MmcRefusalIsTheCoreMessage()
 {
