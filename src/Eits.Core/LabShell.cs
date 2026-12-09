@@ -11,7 +11,7 @@ public sealed class LabShell(LabState lab)
         EITS command console • No host commands or network traffic are executed.
         Select a topology device before running a command. Quote names with spaces.
         CMD: ipconfig | ipconfig /all | ipconfig /renew | ping <IP|device> | tracert [-d] [-h n] <IP|device>
-             getmac | arp -a | nslookup <DNS name> | whoami | gpresult /r | net use \\SERVER\SHARE [read|write]
+             getmac | arp -a | nslookup <DNS name> [server] | whoami | gpresult /r | net use \\SERVER\SHARE [read|write]
              signin-local <user> <password>    Local student or administrator on a PC; administrator on a server
              signin <user> <password>          Domain account. On a server, .\ or the server name is local
         PowerShell-style aliases: Get-NetIPConfiguration, Test-Connection, Resolve-DnsName,
@@ -113,6 +113,9 @@ public sealed class LabShell(LabState lab)
             var d = device;
             string List<T>(IEnumerable<T> entries) { var a=entries.ToArray(); return a.Length==0 ? "(none)" : string.Join(Environment.NewLine,a); }
             static string Optional(string value) => value == "-" ? "" : value;
+            // A name the server does not hold is an authoritative "does not exist", worded like Windows nslookup, not an error.
+            string Lookup(WindowsServices.DnsAnswer answer,string name)=>answer.Records.Length>0?List(answer.Records.Select(r=>$"{r.Name} → {r.Address}")):
+                $"*** {answer.Server.Name} ({answer.ServerAddress}) can't find {name}: Non-existent domain";
             static Access Right(string value) => value.ToLowerInvariant() switch { "read"=>Access.Read,"write"=>Access.Write,_=>throw new InvalidOperationException("Use read or write.") };
             switch (Token(0))
             {
@@ -158,7 +161,8 @@ public sealed class LabShell(LabState lab)
                 case "group" when p.Count == 4 && Token(1)=="member": svc.AddMember(d,p[2],p[3]); return "Membership set.";
                 case "dns" when p.Count == 2 && Token(1)=="enable": svc.DnsEnable(d); return "DNS enabled.";
                 case "dns" when p.Count == 4 && Token(1)=="add": svc.DnsAdd(d,p[2],p[3]); return "Record added.";
-                case "nslookup" or "resolve-dnsname" when p.Count==2: return List(svc.Resolve(d,p[1]).Select(r=>$"{r.Name} → {r.Address}"));
+                case "nslookup" when p.Count is 2 or 3: return Lookup(svc.Lookup(d,p[1],p.Count==3?p[2]:null),p[1]);
+                case "resolve-dnsname" when p.Count==2 || p.Count==4 && Token(2)=="-server": return Lookup(svc.Lookup(d,p[1],p.Count==4?p[3]:null),p[1]);
                 case "dhcp" when p.Count==7 && Token(1)=="scope" && IpMath.TryIPv4Prefix(p[4],out var prefix):
                     svc.SetScope(d,p[2],p[3],prefix,Optional(p[5]),Optional(p[6])); return "DHCP scope enabled.";
                 case "dhcp" when p.Count==3 && Token(1)=="remove":

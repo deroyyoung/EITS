@@ -52,6 +52,22 @@ The **Event log** tab lists changes, tests and grades for this lab, newest first
 ## Other commands worth knowing
 `subnet 10.77.10.129/26` or `subnet 10.77.10.129 255.255.255.192` calculates a network. `getmac`, `arp -a` and `ipconfig /all` show simulated MAC addresses and neighbours. `roles` summarises a server.
 
+### Reading nslookup
+`nslookup <name>` asks the client's configured DNS server; `nslookup <name> <server address>` (or `Resolve-DnsName <name> -Server <address>`) asks another one, so you can test the right server while the client still points at a wrong one. Each result points at a different fault:
+
+| Output | Meaning |
+|---|---|
+| `print.corp.test → 10.77.30.20` | The server answered with its records. |
+| `*** SRV01 (10.77.30.10) can't find x.corp.test: Non-existent domain` | The server was reached and has no record for that name. Check the spelling or add the record. |
+| `ERROR: Configure the client DNS server address.` | The client has no DNS server set. |
+| `ERROR: No unique simulated DNS server at that address.` | No lab device has that address: the client (or its DHCP scope) points at the wrong address. |
+| `ERROR: SRV01 has the DNS server address … but is not running DNS.` | Right device, but DNS is not enabled on it (or it is not a server). |
+| `ERROR: SRV01 has the DNS server address … but is powered off.` | Power the server on. |
+| `ERROR: SRV01 and SRV02 both run DNS at ….` | Two servers share the address. Give each its own. |
+| `ERROR: The configured DNS server is unreachable.` | The server is running but DNS traffic does not get there and back: check routes, VLANs and firewall rules for `Dns` in both directions. |
+
+Real Windows reports most server faults only as `DNS request timed out`; EITS names the cause so you can practise the next check. Reverse (PTR) lookups, zones, forwarders and the client cache are not simulated yet.
+
 ### Simulated MAC addresses and ARP
 Every adapter has a stable simulated MAC address. Router VLAN subinterfaces share their physical port's MAC but keep separate ARP entries. Only explicit tests (ping, tracert, **Send ping**) learn ARP entries, and only for IPv4 next hops (not remote hosts). Grading, background checks and IPv6 do not add entries, and the cache is not saved.
 

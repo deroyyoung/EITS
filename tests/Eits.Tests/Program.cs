@@ -110,6 +110,7 @@ var tests = new (string Name,Action Test)[] {
     ("Sales onboarding accepts DriveMap S and a mapped S: drive",SalesOnboardingAcceptsMappedDrive),
     ("DHCP exhaustion, reserved IP, same lease and isolation",Dhcp),
     ("DNS A/AAAA and unreachable DNS",Dns),
+    ("nslookup diagnostics: answer, non-existent name, wrong, stopped, duplicate and unreachable servers, named server, no side effects",NslookupDiagnostics),
     ("simulated browser resolves lab DNS and distinguishes service and path failures",Web),
     ("simulated browser falls back across DNS addresses",WebDnsFallback),
     ("served web image makes a separate simulated HTTP request and persists",WebImageHttp),
@@ -1016,6 +1017,48 @@ static void Dhcp()
     Eq("10.0.1.12",svc.Renew(a));Eq("10.0.1.12",svc.Renew(a));
     var other = l.Add(DeviceKind.Printer,0,0);l.Connect(other,s);Reject(()=>svc.Renew(other));
     x.At(s.Id).AccessVlan=42;Reject(()=>svc.Renew(a));
+}
+static void NslookupDiagnostics()
+{
+    var(l,a,b,_,_,y)=Lan();var shell=new LabShell(l);var svc=new WindowsServices(l);
+    string Run(string command)=>shell.Run(a,command);
+    Eq("ERROR: Configure the client DNS server address.",Run("nslookup app.corp.test"));
+    a.Network.Dns="10.0.1.99";
+    Eq("ERROR: No unique simulated DNS server at that address.",Run("nslookup app.corp.test"));
+    // The address belongs to a device, but nothing there answers DNS.
+    a.Network.Dns=b.Network.IPv4;
+    Eq($"ERROR: {b.Name} has the DNS server address 10.0.1.11 but is not running DNS.",Run("nslookup app.corp.test"));
+    Reject(()=>svc.Join(a,"corp.test"));
+    svc.DnsEnable(b);svc.DnsAdd(b,"app.corp.test","10.0.1.88");svc.DnsAdd(b,"app.corp.test","2001:db8:1::88");
+    // An authoritative answer, and an authoritative "no such name", which is not an error: the server was reached.
+    Eq("app.corp.test → 10.0.1.88\napp.corp.test → 2001:db8:1::88",Run("nslookup APP.corp.test").Replace("\r\n","\n").Replace("APP","app"));
+    Eq($"*** {b.Name} (10.0.1.11) can't find none.corp.test: Non-existent domain",Run("nslookup none.corp.test"));
+    Eq($"*** {b.Name} (10.0.1.11) can't find none.corp.test: Non-existent domain",Run("Resolve-DnsName none.corp.test"));
+    Eq("ERROR: Reverse lookups (PTR records) are not simulated. Enter a DNS name.",Run("nslookup 10.0.1.88"));
+    Eq("ERROR: Enter a DNS name, such as print.corp.test.",Run("nslookup bad_name!"));
+    var saved=Persistence.Encode(l);Run("nslookup app.corp.test");Run("nslookup none.corp.test");Eq(saved,Persistence.Encode(l));
+    // Query a named server: the usual way to test a server while the client still points at a wrong one.
+    a.Network.Dns="10.0.1.99";
+    Eq("ERROR: No unique simulated DNS server at that address.",Run("nslookup app.corp.test"));
+    T(Run("nslookup app.corp.test 10.0.1.11").StartsWith("app.corp.test → 10.0.1.88"));
+    T(Run("nslookup app.corp.test 2001:db8:1::11").StartsWith("app.corp.test → 10.0.1.88"));
+    T(Run("Resolve-DnsName app.corp.test -Server 10.0.1.11").StartsWith("app.corp.test → 10.0.1.88"));
+    Eq($"*** {b.Name} (2001:db8:1::11) can't find none.corp.test: Non-existent domain",Run("nslookup none.corp.test 2001:db8:1::11"));
+    Eq("ERROR: Enter the DNS server as an IPv4 or IPv6 address.",Run($"nslookup app.corp.test {b.Name}"));
+    Eq("ERROR: No unique simulated DNS server at that address.",Run("nslookup app.corp.test 10.0.1.98"));
+    a.Network.Dns=b.Network.IPv4;
+    // A stopped server, two servers on one address, and a server the client cannot reach each read differently.
+    b.Online=false;
+    Eq($"ERROR: {b.Name} has the DNS server address 10.0.1.11 but is powered off.",Run("nslookup app.corp.test"));
+    b.Online=true;
+    var twin=l.Add(DeviceKind.Server,300,0);twin.Network.IPv4="10.0.1.11";svc.DnsEnable(twin);
+    Eq($"ERROR: {b.Name} and {twin.Name} both run DNS at 10.0.1.11. Give each server its own address.",Run("nslookup app.corp.test"));
+    l.Devices.Remove(twin);
+    y.Enabled=false;
+    Eq("ERROR: The configured DNS server is unreachable.",Run("nslookup app.corp.test"));
+    Eq("ERROR: DNS server 10.0.1.11 is unreachable.",Run("nslookup app.corp.test 10.0.1.11"));
+    y.Enabled=true;
+    T(Run("nslookup app.corp.test").StartsWith("app.corp.test → 10.0.1.88"));
 }
 static void Dns()
 {

@@ -18,7 +18,7 @@ Start menu and taskbar: **Browser**, **Terminal**, **Email**, **File Explorer**;
 
 ## Terminal
 A command prompt for this PC. The prompt shows the current folder, starting at `C:\>`; the simulated drive starts with `C:\Desktop` and `C:\Documents` (real Windows keeps these under `C:\Users\<name>`). Commands:
-`hostname`, `ipconfig`, `ipconfig /all`, `ipconfig /renew`, `getmac`, `arp -a`, `ping <IP|device>`, `tracert <IP|device>`, `nslookup <name>`, `whoami`, `join <domain> [OU]`, `signin <user> <password>`, `signout`, `gpresult /r`, `net use \\SERVER\SHARE`, `pwd`, `ls`, `cd`, `mkdir`, `touch`, `cp`, `cat`, `dnsclient <address|->` (local administrator or Domain Admins; not Dns Admins), `cls`/`clear`, **Help**.
+`hostname`, `ipconfig`, `ipconfig /all`, `ipconfig /renew`, `getmac`, `arp -a`, `ping <IP|device>`, `tracert <IP|device>`, `nslookup <name> [server]`, `whoami`, `join <domain> [OU]`, `signin <user> <password>`, `signout`, `gpresult /r`, `net use \\SERVER\SHARE`, `pwd`, `ls`, `cd`, `mkdir`, `touch`, `cp`, `cat`, `dnsclient <address|->` (local administrator or Domain Admins; not Dns Admins), `cls`/`clear`, **Help**.
 - ↑/↓ recall history; Ctrl+C / Ctrl+V copy and paste; Ctrl+L clears.
 - History skips credential commands. Terminal output is not saved in the lab file.
 - Closing and reopening a PC while the same lab is loaded restores its open app, transcript, history and drafts (not passwords).

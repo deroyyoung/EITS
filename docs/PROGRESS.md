@@ -40,6 +40,7 @@
 - [x] Windows startup smoke exercises the real toolbar and Console button handlers and checks rendered grades at every repair stage.
 - [x] Expanded Windows installer smoke passed (run 46496915428): 26 tests, the DNS/DHCP walkthrough, verified installer download.
 - [x] User reported drag, cabling, and save/reopen passed on their Windows setup at 150% display scale; other configurations have not been verified.
+- [x] DNS diagnostics (first part of #42): `nslookup` distinguishes an answer, an authoritative non-existent name, no client DNS setting, a wrong address, a server that is off or not running DNS, two servers on one address, and an unreachable server. `nslookup <name> <server>` and `Resolve-DnsName -Server` query a named server. Lookups never change the lab. Zones, forwarders, PTR and a client cache with TTL on lab time (needs the lab clock, #110) remain.
 
 
 ## Unreleased: per-router workspace
