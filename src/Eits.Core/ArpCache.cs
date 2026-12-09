@@ -8,6 +8,7 @@ public static class AdapterMac
 {
     public static string Of(NetworkEngine.Interface iface)
     {
+        if(iface.Vrid is int group)return Vrrp.VirtualMac(group);
         Span<byte> identity=stackalloc byte[32];
         iface.Device.Id.TryWriteBytes(identity[..16]);
         // Endpoints keep their factory MAC when recabled. Routed ports use the
@@ -28,8 +29,9 @@ internal sealed class ArpCache
     internal record Entry(AdapterId Peer,string LocalAddress,string Mac);
     const int Limit=8192;
     readonly Dictionary<(AdapterId Adapter,string Address),Entry> cache=[];
-    internal static AdapterId Identity(NetworkEngine.Interface iface) =>
-        new(iface.Device.Id,iface.Cable?.Id,iface.Vlan);
+    // A VRRP virtual router has one identity whichever router is master, so hosts' entries stay valid across a failover.
+    internal static AdapterId Identity(NetworkEngine.Interface iface) => iface.Vrid is int group ?
+        new(Vrrp.VirtualId(group,iface.Address.IPv4),null,null) : new(iface.Device.Id,iface.Cable?.Id,iface.Vlan);
 
     internal void Learn(NetworkEngine.Interface local,string ipv4,NetworkEngine.Interface neighbor)
     {

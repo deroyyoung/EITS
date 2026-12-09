@@ -5,7 +5,7 @@ namespace Eits.Core;
 
 public sealed class RouterConsole
 {
-    enum Mode { User, Privileged, Configuration, Interface, Router }
+    enum Mode { User, Privileged, Configuration, Interface, Router, AccessList }
     sealed record PortBinding(string Alias, Link Cable, int? Vlan = null);
     public sealed record InterfaceInfo(string Alias,string Peer,string IPv4,int Prefix,bool Enabled,bool LinkUp);
     public sealed record Reply(bool Succeeded,string Text);
@@ -15,6 +15,7 @@ public sealed class RouterConsole
     readonly PortBinding[] ports;
     Mode mode;
     PortBinding? selected;
+    string? editing;
 
     public RouterConsole(LabState lab,Device router)
     {
@@ -26,16 +27,21 @@ public sealed class RouterConsole
     }
 
     public string Prompt=>router.Name+(mode switch {
-        Mode.User=>">",Mode.Privileged=>"#",Mode.Configuration=>"(config)#",Mode.Router=>"(config-router)#",_=>"(config-if)#"
+        Mode.User=>">",Mode.Privileged=>"#",Mode.Configuration=>"(config)#",Mode.Router=>"(config-router)#",Mode.AccessList=>"(config-ext-nacl)#",_=>"(config-if)#"
     });
     public string Help=>mode switch
     {
-        Mode.User => "enable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | ?",
-        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | exit | end | ?",
+        Mode.User => "enable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | ?",
+        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | " +
+             "clear access-list counters [<name>] | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | " +
+             "ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | ip access-list extended <name> | no ip access-list extended <name> | exit | end | ?",
         Mode.Router => "network <address> <wildcard> area 0 | no network <address> <wildcard> area 0 | router-id <A.B.C.D> | no router-id | passive-interface <Gi0/n[.VLAN]> | no passive-interface <Gi0/n[.VLAN]> | interface <Gi0/n[.VLAN]> | exit | end | ?",
+        Mode.AccessList => "[<sequence>] permit|deny ip <source> <destination> | no <sequence> | exit | end | ? " +
+             "(source and destination: any, host A.B.C.D, A.B.C.D/len or A.B.C.D <wildcard>)",
         _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
-             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | ip ospf cost <1-65535> | ip ospf hello-interval <1-65535> | ip ospf dead-interval <1-65535> | no ip ospf cost|hello-interval|dead-interval | ip nat inside | ip nat outside | no ip nat inside|outside | shutdown | no shutdown | exit | end | ?"
+             "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | ip ospf cost <1-65535> | ip ospf hello-interval <1-65535> | ip ospf dead-interval <1-65535> | no ip ospf cost|hello-interval|dead-interval | " +
+             "ip nat inside | ip nat outside | no ip nat inside|outside | ip access-group <name> in|out | no ip access-group [<name>] in|out | vrrp <1-255> ip <IPv4> | vrrp <1-255> priority <1-254> | vrrp <1-255> preempt | no vrrp <1-255> preempt | no vrrp <1-255> | shutdown | no shutdown | exit | end | ?"
     };
 
     VlanSubinterface? Subinterface(PortBinding b) =>
@@ -425,25 +431,239 @@ public sealed class RouterConsole
         lines.Add($"Outside interfaces: {Sides(NatRole.Outside)}");
         return string.Join("\n",lines);
     }
+    AccessList Editing() => RouterAcl.Find(router,editing!) ??
+        throw new InvalidOperationException("This access list no longer exists. Type exit.");
+    string EnterList(string name)
+    {
+        if(!RouterAcl.ValidName(name))
+            throw new InvalidOperationException("Name the access list with a letter, then up to 31 letters, digits, hyphens or underscores.");
+        if(RouterAcl.Find(router,name) is not { } list)
+        {
+            if((router.AccessLists?.Count??0)>=RouterAcl.MaxLists)
+                throw new InvalidOperationException($"A router can hold up to {RouterAcl.MaxLists} access lists in this lab.");
+            list=new AccessList {Name=name};
+            (router.AccessLists??=[]).Add(list);
+            lab.Log(router.Name,$"Created access list {name}.");
+        }
+        editing=list.Name;mode=Mode.AccessList;
+        return "";
+    }
+    string DeleteList(string name)
+    {
+        if(RouterAcl.Find(router,name) is not { } list)throw new InvalidOperationException($"Access list {name} is not defined.");
+        router.AccessLists!.Remove(list);
+        if(router.AccessLists.Count==0)router.AccessLists=null;
+        new RouterAcl(lab).ClearCounters(router,list.Name);
+        lab.Log(router.Name,$"Deleted access list {list.Name}.");
+        var users=CurrentPorts().Where(p=>Address(p) is var a && (Same(a.AclIn,list.Name)||Same(a.AclOut,list.Name)))
+            .Select(p=>p.Alias).ToArray();
+        return users.Length==0?"Access list deleted.":
+            $"Access list deleted. {string.Join(", ",users)} still name it, so they permit all traffic until you remove ip access-group or define it again.";
+    }
+    static bool Same(string? a,string b)=>a is not null && a.Equals(b,StringComparison.OrdinalIgnoreCase);
+    string AddEntry(string[] tokens)
+    {
+        int at=0;int? sequence=null;
+        if(int.TryParse(tokens[0],System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var typed))
+        {
+            if(typed<1)throw new InvalidOperationException("Use a sequence number from 1 to 2147483647.");
+            sequence=typed;at=1;
+        }
+        else if(tokens[0].All(char.IsAsciiDigit))throw new InvalidOperationException("Use a sequence number from 1 to 2147483647.");
+        if(at>=tokens.Length || tokens[at] is not ("permit" or "deny"))
+            throw new InvalidOperationException("Unsupported command in this mode. Type ? for help.");
+        bool permit=tokens[at++]=="permit";
+        if(at>=tokens.Length || tokens[at]!="ip")
+            throw new InvalidOperationException("Only the ip protocol keyword is simulated, as in permit ip <source> <destination>. Protocol and port matching are not simulated yet.");
+        at++;
+        var source=RouterAcl.ParseAddress(tokens,ref at);
+        var destination=RouterAcl.ParseAddress(tokens,ref at);
+        if(at!=tokens.Length)throw new InvalidOperationException("Unexpected text after the destination. Options such as log are not simulated.");
+        var list=Editing();
+        if(list.Entries.Count>=RouterAcl.MaxEntries)
+            throw new InvalidOperationException($"An access list can hold up to {RouterAcl.MaxEntries} entries in this lab.");
+        if(list.Entries.FirstOrDefault(e=>e.Permit==permit&&e.Source==source&&e.Destination==destination) is { } same)
+            throw new InvalidOperationException($"This entry already exists as line {same.Sequence}.");
+        long next=sequence ?? (list.Entries.Count==0?RouterAcl.Step:(long)list.Entries[^1].Sequence+RouterAcl.Step);
+        if(next>RouterAcl.MaxSequence)throw new InvalidOperationException("No sequence number is left after the last line. Type one, such as 15 permit ip any any.");
+        if(list.Entries.Any(e=>e.Sequence==next))
+            throw new InvalidOperationException($"Sequence number {next} is already in use. Remove it with no {next} first.");
+        var entry=new AclEntry((int)next,permit,source,destination);
+        list.Entries.Add(entry);
+        list.Entries.Sort((a,b)=>a.Sequence.CompareTo(b.Sequence));
+        lab.Log(router.Name,$"Access list {list.Name}: added {RouterAcl.Show(entry)}.");
+        return $"Added {RouterAcl.Show(entry)}.";
+    }
+    string RemoveEntry(string text)
+    {
+        var list=Editing();
+        if(!int.TryParse(text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var sequence) ||
+           list.Entries.FirstOrDefault(e=>e.Sequence==sequence) is not { } entry)
+            throw new InvalidOperationException("No entry with that sequence number. Use show access-lists to see them.");
+        list.Entries.Remove(entry);
+        lab.AclMatches.Remove((router.Id,list.Name.ToUpperInvariant(),sequence));
+        lab.Log(router.Name,$"Access list {list.Name}: removed line {sequence}.");
+        return $"Removed line {sequence}.";
+    }
+    string Bind(string? name,string direction,bool remove)
+    {
+        if(direction is not ("in" or "out"))throw new InvalidOperationException("Apply an access list in or out, as in ip access-group GUEST in.");
+        if(!lab.Links.Contains(selected!.Cable))throw new InvalidOperationException("This interface is no longer connected.");
+        var a=Address(selected!);
+        bool inbound=direction=="in";
+        var current=inbound?a.AclIn:a.AclOut;
+        if(remove)
+        {
+            if(current is null || name is not null && !Same(current,name))
+                throw new InvalidOperationException(name is null?$"No access list is applied {direction} on this interface.":$"Access list {name} is not applied {direction} on this interface.");
+            if(inbound)a.AclIn=null;else a.AclOut=null;
+            lab.Log(router.Name,$"{selected!.Alias}: removed {direction}bound access list {current}.");
+            return $"Removed {current} {direction}.";
+        }
+        if(!RouterAcl.ValidName(name))
+            throw new InvalidOperationException("Name the access list with a letter, then up to 31 letters, digits, hyphens or underscores.");
+        var defined=RouterAcl.Find(router,name!);
+        var stored=defined?.Name??name!;
+        if(inbound)a.AclIn=stored;else a.AclOut=stored;
+        lab.Log(router.Name,$"{selected!.Alias}: access list {stored} applied {direction}.");
+        return defined is null?$"Applied {stored} {direction}. It is not defined yet, so this interface permits all traffic until you create it.":
+            $"Applied {stored} {direction}.";
+    }
+    string ShowLists(string? name)
+    {
+        var acl=new RouterAcl(lab);
+        var lists=(router.AccessLists??[]).Where(l=>name is null||Same(l.Name,name)).ToArray();
+        if(name is not null && lists.Length==0)throw new InvalidOperationException($"Access list {name} is not defined.");
+        if(lists.Length==0)return "No access lists are defined.";
+        var lines=new List<string>();
+        foreach(var list in lists)
+        {
+            lines.Add($"Extended IP access list {list.Name}");
+            foreach(var e in list.Entries)
+                lines.Add($"    {RouterAcl.Show(e)}"+(acl.Matches(router,list,e) is var n and >0?$" ({n} match{(n==1?"":"es")})":""));
+            if(list.Entries.Count==0)lines.Add("    (no entries: permits all traffic until an entry is added)");
+        }
+        return string.Join("\n",lines);
+    }
+    string ShowInterface(string alias)
+    {
+        var port=FindPort(alias);
+        var info=Describe(port);
+        var a=Address(port);
+        string Acl(string? bound)=>bound is null?"not set":RouterAcl.Find(router,bound) is not { } l?$"{bound} (not defined, permits all)":
+            l.Entries.Count==0?$"{l.Name} (no entries, permits all)":l.Name;
+        return string.Join("\n",
+            $"{info.Alias} is {(info.LinkUp?"up":info.Enabled?"down":"administratively down")}, line protocol is {(info.LinkUp?"up":"down")}",
+            a.IPv4.Length==0?"  Internet address is not set":$"  Internet address is {a.IPv4}/{a.Prefix4}",
+            $"  Helper address is {a.DhcpHelper??"not set"}",
+            $"  Outgoing access list is {Acl(a.AclOut)}",
+            $"  Inbound  access list is {Acl(a.AclIn)}");
+    }
+    string ClearCounters(string? name)
+    {
+        if(name is not null && RouterAcl.Find(router,name) is null)throw new InvalidOperationException($"Access list {name} is not defined.");
+        new RouterAcl(lab).ClearCounters(router,name);
+        lab.Log(router.Name,name is null?"Cleared access list counters.":$"Cleared access list {name} counters.");
+        return "Access list counters cleared.";
+    }
+
+    static int Group(string text) =>
+        int.TryParse(text,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var g) && g is >=1 and <=255 ? g :
+        throw new InvalidOperationException("Use a VRRP group number from 1 to 255.");
+    string SetVrrp(string groupText,Func<VrrpGroup?,Addressing,VrrpGroup?> change,string done)
+    {
+        RequireOnline();
+        if(!lab.Links.Contains(selected!.Cable))throw new InvalidOperationException("This interface is no longer connected.");
+        var group=Group(groupText);
+        var a=Address(selected!);
+        var list=a.Vrrp??[];
+        var current=list.FirstOrDefault(g=>g.Group==group);
+        var next=change(current,a);
+        var updated=list.Where(g=>g.Group!=group).Concat(next is null?[]:[next]).OrderBy(g=>g.Group).ToList();
+        if(updated.Count>Vrrp.MaxGroupsPerInterface)
+            throw new InvalidOperationException($"An interface can hold up to {Vrrp.MaxGroupsPerInterface} VRRP groups in this lab.");
+        a.Vrrp=updated.Count==0?null:updated;
+        lab.Log(router.Name,$"{selected!.Alias}: {(next is null?$"removed VRRP group {group}":$"VRRP group {group} {next.Address}, priority {next.Priority}, preempt {(next.Preempt?"on":"off")}")}.");
+        return done;
+    }
+    VrrpGroup VrrpAddress(VrrpGroup? current,Addressing a,int group,string text)
+    {
+        var vip=IPv4(text);
+        if(!IpMath.Parse(a.IPv4,out var own))throw new InvalidOperationException("Give the interface an IPv4 address before adding a VRRP group.");
+        var bytes=vip.GetAddressBytes();
+        if(bytes[0] is 0 or >=224 || IPAddress.IsLoopback(vip) || !IpMath.Matches(vip,own,a.Prefix4) ||
+           a.Prefix4<31 && (vip.Equals(IpMath.FirstAddress(own,a.Prefix4)) || vip.ToString()==Broadcast(own,a.Prefix4)))
+            throw new InvalidOperationException($"Use a usable unicast address in this interface's subnet {IpMath.FirstAddress(own,a.Prefix4)}/{a.Prefix4}.");
+        if(a.Vrrp?.FirstOrDefault(g=>g.Group!=group&&g.Address==vip.ToString()) is { } other)
+            throw new InvalidOperationException($"VRRP group {other.Group} already uses {vip} on this interface.");
+        return current is null?new(group,vip.ToString()):current with {Address=vip.ToString()};
+    }
+    static string Broadcast(IPAddress ip,int prefix)
+    {
+        var n=System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(IpMath.FirstAddress(ip,prefix).GetAddressBytes())|(prefix==0?uint.MaxValue:~(uint.MaxValue<<(32-prefix)));
+        return new IPAddress([(byte)(n>>24),(byte)(n>>16),(byte)(n>>8),(byte)n]).ToString();
+    }
+    static VrrpGroup Existing(VrrpGroup? current,string group) => current ??
+        throw new InvalidOperationException($"Configure vrrp {group} ip <address> on this interface first.");
+    string ShowVrrp(bool brief)
+    {
+        var vrrp=new Vrrp(lab);
+        var rows=CurrentPorts().SelectMany(p=>(Address(p).Vrrp??[]).Select(g=>(Port:p,Member:new Vrrp.Member(router,p.Cable,p.Vlan,Address(p),g)))).ToArray();
+        if(rows.Length==0)return "No VRRP groups are configured on this router.";
+        string MasterAddress(Vrrp.Member m)=>vrrp.Master(m) is { } master?master.Address.IPv4:"none";
+        if(brief)
+            return $"{"Interface",-12}{"Grp",-5}{"Pri",-5}{"Own",-5}{"Pre",-5}{"State",-8}{"Master addr",-17}Group addr\n"+string.Join("\n",rows.Select(r=>
+                $"{r.Port.Alias,-12}{r.Member.Group.Group,-5}{r.Member.Effective,-5}{(r.Member.Owner?"Y":""),-5}{(r.Member.Group.Preempt?"Y":""),-5}{vrrp.State(r.Member),-8}{MasterAddress(r.Member),-17}{r.Member.Group.Address}"));
+        return string.Join("\n\n",rows.Select(r=>
+        {
+            var g=r.Member.Group;var master=vrrp.Master(r.Member);
+            return string.Join("\n",
+                $"{r.Port.Alias} - Group {g.Group}",
+                $"  State is {vrrp.State(r.Member)}",
+                $"  Virtual IP address is {g.Address}",
+                $"  Virtual MAC address is {Vrrp.VirtualMac(g.Group)}",
+                $"  Priority is {r.Member.Effective}{(r.Member.Owner?" (address owner)":"")}",
+                $"  Preemption {(g.Preempt||r.Member.Owner?"enabled":"disabled")}",
+                master is null?"  Master Router is none: this interface is down":
+                    $"  Master Router is {master.Address.IPv4}{(master.Key==r.Member.Key?" (local)":$" ({master.Router.Name})")}, priority is {master.Effective}");
+        }));
+    }
 
     public Reply Execute(string line)
     {
         try
         {
             if(line.Length>256)throw new InvalidOperationException("Use a command up to 256 characters.");
-            var tokens=line.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries).Select(s=>s.ToLowerInvariant()).ToArray();
+            var raw=line.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+            var tokens=raw.Select(s=>s.ToLowerInvariant()).ToArray();
             if(tokens.Length==0)return new(true,"");
             if(tokens is ["?"] or ["help"])return new(true,Help);
             RequireOnline();
             string result;
+            // Access list entries have a variable shape, so they are parsed before the fixed commands.
+            if(mode==Mode.AccessList && (tokens[0] is "permit" or "deny" || tokens[0].All(char.IsAsciiDigit)))
+                return new(true,AddEntry(tokens));
             switch(tokens)
             {
                 case ["enable"] when mode==Mode.User: mode=Mode.Privileged;result="";break;
                 case ["disable"] when mode==Mode.Privileged: mode=Mode.User;result="";break;
                 case ["configure", "terminal"] when mode==Mode.Privileged: mode=Mode.Configuration;result="";break;
-                case ["end"] when mode is Mode.Interface or Mode.Configuration or Mode.Router: mode=Mode.Privileged;selected=null;result="";break;
+                case ["end"] when mode is Mode.Interface or Mode.Configuration or Mode.Router or Mode.AccessList: mode=Mode.Privileged;selected=null;editing=null;result="";break;
                 case ["exit"] when mode!=Mode.User:
-                    mode=mode switch {Mode.Interface or Mode.Router=>Mode.Configuration,Mode.Configuration=>Mode.Privileged,_=>Mode.User};selected=null;result="";break;
+                    mode=mode switch {Mode.Interface or Mode.Router or Mode.AccessList=>Mode.Configuration,Mode.Configuration=>Mode.Privileged,_=>Mode.User};
+                    selected=null;editing=null;result="";break;
+                case ["show","access-lists"] when mode is Mode.User or Mode.Privileged: result=ShowLists(null);break;
+                case ["show","access-lists",_] when mode is Mode.User or Mode.Privileged: result=ShowLists(raw[2]);break;
+                case ["show","ip","interface",var shown] when shown!="brief" && mode is Mode.User or Mode.Privileged: result=ShowInterface(shown);break;
+                case ["clear","access-list","counters"] when mode==Mode.Privileged: result=ClearCounters(null);break;
+                case ["clear","access-list","counters",_] when mode==Mode.Privileged: result=ClearCounters(raw[3]);break;
+                case ["ip","access-list","extended",_] when mode is Mode.Configuration or Mode.AccessList or Mode.Router or Mode.Interface: selected=null;result=EnterList(raw[3]);break;
+                case ["no","ip","access-list","extended",_] when mode is Mode.Configuration or Mode.AccessList or Mode.Router or Mode.Interface:
+                    result=DeleteList(raw[4]);if(mode==Mode.AccessList&&RouterAcl.Find(router,editing!) is null){mode=Mode.Configuration;editing=null;}break;
+                case ["no",var number] when mode==Mode.AccessList: result=RemoveEntry(number);break;
+                case ["ip","access-group",_,var direction] when mode==Mode.Interface: result=Bind(raw[2],direction,false);break;
+                case ["no","ip","access-group",_,var direction] when mode==Mode.Interface: result=Bind(raw[3],direction,true);break;
+                case ["no","ip","access-group",var direction] when mode==Mode.Interface: result=Bind(null,direction,true);break;
                 case ["show","ip","interface","brief"] when mode is Mode.User or Mode.Privileged: result=ShowInterfaces();break;
                 case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
                 case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
@@ -453,8 +673,22 @@ public sealed class RouterConsole
                     result=startup.Reload();mode=Mode.User;selected=null;break;
                 case ["show","running-config"] when mode==Mode.Privileged: result=startup.Show(false);break;
                 case ["show","ip","route"] when mode is Mode.User or Mode.Privileged: result=ShowRoutes();break;
-                case ["interface",var alias] when mode is Mode.Configuration or Mode.Interface or Mode.Router:
-                    selected=FindPort(alias);mode=Mode.Interface;result="";break;
+                case ["show","vrrp"] when mode is Mode.User or Mode.Privileged: result=ShowVrrp(false);break;
+                case ["show","vrrp","brief"] when mode is Mode.User or Mode.Privileged: result=ShowVrrp(true);break;
+                case ["vrrp",var g,"ip",var vip] when mode==Mode.Interface:
+                    result=SetVrrp(g,(c,a)=>VrrpAddress(c,a,Group(g),vip),"VRRP virtual address set.");break;
+                case ["vrrp",var g,"priority",var pri] when mode==Mode.Interface:
+                    if(!int.TryParse(pri,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out var priority)||priority is <1 or >254)
+                        throw new InvalidOperationException("Use a VRRP priority from 1 to 254. The address owner always uses 255.");
+                    result=SetVrrp(g,(c,_)=>Existing(c,g) with {Priority=priority},"VRRP priority set.");break;
+                case ["vrrp",var g,"preempt"] when mode==Mode.Interface:
+                    result=SetVrrp(g,(c,_)=>Existing(c,g) with {Preempt=true},"VRRP preemption on.");break;
+                case ["no","vrrp",var g,"preempt"] when mode==Mode.Interface:
+                    result=SetVrrp(g,(c,_)=>Existing(c,g) with {Preempt=false},"VRRP preemption off.");break;
+                case ["no","vrrp",var g] when mode==Mode.Interface:
+                    result=SetVrrp(g,(c,_)=>{Existing(c,g);return null;},"VRRP group removed.");break;
+                case ["interface",var alias] when mode is Mode.Configuration or Mode.Interface or Mode.Router or Mode.AccessList:
+                    selected=FindPort(alias);mode=Mode.Interface;editing=null;result="";break;
                 case ["encapsulation","dot1q",var vlan] when mode==Mode.Interface:
                     Encapsulate(selected!,vlan);result="802.1Q VLAN configured.";break;
                 case ["no","interface",var child] when mode==Mode.Configuration:
@@ -481,8 +715,8 @@ public sealed class RouterConsole
                 case ["show","ip","ospf","neighbor"] when mode is Mode.User or Mode.Privileged: result=ShowOspfNeighbors();break;
                 case ["show","ip","ospf","interface"] when mode is Mode.User or Mode.Privileged: result=ShowOspfInterfaces(false);break;
                 case ["show","ip","ospf","interface","brief"] when mode is Mode.User or Mode.Privileged: result=ShowOspfInterfaces(true);break;
-                case ["router","ospf",var process] when mode is Mode.Configuration or Mode.Router or Mode.Interface: result=StartOspf(process);mode=Mode.Router;selected=null;break;
-                case ["no","router","ospf",var process] when mode is Mode.Configuration or Mode.Router or Mode.Interface: result=StopOspf(process);mode=Mode.Configuration;selected=null;break;
+                case ["router","ospf",var process] when mode is Mode.Configuration or Mode.Router or Mode.Interface or Mode.AccessList: result=StartOspf(process);mode=Mode.Router;selected=null;editing=null;break;
+                case ["no","router","ospf",var process] when mode is Mode.Configuration or Mode.Router or Mode.Interface or Mode.AccessList: result=StopOspf(process);mode=Mode.Configuration;selected=null;editing=null;break;
                 case ["router-id",var id] when mode==Mode.Router: result=RouterId(id);break;
                 case ["no","router-id"] when mode==Mode.Router: result=RouterId(null);break;
                 case ["network",var address,var wildcard,"area",var area] when mode==Mode.Router: result=Network(address,wildcard,area,false);break;
