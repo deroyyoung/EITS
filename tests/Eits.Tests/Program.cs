@@ -103,6 +103,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("IPv4 duplicate-address lab: checked baseline, Address Plan warnings, both fixes, variants and save/reopen",Ipv4DuplicateAddressLab),
     ("router ACLs isolate a guest LAN inbound, deny stateless return traffic, count console matches and permit undefined lists",RouterAclGuestIsolation),
     ("router ACLs filter forwarded traffic outbound, skip router-originated traffic, apply per VLAN subinterface and only to IPv4",RouterAclOutboundAndSubinterfaces),
     ("router ACLs save to running and startup config, survive reload and reopen, report CLI errors and reject malformed files",RouterAclConfigAndFiles),
@@ -4905,6 +4906,74 @@ static void DnsOrConnectivityLab()
     Repaired(Reopen(l));
 }
 
+static void Ipv4DuplicateAddressLab()
+{
+    var path=RepoFile(Path.Combine("docs","labs","ipv4-duplicate-address.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    string Run(LabState lab,string pc,string cmd)=>new LabShell(lab).Run(D(lab,pc),cmd);
+    string First(string text)=>text.Split('\n')[0].TrimEnd();
+    IReadOnlyList<string> Warnings(LabState lab)=>AddressPlan.Build(lab).Warnings;
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-duplab-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    void FixPc02(LabState lab)=>D(lab,"PC02").Network.IPv4="10.10.10.22";
+    void FixPc03(LabState lab)=>D(lab,"PC03").Network.Prefix4=24;
+
+    // A guided learner export: two faults, one healthy PC, nothing in the event log.
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:4,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    Eq(string.Join("|",LabBuilder.Grade(l,l.CustomExercise!).Select(g=>g.Label)),
+        "PC01 reaches SRV01 over IPv4|PC01 reaches PRN01 over IPv4|PC02 reaches SRV01 over IPv4|PC03 reaches SRV01 over IPv4");
+    Eq(G(l),"P---");
+
+    // The checked baseline: every line the handout and answer key quote.
+    Eq(string.Join("\n",Warnings(l)),string.Join("\n",
+        "Duplicate IPv4 10.10.10.50 on one broadcast domain: PC02 Ethernet and PRN01 Ethernet.",
+        "PC03 Ethernet: gateway 10.10.10.1 is not a usable address in 10.10.10.16/28.",
+        "Overlapping IPv4 definitions: 10.10.10.0/24 and 10.10.10.16/28. Check masks and whether these networks are meant to be separate."));
+    Eq(First(Run(l,"PC01","ping 10.10.10.50")),"FAIL  PC01: ARP for 10.10.10.50 found duplicate addresses.");
+    Eq(First(Run(l,"PC01","ping 10.10.20.10")),"PASS  SRV01 replied from 10.10.20.10.");
+    Eq(First(Run(l,"PC02","ping 10.10.20.10")),"FAIL  Reply failed: RTR01: ARP for 10.10.10.50 found duplicate addresses.");
+    Eq(Run(l,"PC02","ipconfig").Trim(),"Interface 1  IPv4 10.10.10.50/24  GW 10.10.10.1 | IPv6 /64  GW  | DNS");
+    Eq(Run(l,"PC03","ipconfig").Trim(),"Interface 1  IPv4 10.10.10.23/28  GW 10.10.10.1 | IPv6 /64  GW  | DNS");
+    Eq(First(Run(l,"PC03","ping 10.10.20.10")),"FAIL  PC03 has no usable IPv4 address or route.");
+    Eq(First(Run(l,"PC03","ping 10.10.10.1")),"FAIL  PC03 has no usable IPv4 address or route.");
+    Eq(First(Run(l,"PC03","ping 10.10.10.21")),"PASS  PC01 replied from 10.10.10.21.");   // inside 10.10.10.16/28
+    Eq(First(Run(l,"PC03","ping 10.10.10.50")),"FAIL  PC03 has no usable IPv4 address or route.");   // outside it
+    T(Warnings(l).Count==3);                          // reading the plan and running commands changed nothing it reports
+
+    // Each fix moves one goal; both together pass, clear every warning and survive save/reopen.
+    var a=Persistence.Read(path);FixPc02(a);Eq(G(a),"PPP-");
+    Eq(First(Run(a,"PC01","ping 10.10.10.50")),"PASS  PRN01 replied from 10.10.10.50.");
+    var b=Persistence.Read(path);FixPc03(b);Eq(G(b),"P--P");
+    FixPc02(b);Eq(G(b),"PPPP");Eq(Warnings(b).Count,0);
+    b=Reopen(b);Eq(G(b),"PPPP");Eq(Warnings(b).Count,0);
+    Eq(D(b,"PC02").Network.IPv4,"10.10.10.22");Eq(D(b,"PC03").Network.Prefix4,24);
+
+    // Variants the answer key marks.
+    var v=Persistence.Read(path);D(v,"PC02").Network.IPv4="10.10.10.21";FixPc03(v);     // a new duplicate, with PC01
+    Eq(G(v),"---P");T(Warnings(v).Single().StartsWith("Duplicate IPv4 10.10.10.21 on one broadcast domain: PC01 Ethernet and PC02 Ethernet."));
+    v=Persistence.Read(path);D(v,"PRN01").Network.IPv4="10.10.10.51";FixPc03(v);           // rule broken: printer moved
+    Eq(G(v),"PPPP");Eq(Warnings(v).Count,0);       // Grade cannot see this; the reserved address is checked by hand
+    v=Persistence.Read(path);FixPc02(v);D(v,"PC03").Network.Gateway4="10.10.10.17";       // wrong layer: gateway moved into the /28
+    Eq(G(v),"PPP-");Eq(First(Run(v,"PC03","ping 10.10.20.10")),"FAIL  PC03: ARP for 10.10.10.17 got no reply.");
+    v=Persistence.Read(path);FixPc02(v);D(v,"PC03").Network.Prefix4=16;                   // too wide: SRV01 now looks on-link
+    Eq(G(v),"PPP-");Eq(First(Run(v,"PC03","ping 10.10.20.10")),"FAIL  PC03: ARP for 10.10.20.10 got no reply.");T(Warnings(v).Any(w=>w.StartsWith("Overlapping IPv4 definitions: 10.10.0.0/16 and 10.10.10.0/24.")));
+    v=Persistence.Read(path);D(v,"PC02").Network.IPv4="10.10.10.15";FixPc03(v);           // outside the PC range in the plan
+    Eq(G(v),"PPPP");Eq(Warnings(v).Count,0);       // also hand-marked: .10–.19 is reserved for infrastructure
+
+    // The shipped file is untouched by all of this.
+    Eq(G(Persistence.Read(path)),"P---");
+
+    // The handout starts from a working copy (there is no Save As) and says a No Hints export, not the selector, removes hint text.
+    var handout=File.ReadAllText(RepoFile(Path.Combine("docs","labs","ipv4-duplicate-address-lab.md")));
+    T(handout.Contains("EITS has no **Save As**")&&handout.Contains("open only that copy")&&handout.Contains("**Export without hints**"));
+    Eq(5,Persistence.Read(path).CustomExercise!.Hints.Count);
+    Eq(0,LabBuilder.LearnerCopy(Persistence.Read(path),Persistence.Read(path).CustomExercise!,false).CustomExercise!.Hints.Count);
+}
 static void DnsResultGoal()
 {
     const string Site="intranet.corp.test";
@@ -5046,7 +5115,7 @@ static void LabCatalog()
     // The shipped table: each row's lab file opens as a valid export at the listed start grade.
     var shipped=text[text.IndexOf("## Shipped classroom labs")..text.IndexOf("## Author resources")];
     var rows=shipped.Split('\n').Where(r=>r.StartsWith("| ")&&r.Contains(".eits.json")).ToList();
-    Eq(rows.Count,4);
+    Eq(rows.Count,5);
     var grade=new System.Text.RegularExpressions.Regex(@"\| (\d+) / (\d+) \| (\d+) / (\d+) \|");
     foreach(var row in rows)
     {
