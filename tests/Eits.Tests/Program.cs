@@ -88,6 +88,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert probes stop where their TTL runs out and reach past 24 hops",TracertTtlLimits),
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
+    ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
@@ -3390,6 +3391,74 @@ static void TracertThroughNat()
     // From outside, tracing the global address ends at PC01 behind the translation.
     var inbound=t.Run(srv,"203.0.113.10",5);
     T(Hops(inbound).SequenceEqual(new[]{"  1"+Ok+"198.51.100.1","  2"+Ok+"203.0.113.1","  3"+Ok+"203.0.113.10"}),string.Join("\n",inbound));
+}
+static string RepoFile(string relative)
+{
+    for(var dir=new DirectoryInfo(AppContext.BaseDirectory);dir is not null;dir=dir.Parent)
+        if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,relative);
+    throw new FileNotFoundException("EITS.sln not found above the test binary.",relative);
+}
+static void SmallOfficeStarterLab()
+{
+    const string Ok="    <1 ms    <1 ms    <1 ms  ";
+    const string Lost="     *        *        *     Request timed out.";
+    var path=RepoFile(Path.Combine("docs","labs","small-office-routing-starter.eits.json"));
+    LabState Open()=>Persistence.Read(path);
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string[] Grades(LabState lab)=>LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>(g.Pass?"PASS ":"TODO ")+g.Label).ToArray();
+    Link Cable(LabState lab,string a,string b)=>lab.Links.Single(k=>k.Has(D(lab,a).Id)&&k.Has(D(lab,b).Id));
+    var start=new[]{"TODO PC01 reaches SRV01 over IPv4","PASS PC02 reaches RTR01 over IPv4"};
+
+    // The file is a Lab Builder learner export: a valid custom exercise with hints, no events.
+    var l=Open();
+    T(l.CustomExercise is {Goals.Count:2,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    T(Grades(l).SequenceEqual(start),string.Join("\n",Grades(l)));
+    // The fault is in place: RTR01-RTR03 is disconnected and OSPF already reroutes through RTR02.
+    T(!Cable(l,"RTR01","RTR03").Enabled&&l.Links.Count(k=>!k.Enabled)==1);
+    T(RShow(l,D(l,"RTR03"),"show ip interface brief").Contains("Gi0/0       10.0.13.2/30           down/down               RTR01"));
+    var nbr=RShow(l,D(l,"RTR03"),"show ip ospf neighbor");
+    T(nbr.Contains("2.2.2.2         FULL     10.0.23.1       Gi0/1")&&!nbr.Contains("1.1.1.1"),nbr);
+    T(RShow(l,D(l,"RTR03"),"show ip route").Contains("O  203.0.113.0/24 [110/3] via 10.0.23.1, Gi0/1"));
+    var detour=new LabShell(l).Run(D(l,"PC01"),"tracert 203.0.113.1");
+    T(Hops(detour.Split('\n').Select(x=>x.TrimEnd('\r')).ToArray()).SequenceEqual(new[]{"  1"+Ok+"10.3.30.1","  2"+Ok+"10.0.23.1","  3"+Ok+"203.0.113.1"}),detour);
+    T(!RShow(l,D(l,"RTR01"),"show ip nat translations").Contains("203.0.113.10"));
+    T(D(l,"SRV01").Network.Gateway4=="");
+
+    // Saving an untouched copy keeps the file byte for byte; reopening keeps the fault and the grade.
+    // (The commands above add event log lines, so the byte comparison uses a fresh copy.)
+    var copy=Path.GetTempFileName();
+    try
+    {
+        Persistence.Write(copy,Open());
+        T(File.ReadAllText(copy)==File.ReadAllText(path),"save changed the starter file");
+        var reopened=Persistence.Read(copy);
+        T(!Cable(reopened,"RTR01","RTR03").Enabled&&Grades(reopened).SequenceEqual(start));
+    }
+    finally{File.Delete(copy);}
+
+    // Repairing the cable restores the OSPF baseline, but the NAT goal still needs NAT.
+    Cable(l,"RTR01","RTR03").Enabled=true;
+    T(RShow(l,D(l,"RTR03"),"show ip route").Contains("O  203.0.113.0/24 [110/2] via 10.0.13.1, Gi0/0"));
+    T(Grades(l).SequenceEqual(start));
+    RCli(l,D(l,"RTR01"),"enable","configure terminal","interface Gi0/0","ip nat inside","exit","interface Gi0/1","ip nat inside","exit",
+        "interface Gi0/2","ip nat outside","exit","ip nat inside source static 10.3.30.10 203.0.113.10","end");
+    T(Grades(l).All(g=>g.StartsWith("PASS ")),string.Join("\n",Grades(l)));
+    var control=new LabShell(l).Run(D(l,"PC02"),"tracert -h 4 203.0.113.50");
+    T(Hops(control.Split('\n').Select(x=>x.TrimEnd('\r')).ToArray()).SequenceEqual(new[]{"  1"+Ok+"10.3.30.1","  2"+Ok+"10.0.13.1","  3"+Lost,"  4"+Lost}),control);
+
+    // Grader limits that the tutorial's manual checklist covers: NAT alone passes with the link still down,
+    // and a gateway on SRV01 passes the goal without NAT.
+    var unrepaired=Open();
+    RCli(unrepaired,D(unrepaired,"RTR01"),"enable","configure terminal","interface Gi0/0","ip nat inside","exit","interface Gi0/1","ip nat inside","exit",
+        "interface Gi0/2","ip nat outside","exit","ip nat inside source static 10.3.30.10 203.0.113.10","end");
+    T(!Cable(unrepaired,"RTR01","RTR03").Enabled&&Grades(unrepaired).All(g=>g.StartsWith("PASS ")));
+    var shortcut=Open();
+    D(shortcut,"SRV01").Network.Gateway4="203.0.113.1";
+    T(Grades(shortcut).All(g=>g.StartsWith("PASS ")));
+    // The PC02 goal guards office routing: without OSPF on RTR03 it turns to TODO.
+    var noOspf=Open();
+    RCli(noOspf,D(noOspf,"RTR03"),"enable","configure terminal","no router ospf 1","end");
+    T(Grades(noOspf)[1]=="TODO PC02 reaches RTR01 over IPv4",string.Join("\n",Grades(noOspf)));
 }
 static void TracertTtlLimits()
 {

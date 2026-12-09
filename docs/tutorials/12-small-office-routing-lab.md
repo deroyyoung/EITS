@@ -1,6 +1,6 @@
 # Tutorial 12: Small-office routing lab — failed link, OSPF recovery and static NAT
 
-**Open it:** click **New** (free build). There is no built-in lab file and no **Grade** objectives. Use the [grading checklist](#grading-checklist) at the end.
+**Open it:** click **New** (free build) and start at Part A, or open the [starter lab](#starter-lab-skip-the-build) to start at Part C with the fault already in place. Use the [grading checklist](#grading-checklist) at the end. **Grade** scores only part of it.
 **Time:** 45 minutes. **Before this:** [Tutorial 01](01-routing-lab.md) (gateways and router CLI) and [free build A–C](08-free-build.md). Reference: [Routers → OSPF](../user-guide/routers.md#ospf), [Routers → Static NAT](../user-guide/routers.md#static-nat) and [tracert](../user-guide/troubleshooting-tools.md#tracert).
 
 You build a small office with three routers in a triangle running OSPF, plus an internet handoff on the edge router.
@@ -40,6 +40,30 @@ Every **Expected** block below was captured from EITS on main as of #122. If you
 This lab uses RFC 1918 private addresses and the RFC 5737 documentation range `203.0.113.0/24`. SRV01 deliberately has no gateway and no route back to the office subnet. It can answer only an address on its own subnet, so PC01 reaches it only once NAT gives PC01 the address `203.0.113.10`.
 
 ---
+
+## Starter lab: skip the build
+
+[`docs/labs/small-office-routing-starter.eits.json`](../labs/small-office-routing-starter.eits.json) is this network built exactly as in Part A. It already has the fault from Part C: the RTR01–RTR03 cable is disconnected. NAT is not configured yet. It is a [Lab Builder](09-lab-builder.md) learner file with ticket INC-1212 and five hints.
+
+1. Click **Open** and choose the file. **Expected:** the **Practice lab** tab shows the ticket, and the RTR01–RTR03 cable is dashed.
+2. Click **Grade**. **Expected:** `1 / 2 objectives met`, with `TODO  PC01 reaches SRV01 over IPv4` and `PASS  PC02 reaches RTR01 over IPv4`.
+3. Skip Parts A and B. The healthy outputs in Part B are your baseline. Start at Part C step 1. You don't need to disconnect the cable yourself.
+4. When Part E is done, **Grade** shows `2 / 2 objectives met`.
+
+**What Grade can and cannot score.** The two goals cover only the reachability results. Mark the rest of the [grading checklist](#grading-checklist) by hand:
+
+| Checklist item | Scored by Grade? | Why |
+| --- | --- | --- |
+| 1–3 Build and baseline | No | Already done in the starter file. Award the points, or ask the learner to explain the Part B outputs. |
+| 4–5 Diagnosis | No | It is written work. |
+| 6 OSPF recovery | **No** | OSPF reroutes through RTR02, so every reachability goal passes with the cable still disconnected. Check RTR03's neighbors and the `[110/2]` route yourself. |
+| 7–8 Static NAT and the mapped trace | Partly | `PC01 reaches SRV01` passes once NAT works. It also passes if someone gives SRV01 a gateway, so check that SRV01 still has none. |
+| 9 Control host | No | Goals can only require that something works, not that PC02 fails. |
+| 10 Inbound mapping | No | Reachability goals ping the target's own address (`10.3.30.10`), not the global `203.0.113.10`. |
+| 11 Optional | No | Check the trace. |
+| — | `PC02 reaches RTR01` | A guard that passes from the start. It turns to `TODO` if office routing is broken, for example by removing `router ospf 1` from RTR03. |
+
+The file is only in this repository. The installed app doesn't include it yet.
 
 ## Part A. Build the office (15 minutes)
 
@@ -304,7 +328,7 @@ Recovery is proved by three things matching the baseline: the neighbor table, th
 
 ## Grading checklist
 
-There are no automatic objectives for a free build. An instructor or the learner marks each line using the evidence named. 20 points; 16 is a pass, and items 4, 6, 9 and 10 are required to pass.
+A free build has no automatic objectives, and the starter lab's **Grade** covers only part of this list (see [what Grade can and cannot score](#starter-lab-skip-the-build)). An instructor or the learner marks each line using the evidence named. 20 points; 16 is a pass, and items 4, 6, 9 and 10 are required to pass.
 
 | # | Check | Evidence | Points |
 | --- | --- | --- | --- |
