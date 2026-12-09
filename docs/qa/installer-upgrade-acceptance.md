@@ -28,7 +28,7 @@ These facts describe the baseline installer on `main`. The separate #155 verifie
 | I4 | Target payload file list | The same, for the target |
 | I5 | **Removed set** = I3 − I4, compared without case on Windows | Count and list. Expect 74 for .NET 8 → 10 (per the rehearsal). Recompute it for every build. |
 | I6 | Added set = I4 − I3 | Count and list |
-| I7 | Test labs | **Compatibility set:** a baseline-saved lab and at least one baseline-supported faulted lab with goals. Record each hash and its baseline grade and failed objectives. **Candidate-only set:** labs shipped with the target but not supported by the baseline. Record each hash and expected initial grade or manual checklist evidence from the matching catalog. |
+| I7 | Test labs (a ready-made synthetic set: [clean-profile fixtures](clean-profile-fixtures.md)) | **Compatibility set:** a baseline-saved lab and at least one baseline-supported faulted lab with goals. Record each hash and its baseline grade and failed objectives. **Candidate-only set:** labs shipped with the target but not supported by the baseline. Record each hash and expected initial grade or manual checklist evidence from the matching catalog. |
 | I8 | VM image and Windows build | `winver`, and the snapshot name |
 
 Comparing I3 and I4 by hand is error-prone. Use the same spelling policy as #155: ordinal, case-insensitive path comparison without Unicode normalization, and flag aliases or case-only changes for review. Keep the output as evidence. Never use a comparison report as input to a delete command.

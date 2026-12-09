@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Not part of EITS.sln. Builds the clean-profile QA fixtures against a chosen Eits.Core; see docs/qa/clean-profile-fixtures.md. -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>$(TF)</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup><ProjectReference Include="$(CoreProj)" /></ItemGroup>
+</Project>

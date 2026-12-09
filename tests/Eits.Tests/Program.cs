@@ -113,6 +113,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("seeded fault preview: same seed gives the same repairable fault, the source is never changed or overwritten, and No Hints reveals no fix",SeededFaultPreview),
     ("VLSM planner: prefix boundaries, /31 and /32, non-overlap with full coverage, the capacity rule, stable output and all-or-nothing failures",VlsmPlannerCore),
     ("LACP lab: passive/passive fault, bundle and connectivity before, during and after a member failure, saved and variants",LacpMemberFailureLab),
     ("VLAN trunk lab: mode and allowed-list faults, every quoted output, save/reload/reopen and variants",VlanTrunkLab),
@@ -125,9 +126,11 @@ var tests = new (string Name,Action Test)[] {
     ("DNS-result goal: correct name and wrong IP, unreachable DNS, save/reopen, validation and older labs unchanged",DnsResultGoal),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
+    ("Capstone grading-gap matrix: candidate goal checks against every saved variant match the developer doc",CapstoneGradingGaps),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
     ("capstone failover key: solved, unsaved, carrier, static-route, wrong-place and over-correction variants grade as documented, with the by-hand evidence that separates them",EnterpriseCapstoneGrading),
     ("DHCP relay classroom lab: a wrong VLAN 10 helper, repaired to the right scope, lease and gateway, kept after reopen and reload, with wrong-fix variants",DhcpRelayClassroomLab),
+    ("DHCP scope exhaustion is per VLAN: a full Staff scope never allocates from the Servers scope, reservations hold, and the state survives save/reopen",DhcpScopeExhaustionIsolated),
     ("DNS or connectivity lab: same browser symptom, a DNS client fault and a gateway fault told apart by simulator output, both repaired and reopened",DnsOrConnectivityLab),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
@@ -140,6 +143,7 @@ var tests = new (string Name,Action Test)[] {
     ("router far interface answers IPv4 and IPv6 ping, not when down",GatewayInterfaces),
     ("firewall rules apply to traffic addressed to the firewall",FirewallSelf),
     ("duplicate on-link IP is rejected",Duplicate),
+    ("clean-profile QA fixtures written by the .NET 8 baseline open, keep every setting, grade and behave as the baseline showed",QaCleanProfileFixtures),
     ("explicit packets learn scoped ARP next hops and stable MACs",ArpBehavior),
     ("ipconfig /all prints one field per line and preserves missing settings",IpconfigLayout),
     ("contiguous IPv4 masks normalize",IPv4MaskInputs),
@@ -4526,6 +4530,123 @@ static string RepoFile(string relative)
         if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,relative);
     throw new FileNotFoundException("EITS.sln not found above the test binary.",relative);
 }
+static LabState SeedSourceLab()
+{
+    // A small healthy Lab Builder lab: router-on-a-stick, Staff VLAN 10 with two PCs, server VLAN 20, every goal passing.
+    var lab=new LabState{Name="Seed source"};
+    Device Add(DeviceKind k,string name,double x){var d=lab.Add(k,x,100);d.Name=name;return d;}
+    var rtr=Add(DeviceKind.Router,"RTR01",100);var sw=Add(DeviceKind.Switch,"SW01",300);
+    var srv=Add(DeviceKind.Server,"SRV01",500);var pc1=Add(DeviceKind.Computer,"PC01",700);var pc2=Add(DeviceKind.Computer,"PC02",900);
+    lab.Connect(rtr,sw);lab.Connect(sw,srv);lab.Connect(sw,pc1);lab.Connect(sw,pc2);
+    var sc=new SwitchConsole(lab,sw);
+    foreach(var x in new[]{"enable","configure terminal","interface Gi1/0/1","switchport trunk allowed vlan 10,20","interface Gi1/0/2","switchport access vlan 20","interface Gi1/0/3","switchport access vlan 10","interface Gi1/0/4","switchport access vlan 10","end"})T(sc.Execute(x).Succeeded,x);
+    RCli(lab,rtr,"enable","configure terminal","interface Gi0/0.10","encapsulation dot1q 10","ip address 10.10.10.1 255.255.255.0","interface Gi0/0.20","encapsulation dot1q 20","ip address 10.10.20.1 255.255.255.0","end");
+    srv.Network=new(){IPv4="10.10.20.10",Prefix4=24,Gateway4="10.10.20.1"};
+    pc1.Network=new(){IPv4="10.10.10.21",Prefix4=24,Gateway4="10.10.10.1"};
+    pc2.Network=new(){IPv4="10.10.10.22",Prefix4=24,Gateway4="10.10.10.1"};
+    LabBuilder.Apply(lab,new CustomLab("Seed source","Healthy baseline.",[new(GoalKind.ReachIPv4,pc1.Id,srv.Id),new(GoalKind.ReachIPv4,pc2.Id,srv.Id)],["Author hint that must not leak."]));
+    T(LabBuilder.Grade(lab,lab.CustomExercise!).All(g=>g.Pass));
+    return Persistence.Decode(Persistence.Encode(lab));
+}
+static void SeededFaultPreview()
+{
+    var src=SeedSourceLab();
+    var original=Persistence.Encode(src);
+    bool AllPass(LabState l)=>LabBuilder.Grade(l,l.CustomExercise!).All(g=>g.Pass);
+    string Bare(LabState l){var c=Persistence.Decode(Persistence.Encode(l));c.CustomExercise=null;c.Name="";return Persistence.Encode(c);}
+
+    // Every compatible candidate breaks a goal and is repairable; the order is fixed.
+    var candidates=SeededFaults.Candidates(src);
+    T(candidates.Count==11,string.Join("\n",candidates.Select(c=>c.Summary)));
+    T(new[]{SeededFaults.Cable,SeededFaults.Shutdown,SeededFaults.Gateway,SeededFaults.Vlan}.All(t=>candidates.Any(c=>c.Template==t)));
+    T(candidates.SequenceEqual(SeededFaults.Candidates(Persistence.Decode(original))));
+
+    var seen=new HashSet<string>();
+    for(int seed=0;seed<64;seed++)
+    {
+        var a=SeededFaults.Generate(src,seed,true);
+        var b=SeededFaults.Generate(Persistence.Decode(original),seed,true);
+        // Same source and seed: the same fault, key and learner file.
+        T(a.Key==b.Key&&Persistence.Encode(a.Learner)==Persistence.Encode(b.Learner),$"seed {seed}");
+        T(a.Key.Seed==seed&&candidates.Contains(a.Key with{Seed=-1}));
+        seen.Add(a.Key.Summary);
+        // The learner copy has a fault, a valid exercise, no events, and no author hints; the key repairs it, also after reopen.
+        var learner=a.Learner;
+        T(!AllPass(learner)&&learner.Events.Count==0&&LabBuilder.Valid(learner.CustomExercise)&&learner.CustomExercise!.Hints.Count==2);
+        T(!Persistence.Encode(learner).Contains("Author hint")&&!Persistence.Encode(learner).Contains(a.Key.Template)&&!Persistence.Encode(learner).Contains("Seed\""));
+        var reopened=Persistence.Decode(Persistence.Encode(learner));
+        SeededFaults.Repair(learner,a.Key);SeededFaults.Repair(reopened,a.Key);
+        T(AllPass(learner)&&AllPass(reopened),a.Key.Summary);
+        // No Hints is the same faulted lab and ticket with no hints at all; neither ticket nor hints give the repair value.
+        var plain=SeededFaults.Generate(src,seed,false).Learner;
+        T(plain.CustomExercise!.Hints.Count==0&&plain.CustomExercise.Ticket==a.Learner.CustomExercise!.Ticket);
+        T(Bare(plain)==Bare(SeededFaults.Generate(src,seed,true).Learner),$"seed {seed}");
+        var shown=plain.CustomExercise.Ticket+string.Join(" ",a.Learner.CustomExercise!.Hints);
+        T(!shown.Contains(a.Key.Summary)&&!shown.Contains(a.Key.Repair)&&!shown.Contains(SeededFaults.Gateway)&&!shown.Contains("seed",StringComparison.OrdinalIgnoreCase));
+        if(a.Key.Template==SeededFaults.Gateway)T(!shown.Contains(a.Key.Original),shown);
+    }
+    // Seeds spread over the candidates, and the source was only read.
+    T(seen.Count>=9,seen.Count.ToString());
+    T(Persistence.Encode(src)==original);
+
+    // Pinned seeds: changing the candidate order or the seed mix would silently change published tickets.
+    var pinned=Enumerable.Range(0,4).Select(s=>SeededFaults.Generate(src,s,false).Key.Summary).ToArray();
+    T(pinned.SequenceEqual(new[]{"SW01 Gi1/0/2 (to SRV01) is in access VLAN 10 instead of VLAN 20.","SW01 Gi1/0/2 (to SRV01) is in access VLAN 10 instead of VLAN 20.","The SW01–PC01 cable is disconnected.","The RTR01–SW01 cable is disconnected."}),string.Join("|",pinned));
+
+    // Refusals: a negative seed, a lab without goals, a lab whose goals do not all pass.
+    T(Rejected(()=>SeededFaults.Generate(src,-1,true))=="Enter a seed of 0 or more.");
+    var bare=Persistence.Decode(original);bare.CustomExercise=null;
+    T(Rejected(()=>SeededFaults.Generate(bare,0,true))=="Open a Lab Builder lab with goals first.");
+    var broken=Persistence.Decode(original);broken.Links[0].Enabled=false;
+    T(Rejected(()=>SeededFaults.Generate(broken,0,true))=="Generate from a healthy lab: every goal must pass before a fault is added.");
+
+    // Files: never the source, never an existing file; a new file gets exactly the generated copy.
+    var dir=Path.Combine(Path.GetTempPath(),$"eits-seed-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var source=Path.Combine(dir,"source.eits.json");var saved=Path.Combine(dir,"learner.eits.json");
+        Persistence.Write(source,src);File.WriteAllText(saved,"saved learner work");
+        var bytes=File.ReadAllBytes(source);
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,Path.Combine(dir,".","source.eits.json"),5,true))=="Choose a new file: a generated copy never replaces its source lab.");
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,saved,5,true))=="That file already exists. Choose a new name: a generated copy never overwrites a saved lab.");
+        T(File.ReadAllText(saved)=="saved learner work");
+        var fresh=Path.Combine(dir,"seed5.eits.json");
+        var key=SeededFaults.WriteLearnerCopy(source,fresh,5,true);
+        T(key==SeededFaults.Generate(src,5,true).Key&&File.ReadAllText(fresh)==Persistence.Encode(SeededFaults.Generate(src,5,true).Learner));
+        T(File.ReadAllBytes(source).SequenceEqual(bytes));
+
+        // Race: a competing writer creates the destination after the early check, while the copy is being written. The final
+        // rename refuses it, the competitor's file is untouched, and no temporary file is left. Deterministic: the seam runs
+        // between writing the temporary file and the rename.
+        string[] Temps()=>Directory.GetFiles(dir,"*.tmp");
+        var raced=Path.Combine(dir,"raced.eits.json");
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,raced,5,true,()=>{T(Temps().Length==1);File.WriteAllText(raced,"competing writer");}))
+            =="That file already exists. Choose a new name: a generated copy never overwrites a saved lab.");
+        Eq("competing writer",File.ReadAllText(raced));Eq(0,Temps().Length);
+        // The same race with a folder created at the destination.
+        var folder=Path.Combine(dir,"folder.eits.json");
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,folder,5,true,()=>Directory.CreateDirectory(folder)))!=null);
+        T(Directory.Exists(folder)&&Directory.GetFileSystemEntries(folder).Length==0);Eq(0,Temps().Length);
+        // A failure before the rename (here a crash in the seam) publishes nothing and still cleans up.
+        var crashed=Path.Combine(dir,"crashed.eits.json");
+        try{SeededFaults.WriteLearnerCopy(source,crashed,5,true,()=>throw new IOException("disk full"));T(false,"expected IOException");}
+        catch(IOException e){Eq("disk full",e.Message);}
+        T(!File.Exists(crashed));Eq(0,Temps().Length);
+        // Persistence.WriteNew directly: refuses an existing file or folder, keeps other files' temporaries, writes a new file.
+        var other=Path.Combine(dir,"someone-else.tmp");File.WriteAllText(other,"not ours");
+        T(Rejected(()=>Persistence.WriteNew(saved,src))=="That file already exists. Choose a new name.");
+        Eq("saved learner work",File.ReadAllText(saved));
+        T(Rejected(()=>Persistence.WriteNew(folder,src,"taken"))=="taken");
+        var made=Path.Combine(dir,"new.eits.json");Persistence.WriteNew(made,src);
+        Eq(original,File.ReadAllText(made));
+        T(Temps().SequenceEqual([other])&&File.ReadAllText(other)=="not ours");
+        // Plain Save still replaces its own file (the desktop's Save), so only generated copies take the no-overwrite path.
+        Persistence.Write(made,src);Eq(original,File.ReadAllText(made));
+    }
+    finally{Directory.Delete(dir,true);}
+}
+
 static void EnterpriseCapstoneBaseline()
 {
     var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-baseline.eits.json"));
@@ -5371,6 +5492,68 @@ static void LabCatalog()
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
 }
+static void DhcpScopeExhaustionIsolated()
+{
+    // Custom topology: RTR01 on a stick for VLAN 10 (Staff) and VLAN 20 (Ops), SRV01 behind RTR01 Gi0/1, a relay on each VLAN.
+    var lab=new LabState{Name="Scope exhaustion"};
+    Device Add(DeviceKind k,string name,double x){var d=lab.Add(k,x,0);d.Name=name;return d;}
+    var r=Add(DeviceKind.Router,"RTR01",0);var sw=Add(DeviceKind.Switch,"SW01",100);var srv=Add(DeviceKind.Server,"SRV01",200);
+    var a=Add(DeviceKind.Computer,"STAFF-A",300);var b=Add(DeviceKind.Computer,"STAFF-B",400);
+    var c=Add(DeviceKind.Computer,"STAFF-C",500);var res=Add(DeviceKind.Computer,"STAFF-R",600);var z=Add(DeviceKind.Computer,"OPS-Z",700);
+    lab.Connect(r,sw).At(sw.Id).TaggedVlans=[10,20];
+    foreach(var pc in new[]{a,b,c,res,z})lab.Connect(pc,sw).At(sw.Id).AccessVlan=pc==z?20:10;
+    lab.Connect(r,srv);
+    srv.Network.IPv4="10.6.30.10";srv.Network.Prefix4=24;srv.Network.Gateway4="10.6.30.1";
+    RCli(lab,r,"enable","configure terminal","interface Gi0/1","ip address 10.6.30.1 /24",
+        "interface Gi0/0.10","encapsulation dot1q 10","ip address 10.6.10.1 /24","ip helper-address 10.6.30.10",
+        "interface Gi0/0.20","encapsulation dot1q 20","ip address 10.6.20.1 /24","ip helper-address 10.6.30.10","end");
+    var svc=new WindowsServices(lab);
+    // Staff: three addresses, one of them reserved. Ops: fifty addresses, plenty free.
+    svc.SetScope(srv,"10.6.10.100","10.6.10.102",24,"10.6.10.1","10.6.30.10");
+    svc.SetScope(srv,"10.6.20.100","10.6.20.149",24,"10.6.20.1","10.6.30.10");
+    svc.ReserveAddress(srv,res,"10.6.10.102");
+    // A reservation for a Staff PC in the Ops scope: allowed by the console, but the Staff relay must never use it.
+    svc.ReserveAddress(srv,c,"10.6.20.120");
+    DhcpScope Scope(LabState l,string start)=>l.Get(srv.Id).Server.DhcpScopes.Single(s=>s.Start==start);
+    string Renew(LabState l,Device pc)=>new LabShell(l).Run(l.Get(pc.Id),"ipconfig /renew");
+    const string Full="ERROR: SRV01: DHCP pool 10.6.10.100–10.6.10.102 is exhausted.";
+    string Leases(LabState l)=>string.Join(" ",l.Get(srv.Id).Server.DhcpScopes.SelectMany(s=>s.Leases.Select(x=>l.Get(x.Key).Name+"="+x.Value)).Order());
+
+    void Check(LabState l)
+    {
+        // The two unreserved Staff addresses go first; the reserved one is held back.
+        T(Renew(l,a).StartsWith("DHCP lease: 10.6.10.100"));T(Renew(l,b).StartsWith("DHCP lease: 10.6.10.101"));
+        // STAFF-C: Staff is full. No address from the Ops scope, not even C's own Ops reservation, and nothing is recorded.
+        var ops=Scope(l,"10.6.20.100").Leases.Count;
+        Eq(Full,Renew(l,c));
+        Eq("",l.Get(c.Id).Network.IPv4);
+        T(!Scope(l,"10.6.10.100").Leases.ContainsKey(c.Id)&&!Scope(l,"10.6.20.100").Leases.ContainsKey(c.Id));
+        Eq(ops,Scope(l,"10.6.20.100").Leases.Count);
+        // The reserved address is still there for its owner, and Ops allocates normally.
+        T(Renew(l,res).StartsWith("DHCP lease: 10.6.10.102"));
+        T(Renew(l,z).StartsWith("DHCP lease: 10.6.20.100"));
+        Eq(Full,Renew(l,c));
+        Eq("10.6.20.120",Scope(l,"10.6.20.100").Reservations![c.Id]);
+    }
+    Check(lab);
+    Eq("OPS-Z=10.6.20.100 STAFF-A=10.6.10.100 STAFF-B=10.6.10.101 STAFF-R=10.6.10.102",Leases(lab));
+
+    // Save and reopen: leases and reservations are kept, renewals keep their addresses, and C is still refused the same way.
+    var tmp=Path.Combine(Path.GetTempPath(),$"eits-exhaust-{Guid.NewGuid():N}.json");
+    LabState back;
+    try{Persistence.Write(tmp,lab);back=Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    Eq(Leases(lab),Leases(back));
+    Eq("10.6.10.102",Scope(back,"10.6.10.100").Reservations![res.Id]);
+    Check(back);
+    Eq(Leases(lab),Leases(back));
+
+    // Moving STAFF-B to Ops gives it an Ops lease but does not free 10.6.10.101: EITS has no lease timers or release
+    // (see Limitations), so Staff stays full until an author edits the scope.
+    back.Links.Single(k=>k.Has(b.Id)&&k.Has(sw.Id)).At(sw.Id).AccessVlan=20;
+    T(Renew(back,b).StartsWith("DHCP lease: 10.6.20.101"),Renew(back,b));
+    Eq("10.6.10.101",Scope(back,"10.6.10.100").Leases[b.Id]);
+    Eq(Full,Renew(back,c));
+}
 static void VlsmPlannerCore()
 {
     VlsmPlan P(string b,params VlsmRequest[] r)=>VlsmPlanner.Plan(b,r);
@@ -5631,6 +5814,58 @@ static void SharedProductVersion()
         Eq(fileVersion,System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location).FileVersion);
     }
 }
+static void QaCleanProfileFixtures()
+{
+    // docs/qa/clean-profile-fixtures.md: files written by the last .NET 8 main (e8866ee) with tests/qa-fixtures. The target must open
+    // them, keep every setting, show the same evidence the baseline showed, and never rewrite them. Pinned by the hash of the LF text.
+    var dir=RepoFile(Path.Combine("docs","qa","fixtures","clean-profile"));
+    string Lf(string text)=>text.Replace("\r\n","\n");
+    string Hash(string path)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(File.ReadAllText(path))))).ToLowerInvariant();
+    var expected=new Dictionary<string,string>{
+        ["qa-baseline-faulted-goals.eits.json"]="703c031153bc9af957019a83d76e5ba94faf843b928248176789e1804a42c4e9",
+        ["qa-baseline-free-build.eits.json"]="78fc39c19d5e89e87871f6ba95e64d8faf6015fffe6174a66b2526b1f587207a",
+        ["qa-user-note.eits.json"]="6576109f10296e417336861cff047e397d2911b9f75693b8b223b0ab40567c05",
+        ["settings.json"]="667c94a70ad92e3f43a213af8d59f1912c99daa88557985438594e2699ffad35"};
+    Eq(string.Join(",",expected.Keys.Order(StringComparer.Ordinal)),string.Join(",",Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal)));
+    foreach(var (file,hash) in expected)Eq(hash,Hash(Path.Combine(dir,file)));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string Ping(LabState lab,string pc,string ip)=>new LabShell(lab).Run(D(lab,pc),$"ping {ip}").Split('\n')[0];
+    LabState Open(string file)
+    {
+        var path=Path.Combine(dir,file);var original=File.ReadAllText(path);
+        var lab=Persistence.Read(path);
+        var saved=Persistence.Encode(lab);
+        Keeps(System.Text.Json.Nodes.JsonNode.Parse(original),System.Text.Json.Nodes.JsonNode.Parse(saved),"$");
+        Eq(Lf(original),Lf(File.ReadAllText(path))); // opening never rewrites the file
+        return lab;
+    }
+    // The saved free build: relayed lease, DNS, both PCs reach the server, helper in RTR01's startup-config.
+    var free=Open("qa-baseline-free-build.eits.json");
+    T(free.CustomExercise is null&&free.Exercise==""&&free.Devices.Count==5);
+    Eq("10.60.10.100",D(free,"PC01").Network.IPv4);
+    Eq("PASS  SRV01 replied from 10.60.20.10.",Ping(free,"PC01","10.60.20.10"));
+    Eq("PASS  SRV01 replied from 10.60.20.10.",Ping(free,"PC02","10.60.20.10"));
+    Eq("srv01.qa.test → 10.60.20.10",new LabShell(free).Run(D(free,"PC01"),"nslookup srv01.qa.test"));
+    T(RShow(free,D(free,"RTR01"),"show startup-config").Contains("ip helper-address 10.60.20.10"));
+    // The faulted learner copy: 1 / 3, PC02's gateway mistyped, hints kept, grading changes nothing.
+    var faulted=Open("qa-baseline-faulted-goals.eits.json");
+    var before=Persistence.Encode(faulted);
+    Eq("PASS PC01 reaches SRV01 over IPv4|TODO PC02 reaches SRV01 over IPv4|TODO SRV01 reaches PC02 over IPv4",
+        string.Join("|",LabBuilder.Grade(faulted,faulted.CustomExercise!).Select(g=>(g.Pass?"PASS ":"TODO ")+g.Label)));
+    Eq(before,Persistence.Encode(faulted));
+    Eq("FAIL  PC02: ARP for 10.60.10.254 got no reply.",Ping(faulted,"PC02","10.60.20.10"));
+    Eq(2,faulted.CustomExercise!.Hints.Count);
+    // Fixing the fault reaches 3 / 3, so the fixture is a real exercise and not a broken file.
+    D(faulted,"PC02").Network.Gateway4="10.60.10.1";
+    T(LabBuilder.Grade(faulted,faulted.CustomExercise!).All(g=>g.Pass));
+    // The user's file inside the install folder, and settings with the tour completed.
+    var note=Open("qa-user-note.eits.json");
+    Eq("PASS  NOTE-PC02 replied from 192.168.50.2.",Ping(note,"NOTE-PC01","192.168.50.2"));
+    var settings=AppSettings.Load(Path.Combine(dir,"settings.json"));
+    T(settings.TourVersionCompleted==1&&!settings.ShouldShowTour);
+    // A missing settings file is the failure the checklist looks for: the tour comes back.
+    T(AppSettings.Load(Path.Combine(dir,"missing-settings.json")).ShouldShowTour);
+}
 static void SmallOfficeStarterLab()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";
@@ -5693,6 +5928,70 @@ static void SmallOfficeStarterLab()
     RCli(noOspf,D(noOspf,"RTR03"),"enable","configure terminal","no router ospf 1","end");
     T(Grades(noOspf)[1]=="TODO PC02 reaches RTR01 over IPv4",string.Join("\n",Grades(noOspf)));
 }
+static void CapstoneGradingGaps()
+{
+    // docs/developer/capstone-grading-gaps.md: each candidate goal type, prototyped here as a read-only check on public Core state,
+    // against every saved capstone variant. The doc's matrix must match this output row for row.
+    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>$"{LabBuilder.Grade(lab,lab.CustomExercise!).Count(g=>g.Pass)} / 4";
+    string[] Cfg(params string[] lines)=>["enable","configure terminal",..lines,"end"];
+    const string Save="copy running-config startup-config";
+    LabState Submit(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-gaps-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    LabState Fresh()=>Persistence.Read(path);
+    LabState Do(Action<LabState> change){var l=Fresh();change(l);return Submit(l);}
+    // Candidate goals. Each takes two different devices, as LabGoal and LabBuilder.Valid require today.
+    bool Adjacent(LabState l,string a,string b)=>new Ospf(l).For(D(l,a)).Neighbors.Any(n=>n.Remote.Router==D(l,b));
+    bool In(string ip,string cidr)=>IpMath.Parse(ip,out var a)&&IpMath.Cidr(cidr,out var n,out var bits)&&IpMath.Matches(a,n,bits);
+    // Learned by OSPF and not overridden by a static route (distance 1) covering the host.
+    bool OspfRoute(LabState l,string r,string host)=>new Ospf(l).For(D(l,r)).Routes.Any(x=>In(D(l,host).Network.IPv4,x.Network))
+        &&!D(l,r).Routes.Any(s=>In(D(l,host).Network.IPv4,s.Network));
+    bool LinkDown(LabState l,string a,string b)=>!l.Links.Single(k=>k.Has(D(l,a).Id)&&k.Has(D(l,b).Id)).Enabled;
+    // Reach after reload: on a copy, every router or switch with a startup-config reloads it, then the IPv4 goal is checked.
+    bool ReachAfterReload(LabState l,string pc,string server)
+    {
+        var copy=Submit(l);
+        foreach(var d in copy.Devices.Where(d=>d.StartupConfig is not null))new StartupConfiguration(copy,d).Reload();
+        var goal=new LabGoal(GoalKind.ReachIPv4,D(copy,pc).Id,D(copy,server).Id);
+        return LabBuilder.Grade(copy,copy.CustomExercise! with {Goals=[goal]}).Single().Pass;
+    }
+    bool PassiveToward(LabState l,string r,string host){var s=new Ospf(l).For(D(l,r));return s.Configured&&s.Interfaces.Any(i=>i.Passive&&In(D(l,host).Network.IPv4,i.Network));}
+    bool Lease(LabState l,string pc)=>new LabShell(l).Run(D(l,pc),"ipconfig /renew").Contains("10.20.10.100");
+    string Y(bool b)=>b?"yes":"no";
+    string Row(string name,LabState l)=>$"| {name} | {G(l)} | {Y(Adjacent(l,"BR1-RTR","BR2-RTR"))} | {Y(OspfRoute(l,"BR1-RTR","HQ-SRV01"))} | {Y(LinkDown(l,"HQ-RTR","BR1-RTR"))} | {Y(ReachAfterReload(l,"BR1-PC01","HQ-SRV01"))} | {Y(PassiveToward(l,"BR2-RTR","BR2-PC01"))} | {Y(Lease(l,"BR1-PC01"))} |";
+    var fix=Cfg("router ospf 1","no passive-interface Gi0/1");
+    var rows=new[]
+    {
+        Row("Unattempted",Fresh()),
+        Row("Solved",Do(l=>RCli(l,D(l,"BR2-RTR"),[..fix,Save]))),
+        Row("Not saved",Do(l=>RCli(l,D(l,"BR2-RTR"),fix))),
+        Row("Carrier cable re-enabled",Do(l=>l.Links.Single(k=>!k.Enabled).Enabled=true)),
+        Row("Static routes around the outage",Do(l=>{
+            RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]);
+            RCli(l,D(l,"BR2-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.9"),Save]);
+            RCli(l,D(l,"HQ-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.6"),Save]);})),
+        Row("Static default on BR1 only",Do(l=>RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]))),
+        Row("Wrong end of the link",Do(l=>RCli(l,D(l,"BR1-RTR"),[..fix,Save]))),
+        Row("Wrong interface",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/2"),Save]))),
+        Row("Solved, but noisy",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1","no passive-interface Gi0/2"),Save]))),
+        Row("Over-correction",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("no router ospf 1"),Save]))),
+    };
+    var doc=File.ReadAllLines(RepoFile(Path.Combine("docs","developer","capstone-grading-gaps.md")));
+    var start=Array.FindIndex(doc,s=>s.StartsWith("| Variant | Grade |"));
+    T(start>0,"matrix header missing");
+    var table=doc.Skip(start+2).TakeWhile(s=>s.StartsWith('|')).Select(s=>s.Replace("**","")).ToArray();
+    T(table.SequenceEqual(rows),"doc matrix differs; expected:\n"+string.Join("\n",rows));
+    // Every variant named in the instructor answer key is in the matrix with the same grade.
+    var key=File.ReadAllLines(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")))
+        .SkipWhile(s=>!s.StartsWith("| Variant |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
+        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(Name:c[1].Replace("**",""),Grade:c[3].Split(' ')[0]+" / 4")).ToArray();
+    T(key.Length==rows.Length&&key.All(k=>rows.Any(r=>r.StartsWith($"| {k.Name} |")||r.StartsWith($"| {k.Name.Split(' ')[0]} "))),string.Join(",",key.Select(k=>k.Name)));
+}
+
 static void TracertTtlLimits()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";

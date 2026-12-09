@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Windows;
@@ -132,7 +133,7 @@ public partial class MainWindow : Window
     {
         pcSessions.Clear();
         // The lab time runs while the lab is open; only elapsed time is used, never the host's date.
-        next.Clock.Timer=TimeProvider.System;
+        if(!smokeMode)next.Clock.Timer=TimeProvider.System;
         lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
@@ -393,9 +394,30 @@ public partial class MainWindow : Window
         else Persistence.Write(path,lab);
         savedRevision=lab.Revision; Titles(); Say($"Saved {System.IO.Path.GetFileName(path)}.");
     });
+    static readonly (string ProductVersion,string? SourceCommit) BuildIdentity=ReadBuildIdentity(
+        typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
+
+    static (string ProductVersion,string? SourceCommit) ReadBuildIdentity(string? informational)
+    {
+        if(string.IsNullOrWhiteSpace(informational))return ("Unknown",null);
+        // The SDK appends the source revision as the final SemVer build-metadata identifier.
+        // A source archive can have no stamp; don't mistake arbitrary metadata for a Git object ID.
+        var metadata=informational.IndexOf('+');
+        if(metadata<1)return (informational,null);
+        var separator=Math.Max(metadata,informational.LastIndexOf('.'));
+        var stamp=informational[(separator+1)..];
+        return (stamp.Length is 40 or 64 && stamp.All(Uri.IsHexDigit))
+            ?(informational[..separator],stamp)
+            :(informational,null);
+    }
+
+    void AboutClick(object sender,RoutedEventArgs e)=>
+        MessageBox.Show(this,$"Enterprise IT Simulator\n\nVersion: {BuildIdentity.ProductVersion}\nSource commit: {BuildIdentity.SourceCommit ?? "Not embedded"}",
+            "About EITS",MessageBoxButton.OK,MessageBoxImage.Information);
+
     void Titles()
     {
-        ProjectLabel.Text=$"{lab.Name}   •   v0.1.0{(lab.Revision!=savedRevision?"   •   Unsaved":"")}";
+        ProjectLabel.Text=$"{lab.Name}   •   v{BuildIdentity.ProductVersion}{(lab.Revision!=savedRevision?"   •   Unsaved":"")}";
         CanvasLabel.Text=$"TOPOLOGY     {lab.Devices.Count} DEVICES  /  {lab.Links.Count} CABLES";
         if (cableMode) CanvasLabel.Text=cableStart is null?"CABLE MODE   •   PICK FIRST DEVICE":$"CABLE MODE   •   {cableStart.Name} → PICK SECOND DEVICE";
     }
@@ -967,6 +989,7 @@ public partial class MainWindow : Window
 
     public void Smoke()
     {
+        SmokeBuildIdentity();
         SmokeWindowPlacement();
         var startup=Exercises.Create(Exercises.StartupLab);
         if(lab.Devices.Count!=startup.Devices.Count||cards.Count!=startup.Devices.Count||lines.Count!=startup.Links.Count)throw new InvalidOperationException("Startup topology did not render.");
@@ -1126,6 +1149,19 @@ public partial class MainWindow : Window
         SmokeTour();
         SmokeStartHere();
     }
+    void SmokeBuildIdentity()
+    {
+        const string commit="0123456789abcdef0123456789abcdef01234567";
+        if(!HelpMenu.Items.Contains(AboutMenuItem) ||
+           !ProjectLabel.Text.Contains($"   •   v{BuildIdentity.ProductVersion}",StringComparison.Ordinal) ||
+           ReadBuildIdentity("1.2.3-beta.1+"+commit)!=("1.2.3-beta.1",commit) ||
+           ReadBuildIdentity("1.2.3+preview.local."+commit)!=("1.2.3+preview.local",commit) ||
+           ReadBuildIdentity("1.2.3")!=("1.2.3",null) ||
+           ReadBuildIdentity("1.2.3+local")!=("1.2.3+local",null) ||
+           ReadBuildIdentity(null)!=("Unknown",null))
+            throw new InvalidOperationException("Help → About or its build identity is incorrect.");
+    }
+
     void SmokeNarrowCanvasToolbar()
     {
         var saved=(Width,Height,MinWidth,MinHeight,WindowState);

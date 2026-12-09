@@ -116,4 +116,27 @@ public static class Persistence
         try { File.WriteAllText(temp, data); File.Move(temp, path, true); }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
+
+    /// <summary>Writes a lab to a file that must not exist yet, and never replaces one that appears while writing. The data goes
+    /// to a temporary file beside the destination, then a rename without overwrite publishes it. That final rename is the
+    /// guarantee: on Windows MoveFileEx without REPLACE_EXISTING, on Unix a hard link, both of which fail if the destination
+    /// exists. Any early existence check by a caller is only a friendlier message. The temporary file is always removed.</summary>
+    public static void WriteNew(string path, LabState lab, string existsMessage = "That file already exists. Choose a new name.") =>
+        WriteNew(path, lab, existsMessage, null);
+
+    // beforeCommit runs after the temporary file is complete and before the rename: tests use it to create a competing file.
+    internal static void WriteNew(string path, LabState lab, string existsMessage, Action? beforeCommit)
+    {
+        var data = Encode(lab);
+        if (System.Text.Encoding.UTF8.GetByteCount(data) > 4_000_000) throw new InvalidDataException("Lab exceeds the 4 MB limit.");
+        var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, data);
+            beforeCommit?.Invoke();
+            try { File.Move(temp, path, false); }
+            catch (IOException) when (File.Exists(path) || Directory.Exists(path)) { throw new InvalidOperationException(existsMessage); }
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
+    }
 }
