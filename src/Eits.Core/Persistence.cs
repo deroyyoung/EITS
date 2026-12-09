@@ -5,7 +5,11 @@ namespace Eits.Core;
 
 public static class Persistence
 {
-    static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = 32, Converters = { new StrictEnumConverter() } };
+    /// <summary>The lab schema this build reads and writes.</summary>
+    public const int CurrentSchema = 1;
+    // A setting this build does not know is refused, not dropped: opening a newer lab and saving it would otherwise lose that setting silently.
+    static readonly JsonSerializerOptions Options = new() { WriteIndented = true, MaxDepth = 32, Converters = { new StrictEnumConverter() },
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
     // JsonStringEnumConverter still accepts numeric strings ("7") and flag lists ("Read, Write"),
     // which yield undefined or silently changed values. Accept only a single declared member name.
     sealed class StrictEnumConverter : JsonConverterFactory
@@ -30,8 +34,16 @@ public static class Persistence
     public static LabState Decode(string text)
     {
         if (text.Length > 4_000_000) throw new InvalidDataException("Lab exceeds the 4 MB limit.");
-        var lab = JsonSerializer.Deserialize<LabState>(text, Options) ?? throw new InvalidDataException("Missing lab.");
-        if (lab.SchemaVersion != 1 || lab.Name is null || lab.Exercise is null || lab.Devices is null || lab.Links is null || lab.Events is null || lab.Devices.Count > 128 || lab.Links.Count > 512 || lab.Events.Count > 300)
+        var schema = SchemaOf(text);
+        if (schema > CurrentSchema)
+            throw new InvalidDataException($"This lab was saved by a newer version of EITS (lab schema {schema}). This version opens schema {CurrentSchema}. Update EITS to open it; the file was not changed.");
+        LabState lab;
+        try { lab = JsonSerializer.Deserialize<LabState>(text, Options) ?? throw new InvalidDataException("Missing lab."); }
+        catch (JsonException ex) when (ex.Message.Contains("could not be mapped", StringComparison.Ordinal))
+        {
+            throw new InvalidDataException($"This lab has a setting this version of EITS does not know ({ex.Path}). It may have been saved by a newer version. Update EITS to open it; the file was not changed.");
+        }
+        if (lab.SchemaVersion != CurrentSchema || lab.Name is null || lab.Exercise is null || lab.Devices is null || lab.Links is null || lab.Events is null || lab.Devices.Count > 128 || lab.Links.Count > 512 || lab.Events.Count > 300)
             throw new InvalidDataException("Unsupported lab version or size.");
         if (lab.Devices.Any(d => d is null || d.Id == Guid.Empty || string.IsNullOrWhiteSpace(d.Name) || d.Name.Length > 64 || !double.IsFinite(d.X) || !double.IsFinite(d.Y) || d.X < 0 || d.Y < 0 || d.X > 3700 || d.Y > 2600
             || d.Network is null || d.Server is null || d.Routes is null || d.Rules is null || d.Domain is null || !ValidAddress(d.Network) || d.Network.DhcpHelper is not null || d.Network.Vrrp is not null || !RouterAcl.Unbound(d.Network) || !RouterAcl.Valid(d.AccessLists,d.Kind == DeviceKind.Router) || !SpanningTree.ValidBridgePriority(d.BridgePriority) || !OspfProcess.Valid(d.Ospf) || (d.Ospf is not null && d.Kind != DeviceKind.Router) || !Nat.Valid(d.NatStatics) || (d.NatStatics is not null && d.Kind != DeviceKind.Router) || (d.BridgePriority is not null && d.Kind != DeviceKind.Switch) || !DhcpSnooping.Valid(d.DhcpSnooping,d.SnoopingVlans,d.Kind == DeviceKind.Switch) || !d.Server.Valid() || !StartupConfiguration.Valid(d.Kind,d.StartupConfig) || ((d.Server.WebHome is not null || d.Server.Mail is not null || d.Server.DhcpScopes.Any()) && d.Kind != DeviceKind.Server) || d.Routes.Any(r => r is null || r.Network is null || r.NextHop is null) || d.Rules.Any(r => r is null || r.Source is null || r.Destination is null)))
@@ -78,6 +90,16 @@ public static class Persistence
             (a.Dns.Length==0 || IpMath.Parse(a.Dns,out _));
     }
     static bool ValidAddress(Addressing a) => a.IPv4 is not null && a.IPv6 is not null && a.Gateway4 is not null && a.Gateway6 is not null && a.Dns is not null && a.Prefix4 is >= 0 and <= 32 && a.Prefix6 is >= 0 and <= 128 && Addressing.ValidDhcpHelper(a.DhcpHelper) && RouterAcl.ValidBinding(a) && Vrrp.Valid(a.Vrrp);
+    /// <summary>The top-level SchemaVersion, read before the full lab so a newer file gets an update message instead of a field error. Null when absent or unreadable.</summary>
+    static int? SchemaOf(string text)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = 64 });
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("SchemaVersion", out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
+        }
+        catch (JsonException) { return null; }
+    }
     public static LabState Read(string path)
     {
         if (new FileInfo(path).Length > 4_000_000) throw new InvalidDataException("Lab exceeds the 4 MB limit.");

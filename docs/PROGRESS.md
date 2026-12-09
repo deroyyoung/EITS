@@ -34,6 +34,10 @@
 - [x] Native smoke assertions cover icon loading and next-step replay; the combined build passed native Windows smoke (run 46435098434).
 
 
+## Unreleased: lab file compatibility
+- [x] Ten legacy lab files written by five earlier builds, from the MVP (2026-11-30) to the last build before OSPF and NAT, are kept as test fixtures. Each opens, keeps every setting with its value when saved (today the save is byte-identical; later schema additions only add defaulted settings), survives a file save and reopen, and grades as it did in its own build. The switching lab still runs EtherChannel, spanning tree, port security, router-on-a-stick, DHCP relay and DNS, and accepts OSPF.
+- [x] A newer lab schema, or a setting this build does not know, is refused with an update message instead of being loaded with that setting silently dropped. The file is not changed.
+
 ## Unreleased: DNS/DHCP troubleshooting lab
 - [x] Same-switch client, DHCP/DNS server, and printer with separate lease, IP reachability, and DNS objectives.
 - [x] Acceptance test exercises the console repair, partial credit, read-only grading, and save/reopen.
