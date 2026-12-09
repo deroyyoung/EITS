@@ -1,0 +1,114 @@
+{
+  "SchemaVersion": 1,
+  "Name": "First Steps",
+  "Exercise": "first-steps-01",
+  "Devices": [
+    {
+      "Id": "f278bc50-fd5c-4a16-825e-9343ef3c0e17",
+      "Name": "PC01",
+      "Kind": "Computer",
+      "X": 75,
+      "Y": 142,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.77.1.10",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "283c35cf-feff-4e70-ac3a-95785dda6ff2",
+      "Name": "SW01",
+      "Kind": "Switch",
+      "X": 300,
+      "Y": 142,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    }
+  ],
+  "Links": [
+    {
+      "Id": "83a3df24-6356-4e02-9cef-a6067fe64c0f",
+      "A": "f278bc50-fd5c-4a16-825e-9343ef3c0e17",
+      "B": "283c35cf-feff-4e70-ac3a-95785dda6ff2",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    }
+  ],
+  "Events": [
+    {
+      "Time": "2026-12-09T04:08:17.9639473+00:00",
+      "Source": "Topology",
+      "Message": "Added PC01."
+    },
+    {
+      "Time": "2026-12-09T04:08:17.9650558+00:00",
+      "Source": "Topology",
+      "Message": "Added SW01."
+    },
+    {
+      "Time": "2026-12-09T04:08:17.9661036+00:00",
+      "Source": "Topology",
+      "Message": "Cabled PC01 to SW01."
+    }
+  ]
+}

@@ -1,0 +1,283 @@
+{
+  "SchemaVersion": 1,
+  "Name": "DNS and DHCP troubleshooting",
+  "Exercise": "connectivity-01",
+  "Devices": [
+    {
+      "Id": "8a9fdd97-abf0-4ec4-b13b-0923ed778049",
+      "Name": "PC01",
+      "Kind": "Computer",
+      "X": 75,
+      "Y": 143,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "033efdce-6c68-4172-95ab-621b360e15f9",
+      "Name": "SW01",
+      "Kind": "Switch",
+      "X": 290,
+      "Y": 215,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "4147618f-c1d4-4ab0-85a7-23fe3fa550b3",
+      "Name": "SRV01",
+      "Kind": "Server",
+      "X": 510,
+      "Y": 95,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.77.30.10",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": true,
+        "Records": [
+          {
+            "Name": "print.corp.test",
+            "Address": "10.77.30.20"
+          }
+        ],
+        "Scope": {
+          "Start": "10.77.30.100",
+          "End": "10.77.30.119",
+          "Prefix": 24,
+          "Gateway": "",
+          "Dns": "10.77.30.11",
+          "Leases": {}
+        },
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "98f0e325-78b6-4617-a024-1d0c103754ac",
+      "Name": "PRN01",
+      "Kind": "Printer",
+      "X": 510,
+      "Y": 285,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.77.30.20",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    }
+  ],
+  "Links": [
+    {
+      "Id": "bc387013-171f-4e04-b473-dd2388eb7c32",
+      "A": "8a9fdd97-abf0-4ec4-b13b-0923ed778049",
+      "B": "033efdce-6c68-4172-95ab-621b360e15f9",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "97fcf3d7-3408-4c1a-b20b-7c694a099ea7",
+      "A": "4147618f-c1d4-4ab0-85a7-23fe3fa550b3",
+      "B": "033efdce-6c68-4172-95ab-621b360e15f9",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "b20e7bc9-dc56-4d1e-b816-98f8abf4b9fa",
+      "A": "98f0e325-78b6-4617-a024-1d0c103754ac",
+      "B": "033efdce-6c68-4172-95ab-621b360e15f9",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    }
+  ],
+  "Events": [
+    {
+      "Time": "2026-12-09T04:08:13.0213142+00:00",
+      "Source": "Topology",
+      "Message": "Added PC01."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.0213166+00:00",
+      "Source": "Topology",
+      "Message": "Added SW01."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.0213174+00:00",
+      "Source": "Topology",
+      "Message": "Added SRV01."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.0213224+00:00",
+      "Source": "Topology",
+      "Message": "Added PRN01."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.0213256+00:00",
+      "Source": "Topology",
+      "Message": "Cabled PC01 to SW01."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.0213269+00:00",
+      "Source": "Topology",
+      "Message": "Cabled SRV01 to SW01."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.0213278+00:00",
+      "Source": "Topology",
+      "Message": "Cabled PRN01 to SW01."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.021361+00:00",
+      "Source": "SRV01",
+      "Message": "Enabled DNS."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.0216285+00:00",
+      "Source": "SRV01",
+      "Message": "DNS print.corp.test \u2192 10.77.30.20."
+    },
+    {
+      "Time": "2026-12-09T04:08:13.021634+00:00",
+      "Source": "SRV01",
+      "Message": "Enabled DHCP scope 10.77.30.100\u201310.77.30.119/24."
+    }
+  ]
+}
