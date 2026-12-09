@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
+    ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
@@ -3477,6 +3478,78 @@ static void EnterpriseCapstoneBaseline()
         T(RShow(back,D(back,"BR1-RTR"),"show ip route")==RShow(l,D(l,"BR1-RTR"),"show ip route"));
     }
     finally{File.Delete(tmp);}
+}
+
+static void EnterpriseCapstoneFailover()
+{
+    const string Ok="    <1 ms    <1 ms    <1 ms  ";
+    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json"));
+    var baseline=Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-baseline.eits.json")));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    bool[] Grades(LabState lab)=>LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass).ToArray();
+    Link Carrier(LabState lab)=>lab.Links.Single(k=>k.Has(D(lab,"HQ-RTR").Id)&&k.Has(D(lab,"BR1-RTR").Id));
+    string[] Trace(LabState lab,string pc,string to)=>Hops(new LabShell(lab).Run(D(lab,pc),"tracert "+to).Split('\n').Select(x=>x.TrimEnd('\r')).ToArray());
+    var start=new[]{true,false,true,false};
+
+    // A guided learner export of the baseline: same devices and goals, one carrier outage, a latent backup-path fault, no events.
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:4,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    T(l.CustomExercise!.Goals.SequenceEqual(baseline.CustomExercise!.Goals)&&l.Devices.Select(d=>d.Name).SequenceEqual(baseline.Devices.Select(d=>d.Name)));
+    T(Grades(l).SequenceEqual(start),string.Join(",",Grades(l)));
+    T(!Carrier(l).Enabled&&l.Links.Count(k=>!k.Enabled)==1);
+    // No Hints removes the hints, and the ticket itself does not name the fault.
+    var plain=LabBuilder.LearnerCopy(l,l.CustomExercise!,false);
+    T(plain.CustomExercise!.Hints.Count==0&&!plain.CustomExercise.Ticket.Contains("passive",StringComparison.OrdinalIgnoreCase)&&!plain.CustomExercise.Ticket.Contains("BR2-RTR"));
+
+    // Before: BR1 is isolated. No neighbors, only connected routes, and the trace stops at its own gateway.
+    T(RShow(l,D(l,"BR1-RTR"),"show ip ospf neighbor").Trim()=="No OSPF neighbors.");
+    var before=RShow(l,D(l,"BR1-RTR"),"show ip route");
+    T(!before.Contains("O  ")&&before.Contains("C  10.255.0.8/30 via Gi0/1"),before);
+    T(Trace(l,"BR1-PC01","10.10.20.10").SequenceEqual(new[]{"  1"+Ok+"10.20.10.1","  2  10.20.10.1  reports: Destination net unreachable."}));
+    T(!RShow(l,D(l,"HQ-RTR"),"show ip route").Contains("10.20.10.0/24"));
+    var b2=RShow(l,D(l,"BR2-RTR"),"show ip ospf interface");
+    T(b2.Contains("Gi0/1 is up, OSPF state PASSIVE"),b2);
+    // The fault is in BR2's startup-config, so a reload does not clear it.
+    T(RShow(l,D(l,"BR2-RTR"),"show startup-config").Contains(" passive-interface Gi0/1"));
+    RCli(l,D(l,"BR2-RTR"),"enable","reload confirm");
+    T(Grades(l).SequenceEqual(start)&&RShow(l,D(l,"BR1-RTR"),"show ip ospf neighbor").Trim()=="No OSPF neighbors.");
+
+    // Grader limit: re-enabling the carrier cable also passes every goal, so the instructor must check the cable by hand.
+    var cheat=Persistence.Read(path);
+    Carrier(cheat).Enabled=true;
+    T(Grades(cheat).All(x=>x));
+
+    // The repair: BR2 forms the backup adjacency, saved to startup-config.
+    RCli(l,D(l,"BR2-RTR"),"enable","configure terminal","router ospf 1","no passive-interface Gi0/1","end","copy running-config startup-config");
+    void Failover(LabState lab)
+    {
+        T(!Carrier(lab).Enabled);
+        var nbr=RShow(lab,D(lab,"BR1-RTR"),"show ip ospf neighbor");
+        T(nbr.Contains("3.3.3.3         FULL     10.255.0.10     Gi0/1")&&!nbr.Contains("1.1.1.1"),nbr);
+        var after=RShow(lab,D(lab,"BR1-RTR"),"show ip route");
+        // Exactly the routes printed in docs/labs/capstone-failover-ticket.md.
+        T(after.Split('\n').Where(x=>x.StartsWith("O ")).Select(x=>x.TrimEnd('\r')).SequenceEqual(new[]{"O  10.10.10.0/24 [110/3] via 10.255.0.10, Gi0/1","O  10.10.20.0/24 [110/3] via 10.255.0.10, Gi0/1","O  10.30.10.0/24 [110/2] via 10.255.0.10, Gi0/1","O  10.255.0.4/30 [110/2] via 10.255.0.10, Gi0/1"}),after);
+        T(RShow(lab,D(lab,"HQ-RTR"),"show ip route").Contains("O  10.20.10.0/24 [110/3] via 10.255.0.6, Gi0/2"));
+        T(Trace(lab,"BR1-PC01","10.10.20.10").SequenceEqual(new[]{"  1"+Ok+"10.20.10.1","  2"+Ok+"10.255.0.10","  3"+Ok+"10.255.0.5","  4"+Ok+"10.10.20.10"}));
+        T(Trace(lab,"BR1-PC01","10.30.10.100").SequenceEqual(new[]{"  1"+Ok+"10.20.10.1","  2"+Ok+"10.255.0.10","  3"+Ok+"10.30.10.100"}));
+        T(new LabShell(lab).Run(D(lab,"BR1-PC01"),"ipconfig /renew").Contains("DHCP lease: 10.20.10.100"));
+        T(Grades(lab).All(x=>x));
+    }
+    Failover(l);
+    RCli(l,D(l,"BR2-RTR"),"enable","reload confirm");
+    Failover(l);
+
+    // Save and reopen keeps the repair.
+    var tmp=Path.Combine(Path.GetTempPath(),$"eits-failover-{Guid.NewGuid():N}.json");
+    try{Persistence.Write(tmp,l);Failover(Persistence.Read(tmp));}
+    finally{File.Delete(tmp);}
+
+    // When the carrier restores the circuit, every router's routes return to the baseline's.
+    Carrier(l).Enabled=true;
+    foreach(var r in new[]{"HQ-RTR","BR1-RTR","BR2-RTR"})
+        T(RShow(l,D(l,r),"show ip route")==RShow(baseline,D(baseline,r),"show ip route"),r);
+    T(Trace(l,"BR1-PC01","10.10.20.10").SequenceEqual(new[]{"  1"+Ok+"10.20.10.1","  2"+Ok+"10.255.0.1","  3"+Ok+"10.10.20.10"}));
+    T(Grades(l).All(x=>x));
 }
 
 static void SmallOfficeStarterLab()
