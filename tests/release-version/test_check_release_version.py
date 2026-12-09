@@ -161,6 +161,39 @@ class ReleaseVersionCheck(unittest.TestCase):
         self.assertEqual((code, report.failed), (0, []))
         self.assertTrue(any("fileVersion '1.0.0.1' equals" in m for ok, m in report.results if ok))
 
+    def test_rejects_non_ascii_or_overlong_numeric_versions_without_crash(self):
+        for revision in ("²", "١", "0" * 5000):
+            with self.subTest(revision=revision[:8]):
+                repo = self.mutated("Directory.Build.props", "1.0.0.1", f"1.0.0.{revision}")
+                self.assert_fails(repo, "four parts (0-65535)")
+        repo = self.mutated("Directory.Build.props", "beta.1", "beta.1١")
+        self.assert_fails(repo, "is SemVer 2.0")
+
+    def test_rejects_trailing_newline_and_duplicate_metadata(self):
+        self.assert_fails(PASS, "full 40-character", "--commit", COMMIT + "\\n")
+        temp = Path(tempfile.mkdtemp()); self.addCleanup(shutil.rmtree, temp)
+        metadata = temp / "release.json"
+        metadata.write_text('{"version":"9.9.9","version":"1.0.0-beta.1","commit":"%s"}' % COMMIT)
+        self.assert_fails(PASS, "duplicate key", "--commit", COMMIT, "--metadata", str(metadata))
+        metadata.write_text('{"version":"1.0.0-beta.1","commit":"%s\\\\n"}' % COMMIT)
+        self.assert_fails(PASS, "release metadata commit is a full SHA-1", "--metadata", str(metadata))
+
+    def test_understands_xml_comments_and_rejects_real_overrides_or_ambiguity(self):
+        project = "src/Eits.Core/Eits.Core.csproj"
+        repo = self.mutated(project, "</TargetFramework>", "</TargetFramework><!-- <Version>bad</Version> -->")
+        self.assertEqual(run("--repo", str(repo))[0], 0)
+        repo = self.mutated(project, "</TargetFramework>",
+                            "</TargetFramework><Version Condition='true'>9.9.9</Version>")
+        self.assert_fails(repo, "Eits.Core.csproj does not override Version")
+        repo = self.mutated("Directory.Build.props", "</Project>", "</Invalid>")
+        self.assert_fails(repo, "Directory.Build.props is a valid MSBuild XML project")
+        repo = self.mutated("Directory.Build.props", "</VersionPrefix>",
+                            "</VersionPrefix><VersionPrefix>1.0.0</VersionPrefix>")
+        self.assert_fails(repo, "defines VersionPrefix more than once")
+        repo = self.mutated("Directory.Build.props", "</VersionPrefix>",
+                            "</VersionPrefix><Version>9.9.9</Version>")
+        self.assert_fails(repo, "defines Version as well as VersionPrefix")
+
     def test_check_git_exact_commit_and_clean_tree(self):
         if shutil.which("git") is None:
             self.skipTest("git not installed")
@@ -175,6 +208,49 @@ class ReleaseVersionCheck(unittest.TestCase):
         (repo / "README.md").write_text("# Enterprise IT Simulator (EITS) 1.0.0-beta.1\nlocal edit\n")
         self.assert_fails(repo, "tracked files have local changes", "--commit", head, "--check-git")
         self.assert_fails(repo, "--check-git has a --commit", "--check-git")
+
+
+    def test_generated_packaging_rejects_misdirected_versions_and_artifacts(self):
+        from unittest.mock import patch
+
+        paths = [checker.NSIS, checker.PACKAGE, checker.WORKFLOW, checker.INSTALL,
+                 checker.BUILDING, checker.TITLE, checker.README, checker.PROPS,
+                 checker.APP, checker.CORE]
+        data = {path: (ROOT / path).read_text(encoding="utf-8") for path in paths}
+        if "steps.package.outputs.setup_name" not in data[checker.WORKFLOW]:
+            self.skipTest("evaluated installer packaging is not wired on this branch")
+
+        def check() -> list[str]:
+            report = checker.Report()
+            with patch.object(checker, "read", side_effect=lambda _repo, name: data.get(name)):
+                product, numeric = checker.product_version(ROOT, report)
+                self.assertIsNotNone(product)
+                self.assertIsNotNone(numeric)
+                checker.consumers(ROOT, product, numeric, report)
+            return report.failed
+
+        self.assertEqual(check(), [])
+        for name, old, new, symptom in (
+            (checker.NSIS, '"DisplayVersion" "${PRODUCT_VERSION}"', '"DisplayVersion" "${WRONG}"', "DisplayVersion"),
+            (checker.PACKAGE, '"-DPRODUCT_VERSION=$version"', '"-DPRODUCT_VERSION=$wrong"', "feeds evaluated"),
+            (checker.PACKAGE, "-getProperty:Version)", "-getProperty:FileVersion)", "derives version"),
+            (checker.WORKFLOW, "EITS_SETUP_NAME: ${{ steps.package.outputs.setup_name }}",
+             "EITS_SETUP_NAME: ${{ steps.wrong.outputs.setup_name }}", "verifies and hashes"),
+            (checker.WORKFLOW, "artifacts/${{ steps.package.outputs.setup_name }}",
+             "artifacts/${{ steps.wrong.outputs.setup_name }}", "uploads the same"),
+            (checker.WORKFLOW, "-LiteralPath $setup.FullName -Algorithm SHA256",
+             "-LiteralPath $wrong -Algorithm SHA256", "derives before"),
+            (checker.INSTALL, "<version>-x64.exe", "$wrong-x64.exe", "installer name"),
+        ):
+            with self.subTest(file=name, changed=old):
+                original = data[name]
+                self.assertIn(old, original)
+                data[name] = original.replace(old, new, 1)
+                try:
+                    failures = check()
+                    self.assertTrue(any(symptom in failure for failure in failures), failures)
+                finally:
+                    data[name] = original
 
 
 if __name__ == "__main__":

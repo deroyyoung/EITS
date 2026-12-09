@@ -9,7 +9,7 @@ python3 scripts/check-release-version.py --tag v0.1.0 --commit <40-hex> --check-
     --informational-version "0.1.0+<40-hex>" --metadata release.json
 ```
 
-The checker only reads files. It runs `git rev-parse` and `git status`, and only when given `--check-git`. It never builds, publishes or changes anything.
+The checker only reads files. It runs `git rev-parse` and `git status`, and only when given `--check-git`. It never builds, publishes or changes anything. This is a source check, not release-artifact verification: it does not evaluate MSBuild conditions or run the shell, workflow, or NSIS. For the generated installer pipeline it checks the known evaluated property queries, compiler flags and shared output path. Passing those checks is not evidence of the generated installer name or metadata. Check actual artifacts separately before release.
 
 **Exit codes:**
 - `0`: every check passed.
