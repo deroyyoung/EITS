@@ -4,6 +4,7 @@ Start at the top and work down. Each page says what it covers in its first lines
 
 ## 1. Get going
 - [Install, first launch and uninstall](install.md)
+- [If an upgrade fails](upgrade-recovery.md)
 - [Tutorial 11: First Steps (5 minutes, no experience needed)](tutorials/11-first-steps-lab.md)
 - [Tutorial 00: Getting started (the whole screen, no experience needed)](tutorials/00-getting-started.md)
 
