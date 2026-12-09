@@ -1,0 +1,11 @@
+# EITS 1.0: uncoached classroom acceptance
+
+Use an exact release-candidate installer on a disposable Windows profile with no EITS settings or saved labs. Record the commit, installer SHA-256, Windows version, display scale and keyboard or pointer use. Give the learner the three assignments below, the installer, and the [routing starter file](../labs/small-office-routing-starter.eits.json). Allow only the app or its published guides as help. No live coaching: log the first point of friction and let the learner choose how to proceed. Use fictional lab credentials only. Start each assignment with a fresh lab; do not distribute a solved state.
+
+| Assignment given to the learner | Observer checks (do not show the checks during the attempt) |
+| --- | --- |
+| Install EITS and complete [First Steps](../tutorials/11-first-steps-lab.md). Save and reopen your lab. | Learner can get to First Steps from first launch or Help → Start Here, add and configure PC02, use the Console, and earn **4/4** with the exact PC02 reply. Reopening preserves topology and score. |
+| Open the [small-office ticket](../tutorials/12-small-office-routing-lab.md) starter. Diagnose the extra hop, recover the original path, and prove the static mapping works. | Initial Grade is **1/2**. Learner shows the failed link and backup route, restores the direct OSPF path, and explains why the unmapped client still fails. Check inbound mapping and save/reopen evidence against Tutorial 12's manual checklist; **2/2** alone is not a pass. |
+| Give the Sales employee their [mapped S: drive](../tutorials/03-drive-lab.md). Show that Accounting does not get it. | Correct domain sign-in, both Read permission lists, and the Sales OU mapping produce **5/5** with **S:** readable after a fresh sign-in. Accounting sees no mapping; switching back works. A legacy `DriveMap=S` policy is not evidence of an accessible mapped drive. |
+
+Record task, outcome, elapsed time, first confusing or blocked step, and the evidence the learner produced. If a task required coaching, mark it **not yet accepted** and record where. Automated passes are supporting evidence, not a substitute for this run. Keep observer notes and screenshots free of private learner information.
