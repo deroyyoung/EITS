@@ -43,8 +43,15 @@ Trace complete.
 ## Address Plan
 **Address Plan** (above the canvas) opens a read-only IPv4 review.
 - **Subnets:** each configured prefix, dotted mask, usable range, VLAN hints, gateways, DHCP pools and adapters.
-- **Warnings:** overlapping subnets or pools, unusable gateways, and pool addresses without a matching lease.
-Warnings are hints, not verdicts: isolated networks may reuse addresses on purpose. It never changes the lab.
+- **Warnings:**
+  - overlapping subnets or pools;
+  - unusable gateways;
+  - the same IPv4 address on two adapters in one broadcast domain, meaning the same VLAN, through any switches;
+  - a static address inside a DHCP pool that can serve that adapter, with no matching lease.
+
+A pool can serve an adapter when its server is on the same broadcast domain, or when a router interface there relays to the server (`ip helper-address`) from the pool's subnet. Identical addresses in isolated VLANs are not reported as duplicates or pool conflicts. Devices without a cable keep the pool check, because nothing yet shows they are isolated.
+
+Warnings are hints, not verdicts: isolated networks may reuse addresses on purpose. Address Plan never changes the lab.
 
 ## Event log
 The **Event log** tab lists changes, tests and grades for this lab, newest first. The newest 300 events are kept and saved with the lab.
