@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
     ("capstone failover key: solved, unsaved, carrier, static-route, wrong-place and over-correction variants grade as documented, with the by-hand evidence that separates them",EnterpriseCapstoneGrading),
@@ -3881,6 +3882,55 @@ static void DnsOrConnectivityLab()
     Repaired(Reopen(l));
 }
 
+static void LabCatalog()
+{
+    var catalog=RepoFile(Path.Combine("docs","instructor","lab-catalog.md"));
+    var dir=Path.GetDirectoryName(catalog)!;
+    var text=File.ReadAllText(catalog);
+    var link=new System.Text.RegularExpressions.Regex(@"\]\(([^)#\s]+)(#[^)]*)?\)");
+
+    // Every local link on the page resolves to a shipped file.
+    var targets=link.Matches(text).Select(m=>m.Groups[1].Value).Where(t=>!t.Contains("://")).Distinct().ToList();
+    T(targets.Count>=20,$"{targets.Count} links");
+    foreach(var t in targets)T(File.Exists(Path.GetFullPath(Path.Combine(dir,t))),$"missing {t}");
+
+    // The shipped table: each row's lab file opens as a valid export at the listed start grade.
+    var shipped=text[text.IndexOf("## Shipped classroom labs")..text.IndexOf("## Author resources")];
+    var rows=shipped.Split('\n').Where(r=>r.StartsWith("| ")&&r.Contains(".eits.json")).ToList();
+    Eq(rows.Count,4);
+    var grade=new System.Text.RegularExpressions.Regex(@"\| (\d+) / (\d+) \| (\d+) / (\d+) \|");
+    foreach(var row in rows)
+    {
+        var file=link.Matches(row).Select(m=>m.Groups[1].Value).Single(t=>t.EndsWith(".eits.json"));
+        var g=grade.Match(row);
+        T(g.Success,row);
+        int start=int.Parse(g.Groups[1].Value),goals=int.Parse(g.Groups[2].Value);
+        Eq(int.Parse(g.Groups[3].Value),goals);Eq(int.Parse(g.Groups[4].Value),goals);
+        var lab=Persistence.Read(Path.GetFullPath(Path.Combine(dir,file)));
+        T(lab.CustomExercise is {} c&&LabBuilder.Valid(c)&&c.Goals.Count==goals,file);
+        Eq(LabBuilder.Grade(lab,lab.CustomExercise!).Count(r=>r.Pass),start);
+        T(start<goals,$"{file} must open with at least one failing goal");
+        // The learner-files column holds no instructor material, and its handouts don't link any.
+        var cells=row.Split('|');
+        Eq(link.Matches(cells[3]).Count,1);T(cells[3].Contains("answer-key"),row);
+        foreach(var md in link.Matches(cells[2]).Select(m=>m.Groups[1].Value))
+        {
+            T(!md.Contains("instructor"),md);
+            if(!md.EndsWith(".md"))continue;
+            var body=File.ReadAllText(Path.GetFullPath(Path.Combine(dir,md)));
+            T(!body.Contains("instructor/")&&!body.Contains("lab-catalog"),$"{md} links instructor material");
+        }
+    }
+
+    // The author baseline is all-passing and stays out of the learner table.
+    var baseline=Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-baseline.eits.json")));
+    T(LabBuilder.Grade(baseline,baseline.CustomExercise!).All(r=>r.Pass));
+    T(!shipped.Contains("enterprise-capstone-baseline.eits.json"));
+
+    // Pending work is named but never linked.
+    var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
+    T(!link.IsMatch(pending),"pending rows must not link");
+}
 static void SmallOfficeStarterLab()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";
