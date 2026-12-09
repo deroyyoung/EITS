@@ -52,7 +52,7 @@ Don't copy hashes from this page or from git. A Windows checkout can change line
 
 4. After the upgrade (C rows) and again after uninstall (D rows), run the same command into `after-upgrade.csv` and `after-uninstall.csv`. Compare with `Compare-Object (Import-Csv …before.csv) (Import-Csv …after-upgrade.csv) -Property Hash, Path`.
 
-At C4 and C5, open the labs in the **target**, confirm the same evidence, and close without saving. If you must save, as C5 asks, use **Save As** with a new name, and the original's hash must not change.
+At C4 and C5, open the labs in the **target**, confirm the same evidence, and close without saving. EITS has no **Save As**, and **Save** overwrites the file you opened. For C5, copy the file in File Explorer to a new name first, open and save the copy, and check that the original's hash is unchanged.
 
 ## Missing-data failure criteria
 
