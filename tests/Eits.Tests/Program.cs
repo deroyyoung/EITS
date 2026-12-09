@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("shared product version: Directory.Build.props is the one source, and Core and the tests compile with the same 0.1.0 version, file version and informational version",SharedProductVersion),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
@@ -3930,6 +3931,34 @@ static void LabCatalog()
     // Pending work is named but never linked.
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
+}
+static void SharedProductVersion()
+{
+    // The one source: Directory.Build.props. No project file may set its own version.
+    var props=File.ReadAllText(RepoFile("Directory.Build.props"));
+    string? Prop(string text,string name)=>System.Text.RegularExpressions.Regex.Matches(text,$"<{name}>\\s*([^<]*?)\\s*</{name}>").LastOrDefault()?.Groups[1].Value;
+    var prefix=Prop(props,"VersionPrefix");var suffix=Prop(props,"VersionSuffix")??"";
+    Eq("0.1.0",prefix);Eq("",suffix);                       // the current product version, not bumped
+    Eq("0.1.0.0",Prop(props,"FileVersion"));Eq("0.1.0.0",Prop(props,"AssemblyVersion"));
+    foreach(var project in new[]{"src/Eits.Core/Eits.Core.csproj","src/Eits.Desktop/Eits.Desktop.csproj","tests/Eits.Tests/Eits.Tests.csproj"})
+    {
+        var text=File.ReadAllText(RepoFile(project));
+        foreach(var key in new[]{"Version","VersionPrefix","VersionSuffix","AssemblyVersion","FileVersion","InformationalVersion"})
+            T(Prop(text,key) is null,$"{project} sets {key}");
+    }
+    // The evaluated values, as compiled: Core (shipped in the app) and this test assembly carry the same version.
+    var product=prefix+(suffix.Length>0?"-"+suffix:"");
+    foreach(var assembly in new[]{typeof(LabState).Assembly,System.Reflection.Assembly.GetExecutingAssembly()})
+    {
+        var name=assembly.GetName().Name;
+        Eq(new Version(0,1,0,0),assembly.GetName().Version);
+        Eq("0.1.0.0",assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyFileVersionAttribute),false).Cast<System.Reflection.AssemblyFileVersionAttribute>().Single().Version);
+        var info=assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute),false).Cast<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion;
+        Eq(product,info.Split('+')[0]);                     // the SDK may append +<commit>
+        T(!info.StartsWith("1.0.0"),$"{name} still uses the SDK default version: {info}");
+        Eq(info,System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location).ProductVersion);
+        Eq("0.1.0.0",System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location).FileVersion);
+    }
 }
 static void SmallOfficeStarterLab()
 {
