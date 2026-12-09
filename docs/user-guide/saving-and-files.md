@@ -2,6 +2,7 @@
 
 - **Save** writes the lab to an `.eits.json` file (versioned JSON, schema 1). The first save asks for a name; the default folder is Documents. Later saves overwrite the same file.
 - **Open** reads `.eits.json` (or `.json`) files. Malformed or oversized files are refused with a message.
+- Labs saved by earlier 0.x builds open and save without losing their settings. A lab saved by a newer EITS, with a higher schema number or a setting this version does not know, is refused with a message asking you to update EITS. It is not opened with that setting dropped, and the file is left as it was.
 - `Unsaved` in the title line means there are changes since the last save. If a button would replace the lab, or you close the window, save your work first, or choose **No** to stay in your lab.
 
 ## Saved

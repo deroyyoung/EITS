@@ -2,6 +2,8 @@
 
 **Status:** an audit for [#74](https://github.com/deroyyoung/EITS/issues/74). It is docs only and changes no version. It inventories every place the app, installer and documentation get a version from on `main` at `47b6ad2`, lists the mismatches, and proposes one source of truth. The guard in item 9 of the same queue will check this proposal; the version bump and packaging changes are later work.
 
+**Update (shared product version):** the first step of the proposal below is in place. `Directory.Build.props` now sets `VersionPrefix 0.1.0`, an empty `VersionSuffix`, `AssemblyVersion 0.1.0.0` and `FileVersion 0.1.0.0` for every project, and `Eits.Desktop.csproj` no longer sets `<Version>`. `Eits.Core.dll` now reports 0.1.0 like `EITS.dll` (mismatch 1 below is fixed), and the app's own version metadata is unchanged. The version wasn't bumped. The title label, NSIS, `package.sh`, the workflow and the docs still use literal `0.1.0`, which now matches. Moving them to the single source is later work. The test `shared product version` checks the compiled values.
+
 Method:
 - Searched the repository for version strings.
 - Built `EITS.sln -c Release` on Linux with .NET SDK 8.0.415.

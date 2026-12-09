@@ -6,7 +6,10 @@ namespace Eits.Core;
 public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<StaticRoute> Routes,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? BridgePriority = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OspfProcess? Ospf = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<NatStatic>? NatStatics = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<NatStatic>? NatStatics = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<AccessList>? AccessLists = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? DhcpSnooping = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<int>? SnoopingVlans = null);
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
@@ -18,7 +21,8 @@ public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SecurityViolation? SecureViolation = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<string>? SecureMacs = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] OspfInterface? Ospf = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NatRole? Nat = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NatRole? Nat = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SnoopingTrust = null);
 
 /// <summary>Lab-only device startup configuration. Copies administrative settings, not live topology or sessions.</summary>
 public sealed class StartupConfiguration(LabState lab,Device device)
@@ -34,19 +38,21 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             throw new InvalidOperationException("Select an online lab router or switch.");
     }
     static List<VlanSubinterface>? CloneSubinterfaces(List<VlanSubinterface>? source) =>
-        source?.Select(s=>new VlanSubinterface {Vlan=s.Vlan,Enabled=s.Enabled,Network=s.Network with {},Ospf=s.Ospf?.Clone(),Nat=s.Nat}).ToList();
+        source?.Select(s=>new VlanSubinterface {Vlan=s.Vlan,Enabled=s.Enabled,Network=s.Network.Copy(),Ospf=s.Ospf?.Clone(),Nat=s.Nat}).ToList();
 
     DeviceConfig Capture()
     {
         var ports=Links().Select(l=>{
             var p=l.At(device.Id);
-            return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network with {},CloneSubinterfaces(p.Subinterfaces),
+            return new ConfigPort(l.Id,p.Enabled,p.AccessVlan,[..p.TaggedVlans],p.Network.Copy(),CloneSubinterfaces(p.Subinterfaces),
                 Router?null:p.StpCost,Router?null:p.StpPriority)
                 {ChannelGroup=Router?null:p.ChannelGroup,ChannelMode=Router?null:p.ChannelMode,
                  SecurePort=Router?null:p.SecurePort,SecureMaximum=Router?null:p.SecureMaximum,SecureViolation=Router?null:p.SecureViolation,
-                 SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs],Ospf=Router?p.Ospf?.Clone():null,Nat=Router?p.Nat:null};
+                 SecureMacs=Router||p.SecureMacs is null?null:[..p.SecureMacs],Ospf=Router?p.Ospf?.Clone():null,Nat=Router?p.Nat:null,SnoopingTrust=Router?null:p.SnoopingTrust};
         }).ToList();
-        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ospf?.Clone():null,Router&&device.NatStatics is { } nat?[..nat]:null);
+        return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ospf?.Clone():null,
+            Router&&device.NatStatics is { } nat?[..nat]:null,Router?RouterAcl.Clone(device.AccessLists):null,
+            Router?null:device.DhcpSnooping,Router||device.SnoopingVlans is null?null:[..device.SnoopingVlans]);
     }
     DeviceConfig RequireSaved()
     {
@@ -77,7 +83,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         var snapshots=saved.Ports.ToDictionary(p=>p.LinkId);
         var changes=links.Where(l=>snapshots.ContainsKey(l.Id)).Select(l=>{
             var s=snapshots[l.Id];
-            return (Port:l.At(device.Id), Config:s, Tags:s.TaggedVlans.ToList(), Net:s.Network with {}, Subinterfaces:CloneSubinterfaces(s.Subinterfaces));
+            return (Port:l.At(device.Id), Config:s, Tags:s.TaggedVlans.ToList(), Net:s.Network.Copy(), Subinterfaces:CloneSubinterfaces(s.Subinterfaces));
         }).ToArray();
         var routes=Router?saved.Routes.ToList():null;
         // Restored groups must still fit beside new cables configured since saving: one mode per group, at most 8 members.
@@ -96,10 +102,26 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             if(!Router){change.Port.StpCost=change.Config.StpCost;change.Port.StpPriority=change.Config.StpPriority;
                 change.Port.ChannelGroup=change.Config.ChannelGroup;change.Port.ChannelMode=change.Config.ChannelMode;
                 change.Port.SecurePort=change.Config.SecurePort;change.Port.SecureMaximum=change.Config.SecureMaximum;
-                change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;}
+                change.Port.SecureViolation=change.Config.SecureViolation;change.Port.SecureMacs=change.Config.SecureMacs is { } macs?[..macs]:null;
+                change.Port.SnoopingTrust=change.Config.SnoopingTrust;}
         }
-        if(routes is not null){device.Routes=routes;device.Ospf=saved.Ospf?.Clone();device.NatStatics=saved.NatStatics is { } nat?[..nat]:null;}
-        else device.BridgePriority=saved.BridgePriority;
+        if(routes is not null)
+        {
+            device.Routes=routes;
+            device.Ospf=saved.Ospf?.Clone();
+            device.NatStatics=saved.NatStatics is { } nat?[..nat]:null;
+            device.AccessLists=RouterAcl.Clone(saved.AccessLists);
+            // A reboot starts every access list counter from zero.
+            new RouterAcl(lab).ClearCounters(device);
+        }
+        else
+        {
+            device.BridgePriority=saved.BridgePriority;
+            device.DhcpSnooping=saved.DhcpSnooping;
+            device.SnoopingVlans=saved.SnoopingVlans is { } vlans?[..vlans]:null;
+            // A reboot starts with an empty binding table; clients rebuild it when they renew.
+            new DhcpSnooping(lab).Clear(device);
+        }
         lab.LearnedArp.ClearDevice(device.Id);
         // A reload drops learned secure MACs, violation counts and err-disabled ports, as a real reboot does.
         foreach(var key in lab.SecureStates.Keys.Where(k=>k.Switch==device.Id).ToArray())lab.SecureStates.Remove(key);
@@ -114,6 +136,13 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         var aliases=links.Select((l,i)=>(l.Id,Alias:Router?$"Gi0/{i}":$"Gi1/0/{i+1}")).ToDictionary(l=>l.Id,l=>l.Alias);
         var lines=new List<string>{$"hostname {cfg.Hostname}","!"};
         if(cfg.BridgePriority is { } bridge){lines.Add($"spanning-tree priority {bridge}");lines.Add("!");}
+        foreach(var list in cfg.AccessLists??[])
+        {
+            lines.Add($"ip access-list extended {list.Name}");
+            lines.AddRange(list.Entries.Select(e=>" "+RouterAcl.Show(e)));
+            lines.Add("!");
+        }
+        AddSnooping(lines,cfg.DhcpSnooping,cfg.SnoopingVlans);
         foreach(var p in cfg.Ports)
         {
             lines.Add(aliases.TryGetValue(p.LinkId,out var alias)?$"interface {alias}":$"! Removed cable {p.LinkId}");
@@ -125,6 +154,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
                 if(p.StpPriority is { } priority)lines.Add($" spanning-tree port-priority {priority}");
                 if(p.ChannelGroup is { } group)lines.Add($" channel-group {group} mode {p.ChannelMode.ToString()!.ToLowerInvariant()}");
                 AddSecurity(lines,p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs);
+                if(p.SnoopingTrust==true)lines.Add(" ip dhcp snooping trust");
             }
             AddAddress(lines,p.Network);
             AddOspf(lines,p.Ospf);
@@ -177,6 +207,13 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         if(ospf?.Hello is { } hello)lines.Add($" ip ospf hello-interval {hello}");
         if(ospf?.Dead is { } dead)lines.Add($" ip ospf dead-interval {dead}");
     }
+    /// <summary>Global DHCP snooping lines in IOS order, shared with show running-config.</summary>
+    internal static void AddSnooping(List<string> lines,bool? enabled,List<int>? vlans)
+    {
+        if(vlans is {Count:>0})lines.Add($"ip dhcp snooping vlan {SwitchConsole.Format(vlans)}");
+        if(enabled==true)lines.Add("ip dhcp snooping");
+        if(vlans is {Count:>0}||enabled==true)lines.Add("!");
+    }
     static void AddAddress(List<string> lines,Addressing network)
     {
         if(network.IPv4.Length>0)lines.Add($" ip address {network.IPv4}/{network.Prefix4}");
@@ -185,6 +222,14 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         if(network.Gateway6.Length>0)lines.Add($" ipv6 gateway {network.Gateway6}");
         if(network.Dns.Length>0)lines.Add($" dns server {network.Dns}");
         if(network.DhcpHelper is { } helper)lines.Add($" ip helper-address {helper}");
+        if(network.AclIn is { } aclIn)lines.Add($" ip access-group {aclIn} in");
+        if(network.AclOut is { } aclOut)lines.Add($" ip access-group {aclOut} out");
+        foreach(var g in network.Vrrp??[])
+        {
+            lines.Add($" vrrp {g.Group} ip {g.Address}");
+            if(g.Priority!=100)lines.Add($" vrrp {g.Group} priority {g.Priority}");
+            if(!g.Preempt)lines.Add($" no vrrp {g.Group} preempt");
+        }
     }
     internal static bool Valid(DeviceKind kind,DeviceConfig? cfg)
     {
@@ -195,13 +240,16 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
             OspfProcess.Valid(cfg.Ospf) && (kind==DeviceKind.Router || cfg.Ospf is null) &&
             Nat.Valid(cfg.NatStatics) && (kind==DeviceKind.Router || cfg.NatStatics is null) &&
+            RouterAcl.Valid(cfg.AccessLists,kind==DeviceKind.Router) &&
+            DhcpSnooping.Valid(cfg.DhcpSnooping,cfg.SnoopingVlans,kind==DeviceKind.Switch) &&
             cfg.Ports.All(p=>p is not null && p.LinkId!=Guid.Empty && p.AccessVlan is >=1 and <=4094 &&
-                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null) && ValidSubinterfaces(kind,p.Subinterfaces) &&
+                p.TaggedVlans is {Count:<=4094} && p.TaggedVlans.All(v=>v is >=1 and <=4094) && ValidAddress(p.Network) && (kind==DeviceKind.Router || p.Network.DhcpHelper is null && p.Network.Vrrp is null && RouterAcl.Unbound(p.Network)) && ValidSubinterfaces(kind,p.Subinterfaces) &&
                 SpanningTree.ValidPortCost(p.StpCost) && SpanningTree.ValidPortPriority(p.StpPriority) &&
                 (kind==DeviceKind.Switch || p.StpCost is null && p.StpPriority is null) &&
                 OspfInterface.Valid(p.Ospf) && (kind==DeviceKind.Router || p.Ospf is null) &&
                 Nat.ValidRole(p.Nat) && (kind==DeviceKind.Router || p.Nat is null) &&
-                p.TaggedVlans is not null && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,kind==DeviceKind.Switch)) &&
+                p.TaggedVlans is not null && PortSecurity.Valid(p.SecurePort,p.SecureMaximum,p.SecureViolation,p.SecureMacs,p.TaggedVlans.Count>0,p.ChannelGroup,kind==DeviceKind.Switch) &&
+                DhcpSnooping.ValidTrust(p.SnoopingTrust,kind==DeviceKind.Switch)) &&
             cfg.Ports.Select(p=>p.LinkId).Distinct().Count()==cfg.Ports.Count &&
             EtherChannel.ValidPorts(cfg.Ports.Select(p=>(p.ChannelGroup,p.ChannelMode)),kind==DeviceKind.Switch) &&
             cfg.Routes.All(r=>r is not null && r.Network is not null && r.NextHop is not null &&
@@ -218,6 +266,6 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         return a is not null && a.Prefix4 is >=0 and <=32 && a.Prefix6 is >=0 and <=128 &&
             Optional(a.IPv4,AddressFamily.InterNetwork) && Optional(a.Gateway4,AddressFamily.InterNetwork) &&
             Optional(a.IPv6,AddressFamily.InterNetworkV6) && Optional(a.Gateway6,AddressFamily.InterNetworkV6) &&
-            a.Dns is not null && (a.Dns.Length==0||IpMath.Parse(a.Dns,out _)) && Addressing.ValidDhcpHelper(a.DhcpHelper);
+            a.Dns is not null && (a.Dns.Length==0||IpMath.Parse(a.Dns,out _)) && Addressing.ValidDhcpHelper(a.DhcpHelper) && RouterAcl.ValidBinding(a) && Vrrp.Valid(a.Vrrp);
     }
 }
