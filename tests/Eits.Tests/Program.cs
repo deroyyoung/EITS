@@ -103,8 +103,12 @@ var tests = new (string Name,Action Test)[] {
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
-    ("capstone evidence worksheet: every command runs on the failover lab, links resolve, and it holds no cause or fix",CapstoneEvidenceWorksheet),
+    ("VLSM planner: prefix boundaries, /31 and /32, non-overlap with full coverage, the capacity rule, stable output and all-or-nothing failures",VlsmPlannerCore),
+    ("LACP lab: passive/passive fault, bundle and connectivity before, during and after a member failure, saved and variants",LacpMemberFailureLab),
+    ("VLAN trunk lab: mode and allowed-list faults, every quoted output, save/reload/reopen and variants",VlanTrunkLab),
+    ("IPv4 duplicate-address lab: checked baseline, Address Plan warnings, both fixes, variants and save/reopen",Ipv4DuplicateAddressLab),
     ("router ACLs isolate a guest LAN inbound, deny stateless return traffic, count console matches and permit undefined lists",RouterAclGuestIsolation),
+    ("capstone evidence worksheet: every command runs on the failover lab, links resolve, and it holds no cause or fix",CapstoneEvidenceWorksheet),
     ("router ACLs filter forwarded traffic outbound, skip router-originated traffic, apply per VLAN subinterface and only to IPv4",RouterAclOutboundAndSubinterfaces),
     ("router ACLs save to running and startup config, survive reload and reopen, report CLI errors and reject malformed files",RouterAclConfigAndFiles),
     ("router ACLs and static NAT follow IOS order: inbound before outside-to-inside NAT, outbound after inside-to-outside NAT",RouterAclNatOrder),
@@ -3872,20 +3876,45 @@ static void DhcpSnoopingRelayPaths()
 static void DhcpSnoopingEtherChannelReply()
 {
     // SW01 =(Po1: Gi1/0/1, Gi1/0/2)= SW02. PCs on SW01, the DHCP server on SW02. Each sender's frames pick a bundle member
-    // from its own MAC, so the server's reply can cross a different member than the client's discover did.
-    var(l,s1,s2,pcs,srv,m1,m2)=LacpLab();
-    Bundle(l,s1,"on","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"on","Gi1/0/1","Gi1/0/2");
+    // from the last byte of its own MAC, so the server's reply can cross a different member than the client's discover did.
+    // MACs hash the device ID. With random IDs, all four PCs shared the server's member 1 time in 16 and this test failed,
+    // so the IDs are pinned. Last MAC byte parity: SRV ...01 even; PCs ...02, ...04, ...05, ...07 even; ...03 and ...06 odd.
+    static Guid Id(int n)=>Guid.Parse($"00000000-0000-4000-8000-{n:x12}");
+    (LabState l,Device s1,Device s2,Device[] pcs,Device srv,Link m1,Link m2) Pinned(params int[] pcIds)
+    {
+        var l=new LabState();
+        var s1=l.Add(DeviceKind.Switch,0,0);var s2=l.Add(DeviceKind.Switch,0,0);
+        var m1=l.Connect(s1,s2);var m2=l.Connect(s1,s2);
+        Device Host(DeviceKind kind,string name,int id,string ip,Device sw){var d=new Device{Kind=kind,Name=name,Id=Id(id)};d.Network.IPv4=ip;l.Devices.Add(d);l.Connect(d,sw);return d;}
+        var pcs=pcIds.Select((n,i)=>Host(DeviceKind.Computer,$"PC{i+1:00}",n,$"10.40.0.{11+i}",s1)).ToArray();
+        var srv=Host(DeviceKind.Server,"SRV01",1,"10.40.0.100",s2);
+        Bundle(l,s1,"on","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"on","Gi1/0/1","Gi1/0/2");
+        return(l,s1,s2,pcs,srv,m1,m2);
+    }
+    string Parity(Device d)=>(Convert.ToByte(Mac(d)[^2..],16)%2==0)?"even":"odd";
+    // The member a frame from `from` uses on the switch `at` on its way to `to`.
+    Guid Member(LabState lab,Device from,Device to,Device at)
+    {
+        var net=new NetworkEngine(lab);
+        return net.Neighbors(net.Interfaces(from).Single()).Single(n=>n.Interface.Device==to).Path.Single(p=>p.DeviceId==at.Id).CableId;
+    }
+    bool Crosses(LabState lab,Device pc,Device srv,Device s1,Device s2)=>Member(lab,pc,srv,s2)!=Member(lab,srv,pc,s1);
+
+    // The failing layout, reproduced: every PC's MAC has the server's parity, so every discover and reply share a member.
+    var same=Pinned(2,4,5,7);
+    Eq("even",Parity(same.srv));
+    T(same.pcs.All(p=>Parity(p)=="even"&&!Crosses(same.l,p,same.srv,same.s1,same.s2)));
+
+    // The pinned layout: PC02 (...03) is odd, so its discover and the server's reply use different members.
+    var(l,s1,s2,pcs,srv,m1,m2)=Pinned(2,3,4,6);
+    Eq("even,odd,even,odd",string.Join(",",pcs.Select(Parity)));
+    Eq("False,True,False,True",string.Join(",",pcs.Select(p=>Crosses(l,p,srv,s1,s2))));
     var svc=new WindowsServices(l);
     svc.SetScope(srv,"10.40.0.150","10.40.0.160",24,"","");
-    var net=new NetworkEngine(l);
-    var srvIface=net.Interfaces(srv).Single();
-    Guid Member(NetworkEngine.Interface from,Device to,Device at)=>
-        net.Neighbors(from).Single(n=>n.Interface.Device==to).Path.Single(p=>p.DeviceId==at.Id).CableId;
-    // Find a PC whose discover leaves SW01 on one member while the server's reply arrives on the other.
-    var pc=pcs.FirstOrDefault(p=>Member(net.Interfaces(p).Single(),srv,s2)!=Member(srvIface,p,s1));
-    T(pc is not null,"No PC's discover and reply took different bundle members; add PCs to the lab.");
-    pc!.Network.IPv4="";
-    var replyMember=Member(srvIface,pc,s1);
+    var pc=pcs[1];
+    pc.Network.IPv4="";
+    var replyMember=Member(l,srv,pc,s1);
+    T(replyMember!=Member(l,pc,srv,s2));
     string Alias(Guid cable)=>cable==m1.Id?"Gi1/0/1":"Gi1/0/2";
     var other=Alias(replyMember==m1.Id?m2.Id:m1.Id);
     // Trusting only the member the discover used is not enough: the reply enters on the other member and is dropped.
@@ -4881,6 +4910,283 @@ static void DnsOrConnectivityLab()
     Repaired(Reopen(l));
 }
 
+static void LacpMemberFailureLab()
+{
+    var path=RepoFile(Path.Combine("docs","labs","lacp-member-failure.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    string Ping(LabState lab,string pc)=>new LabShell(lab).Run(D(lab,pc),"ping 10.10.10.10").Split('\n')[0].TrimEnd();
+    string Sw(LabState lab,string sw,params string[] lines)
+    {
+        var console=new SwitchConsole(lab,D(lab,sw));string last="";
+        foreach(var line in new[]{"enable","configure terminal"}.Concat(lines).Concat(["end"]))
+        {
+            var r=console.Execute(line);
+            T(r.Succeeded,$"{sw}: {line}: {r.Text}");if(line!="end")last=r.Text;
+        }
+        return last;
+    }
+    string Show(LabState lab,string sw,string what)
+    {
+        var console=new SwitchConsole(lab,D(lab,sw));T(console.Execute("enable").Succeeded);
+        var r=console.Execute(what);T(r.Succeeded,what);return r.Text;
+    }
+    string Summary(LabState lab,string sw)=>Show(lab,sw,"show etherchannel summary").Split('\n')[^1];
+    string[] Detail(LabState lab,string sw)=>Show(lab,sw,"show etherchannel detail").Split('\n');
+    string[] StpPorts(LabState lab,string sw)=>Show(lab,sw,"show spanning-tree").Split('\n')
+        .Where(x=>x.StartsWith("Po1 ")||x.StartsWith("Gi1/0/1 ")||x.StartsWith("Gi1/0/2 ")).Select(x=>x.TrimEnd()).ToArray();
+    void Fix(LabState lab)=>Sw(lab,"ACC-SW02","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group",
+        "interface Gi1/0/1","channel-group 1 mode active","interface Gi1/0/2","channel-group 1 mode active");
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-lacplab-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    const string Passive="suspended: both ends are LACP passive, so neither starts negotiation";
+
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:2,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    Eq(G(l),"--");
+
+    // Before: both ends passive, so the bundle never forms and nothing crosses the uplink.
+    foreach(var sw in new[]{"CORE-SW01","ACC-SW02"})
+    {
+        Eq(Summary(l,sw),"1      Po1(SD)       LACP      0 Gb/s    Gi1/0/1(s) Gi1/0/2(s)");
+        Eq(Detail(l,sw)[1],"  Gi1/0/1  "+Passive);Eq(Detail(l,sw)[2],"  Gi1/0/2  "+Passive);
+        Eq(string.Join("|",StpPorts(l,sw)),"Gi1/0/1     Disb DIS 20000     128.1    P2p|Gi1/0/2     Disb DIS 20000     128.2    P2p");
+    }
+    Eq(Detail(l,"ACC-SW02")[0],"Port-channel1  LACP passive  down  partner CORE-SW01 Po1  capacity 0 Gb/s");
+    Eq(Ping(l,"PC01"),"FAIL  PC01: ARP for 10.10.10.10 got no reply.");
+    Eq(Ping(l,"PC02"),"FAIL  PC02: ARP for 10.10.10.10 got no reply.");
+    // Changing one member alone is refused: the group's mode is shared.
+    var one=new SwitchConsole(l,D(l,"ACC-SW02"));
+    foreach(var x in new[]{"enable","configure terminal","interface Gi1/0/1"})T(one.Execute(x).Succeeded);
+    var refused=one.Execute("channel-group 1 mode active");
+    T(!refused.Succeeded);Eq(refused.Text,"Port-channel1 uses LACP passive. Every member port needs the same mode.");
+
+    // Fixed: ACC-SW02 active, a 2 Gb/s bundle, one spanning-tree port, traffic over Po1.
+    var f=Persistence.Read(path);Fix(f);Eq(G(f),"PP");
+    foreach(var sw in new[]{"CORE-SW01","ACC-SW02"})Eq(Summary(f,sw),"1      Po1(SU)       LACP      2 Gb/s    Gi1/0/1(P) Gi1/0/2(P)");
+    Eq(Detail(f,"ACC-SW02")[0],"Port-channel1  LACP active  up  partner CORE-SW01 Po1  capacity 2 Gb/s");
+    Eq(Detail(f,"CORE-SW01")[0],"Port-channel1  LACP passive  up  partner ACC-SW02 Po1  capacity 2 Gb/s");
+    Eq(string.Join("|",StpPorts(f,"ACC-SW02")),"Po1         Root FWD 10000     128.1    P2p");
+    T(StpPorts(f,"CORE-SW01") is [var corePo]&&corePo.StartsWith("Po1         Desg FWD "),"CORE-SW01 Po1 is designated, not the graded root port");
+    Eq(Ping(f,"PC01"),"PASS  SRV01 replied from 10.10.10.10.");
+    T(new LabShell(f).Run(D(f,"PC01"),"ping 10.10.10.10").Contains("CORE-SW01 [VLAN 1, Po1]"));
+    var save=new SwitchConsole(f,D(f,"ACC-SW02"));T(save.Execute("enable").Succeeded);T(save.Execute("copy running-config startup-config").Succeeded);
+
+    // During: either member down leaves the bundle up at 1 Gb/s, cost 20000, and both PCs still reach SRV01.
+    foreach(var (down,up,flags) in new[]{("Gi1/0/1","Gi1/0/2","Gi1/0/1(D) Gi1/0/2(P)"),("Gi1/0/2","Gi1/0/1","Gi1/0/1(P) Gi1/0/2(D)")})
+    {
+        Sw(f,"ACC-SW02","interface "+down,"shutdown");
+        foreach(var sw in new[]{"CORE-SW01","ACC-SW02"})Eq(Summary(f,sw),"1      Po1(SU)       LACP      1 Gb/s    "+flags);
+        T(Detail(f,"ACC-SW02").Contains($"  {down}  down")&&Detail(f,"ACC-SW02").Contains($"  {up}  bundled"));
+        T(StpPorts(f,"ACC-SW02").Contains("Po1         Root FWD 20000     128.1    P2p"));
+        Eq(G(f),"PP");Eq(Ping(f,"PC01"),"PASS  SRV01 replied from 10.10.10.10.");Eq(Ping(f,"PC02"),"PASS  SRV01 replied from 10.10.10.10.");
+        Sw(f,"ACC-SW02","interface "+down,"no shutdown");
+    }
+    // After: both members back, 2 Gb/s, cost 10000.
+    foreach(var sw in new[]{"CORE-SW01","ACC-SW02"})Eq(Summary(f,sw),"1      Po1(SU)       LACP      2 Gb/s    Gi1/0/1(P) Gi1/0/2(P)");
+    Eq(string.Join("|",StpPorts(f,"ACC-SW02")),"Po1         Root FWD 10000     128.1    P2p");
+    // Both members down at once takes the port-channel down.
+    Sw(f,"ACC-SW02","interface Gi1/0/1","shutdown","interface Gi1/0/2","shutdown");
+    Eq(Summary(f,"ACC-SW02"),"1      Po1(SD)       LACP      0 Gb/s    Gi1/0/1(D) Gi1/0/2(D)");Eq(G(f),"--");
+    Sw(f,"ACC-SW02","interface Gi1/0/1","no shutdown","interface Gi1/0/2","no shutdown");Eq(G(f),"PP");
+    // Saved before the drill, so a reload and a reopen keep the bundle.
+    var rl=new SwitchConsole(f,D(f,"ACC-SW02"));T(rl.Execute("enable").Succeeded);T(rl.Execute("reload confirm").Succeeded);
+    Eq(Summary(f,"ACC-SW02"),"1      Po1(SU)       LACP      2 Gb/s    Gi1/0/1(P) Gi1/0/2(P)");
+    f=Reopen(f);Eq(G(f),"PP");Eq(Summary(f,"ACC-SW02"),"1      Po1(SU)       LACP      2 Gb/s    Gi1/0/1(P) Gi1/0/2(P)");
+
+    // Variants the rubric marks.
+    var v=Persistence.Read(path);Fix(v);                                  // fixed, not saved: reload brings the fault back
+    var r2=new SwitchConsole(v,D(v,"ACC-SW02"));T(r2.Execute("enable").Succeeded);T(r2.Execute("reload confirm").Succeeded);Eq(G(v),"--");
+    // Switch not saved, lab file saved and reopened: reopen keeps the running fix, the startup-config is still passive, a reload loses it.
+    v=Persistence.Read(path);Fix(v);v=Reopen(v);Eq(G(v),"PP");
+    var start=Show(v,"ACC-SW02","show startup-config");T(start.Contains("channel-group 1 mode passive")&&!start.Contains("channel-group 1 mode active"),start);
+    var r3=new SwitchConsole(v,D(v,"ACC-SW02"));T(r3.Execute("enable").Succeeded);T(r3.Execute("reload confirm").Succeeded);Eq(G(v),"--");
+    // Switch saved: the startup-config carries the fix.
+    v=Persistence.Read(path);Fix(v);var s3=new SwitchConsole(v,D(v,"ACC-SW02"));T(s3.Execute("enable").Succeeded);T(s3.Execute("copy running-config startup-config").Succeeded);
+    start=Show(Reopen(v),"ACC-SW02","show startup-config");T(start.Contains("channel-group 1 mode active")&&!start.Contains("mode passive"),start);
+    v=Persistence.Read(path);Fix(v);Sw(v,"ACC-SW02","interface Gi1/0/2","shutdown");                 // left a member shut
+    Eq(G(v),"PP");Eq(Summary(v,"ACC-SW02"),"1      Po1(SU)       LACP      1 Gb/s    Gi1/0/1(P) Gi1/0/2(D)");
+    v=Persistence.Read(path);Sw(v,"ACC-SW02","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group");   // no bundle at all
+    Eq(G(v),"--");Eq(Show(v,"ACC-SW02","show etherchannel summary"),"No port-channels. Use channel-group <1-64> mode active|passive|on on ports that connect two switches.");
+    Eq(Detail(v,"CORE-SW01")[1],"  Gi1/0/1  suspended: ACC-SW02's port is not in a channel group");   // CORE-SW01 still expects a bundle
+    v=Persistence.Read(path);Sw(v,"ACC-SW02","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group",
+        "interface Gi1/0/1","channel-group 1 mode on","interface Gi1/0/2","channel-group 1 mode on");      // static on facing LACP
+    Eq(G(v),"--");Eq(Detail(v,"ACC-SW02")[1],"  Gi1/0/1  suspended: mode mismatch: static on here, LACP passive on CORE-SW01");
+    v=Persistence.Read(path);Sw(v,"CORE-SW01","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group",
+        "interface Gi1/0/1","channel-group 1 mode active","interface Gi1/0/2","channel-group 1 mode active"); // fixed on the wrong switch
+    Eq(G(v),"PP");Eq(Detail(v,"CORE-SW01")[0],"Port-channel1  LACP active  up  partner ACC-SW02 Po1  capacity 2 Gb/s");
+
+    Eq(G(Persistence.Read(path)),"--");
+}
+static void VlanTrunkLab()
+{
+    var path=RepoFile(Path.Combine("docs","labs","vlan-trunk-floor-switch.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    string Ping(LabState lab,string pc,string ip)=>new LabShell(lab).Run(D(lab,pc),"ping "+ip).Split('\n')[0].TrimEnd();
+    string Sw(LabState lab,string sw,params string[] lines)
+    {
+        var console=new SwitchConsole(lab,D(lab,sw));string last="";
+        foreach(var line in new[]{"enable"}.Concat(lines)){var r=console.Execute(line);T(r.Succeeded,$"{sw}: {line}: {r.Text}");last=r.Text;}
+        return last;
+    }
+    string Conf(LabState lab,string sw,string port,params string[] lines)=>
+        Sw(lab,sw,new[]{"configure terminal","interface "+port}.Concat(lines).Concat(["end"]).ToArray());
+    void FixSw01(LabState lab)=>Conf(lab,"SW01","Gi1/0/2","switchport trunk allowed vlan 10,20");
+    void FixSw02(LabState lab)=>Conf(lab,"SW02","Gi1/0/1","switchport trunk allowed vlan add 20");
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-trunklab-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:5,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    Eq(string.Join("|",LabBuilder.Grade(l,l.CustomExercise!).Select(g=>g.Label)),
+        "STAFF-PC01 reaches RTR01 over IPv4|STAFF-PC01 reaches STAFF-PC02 over IPv4|STAFF-PC02 reaches RTR01 over IPv4|LAB-PC01 reaches RTR01 over IPv4|STAFF-PC01 reaches LAB-PC01 over IPv4");
+    Eq(G(l),"P----");
+
+    // Every learner output the handout and key quote, verified in the simulator.
+    Eq(Sw(l,"SW01","show interfaces status"),string.Join("\n",
+        "Port      Status         Vlan          Mode    Peer",
+        "Gi1/0/1   connected      trunk         trunk   RTR01",
+        "Gi1/0/2   connected      10            access  SW02",
+        "Gi1/0/3   connected      10            access  STAFF-PC01"));
+    Eq(Sw(l,"SW02","show interfaces status"),string.Join("\n",
+        "Port      Status         Vlan          Mode    Peer",
+        "Gi1/0/1   connected      trunk         trunk   SW01",
+        "Gi1/0/2   connected      10            access  STAFF-PC02",
+        "Gi1/0/3   connected      20            access  LAB-PC01"));
+    Eq(Sw(l,"SW01","show interfaces trunk"),"Port      Status         Allowed VLANs\nGi1/0/1   trunking       10,20");
+    Eq(Sw(l,"SW02","show interfaces trunk"),"Port      Status         Allowed VLANs\nGi1/0/1   trunking       10");
+    Eq(Sw(l,"SW02","show vlan brief"),string.Join("\n",
+        "VLAN  Access ports                      Trunks carrying it",
+        "1     -                                 -",
+        "10    Gi1/0/2                           Gi1/0/1",
+        "20    Gi1/0/3                           -"));
+    Eq(Ping(l,"STAFF-PC01","10.10.10.1"),"PASS  RTR01 replied from 10.10.10.1.");
+    Eq(Ping(l,"STAFF-PC01","10.10.10.21"),"FAIL  STAFF-PC01: ARP for 10.10.10.21 got no reply.");
+    Eq(Ping(l,"STAFF-PC02","10.10.10.1"),"FAIL  STAFF-PC02: ARP for 10.10.10.1 got no reply.");
+    Eq(Ping(l,"LAB-PC01","10.10.20.1"),"FAIL  LAB-PC01: ARP for 10.10.20.1 got no reply.");
+    Eq(Ping(l,"STAFF-PC01","10.10.20.21"),"FAIL  RTR01: ARP for 10.10.20.21 got no reply.");
+
+    // The second fault hides behind the first: fixing SW01 brings VLAN 10 back but not VLAN 20.
+    var a=Persistence.Read(path);FixSw01(a);Eq(G(a),"PPP--");
+    Eq(Ping(a,"STAFF-PC02","10.10.10.1"),"PASS  RTR01 replied from 10.10.10.1.");
+    Eq(Ping(a,"LAB-PC01","10.10.20.1"),"FAIL  LAB-PC01: ARP for 10.10.20.1 got no reply.");
+    Eq(Sw(a,"SW01","show interfaces trunk"),"Port      Status         Allowed VLANs\nGi1/0/1   trunking       10,20\nGi1/0/2   trunking       10,20");
+    // Fixing only SW02 changes nothing visible: SW01 still drops every tagged frame on its access port.
+    var b=Persistence.Read(path);FixSw02(b);Eq(G(b),"P----");
+    FixSw01(b);Eq(G(b),"PPPPP");
+    Eq(Ping(b,"LAB-PC01","10.10.20.1"),"PASS  RTR01 replied from 10.10.20.1.");
+    Eq(Ping(b,"STAFF-PC01","10.10.20.21"),"PASS  LAB-PC01 replied from 10.10.20.21.");
+    Eq(Sw(b,"SW02","show vlan brief"),string.Join("\n",
+        "VLAN  Access ports                      Trunks carrying it",
+        "1     -                                 -",
+        "10    Gi1/0/2                           Gi1/0/1",
+        "20    Gi1/0/3                           Gi1/0/1"));
+
+    // Saved: both switches' startup-config holds the fixed uplink, and the fix survives reload and reopen.
+    const string Sw01Fixed="interface Gi1/0/2\n switchport mode trunk\n switchport trunk allowed vlan 10,20\n";
+    const string Sw02Fixed="interface Gi1/0/1\n switchport mode trunk\n switchport trunk allowed vlan 10,20\n";
+    Sw(b,"SW01","copy running-config startup-config");Sw(b,"SW02","copy running-config startup-config");
+    T(Sw(b,"SW01","show startup-config").Contains(Sw01Fixed)&&Sw(b,"SW02","show startup-config").Contains(Sw02Fixed));
+    Sw(b,"SW01","reload confirm");Sw(b,"SW02","reload confirm");Eq(G(b),"PPPPP");
+    b=Reopen(b);Eq(G(b),"PPPPP");
+    // Unsaved: reopening the lab file is NOT proof of a save. The file keeps the running config, so it still grades 5 / 5,
+    // but both startup-configs hold the faults and a reload brings them back.
+    var u=Persistence.Read(path);FixSw01(u);FixSw02(u);Eq(G(u),"PPPPP");
+    u=Reopen(u);Eq(G(u),"PPPPP");
+    T(!Sw(u,"SW01","show startup-config").Contains(Sw01Fixed)&&Sw(u,"SW01","show startup-config").Contains("interface Gi1/0/2\n switchport mode access\n switchport access vlan 10\n"));
+    T(!Sw(u,"SW02","show startup-config").Contains(Sw02Fixed)&&Sw(u,"SW02","show startup-config").Contains("interface Gi1/0/1\n switchport mode trunk\n switchport trunk allowed vlan 10\n"));
+    Sw(u,"SW01","reload confirm");Sw(u,"SW02","reload confirm");Eq(G(u),"P----");
+    // Saving only one switch is still unsaved: reload loses the other fix.
+    var half=Persistence.Read(path);FixSw01(half);FixSw02(half);Sw(half,"SW01","copy running-config startup-config");
+    half=Reopen(half);Sw(half,"SW01","reload confirm");Sw(half,"SW02","reload confirm");Eq(G(half),"PPP--");
+
+    // Variants the key marks.
+    var v=Persistence.Read(path);Conf(v,"SW02","Gi1/0/1","switchport mode access","switchport access vlan 10");   // both ends access 10
+    Eq(G(v),"PPP--");Eq(Sw(v,"SW02","show interfaces trunk"),"No trunk ports. Use switchport trunk allowed vlan <list> on a port to make it a trunk.");
+    v=Persistence.Read(path);Conf(v,"SW01","Gi1/0/2","switchport trunk allowed vlan 10");FixSw02(v);                // SW01 trunk too narrow
+    Eq(G(v),"PPP--");
+    v=Persistence.Read(path);Conf(v,"SW01","Gi1/0/2","switchport trunk allowed vlan 10,20,30");
+    Conf(v,"SW02","Gi1/0/1","switchport trunk allowed vlan 10,20,30");Eq(G(v),"PPPPP");                                 // extra VLAN: passes, noted by hand
+    v=Persistence.Read(path);FixSw01(v);Conf(v,"SW02","Gi1/0/3","switchport access vlan 10");                           // moved the Lab PC instead
+    Eq(G(v),"PPP--");Eq(Ping(v,"LAB-PC01","10.10.20.1"),"FAIL  LAB-PC01: ARP for 10.10.20.1 got no reply.");
+
+    Eq(G(Persistence.Read(path)),"P----");
+}
+static void Ipv4DuplicateAddressLab()
+{
+    var path=RepoFile(Path.Combine("docs","labs","ipv4-duplicate-address.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    string Run(LabState lab,string pc,string cmd)=>new LabShell(lab).Run(D(lab,pc),cmd);
+    string First(string text)=>text.Split('\n')[0].TrimEnd();
+    IReadOnlyList<string> Warnings(LabState lab)=>AddressPlan.Build(lab).Warnings;
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-duplab-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    void FixPc02(LabState lab)=>D(lab,"PC02").Network.IPv4="10.10.10.22";
+    void FixPc03(LabState lab)=>D(lab,"PC03").Network.Prefix4=24;
+
+    // A guided learner export: two faults, one healthy PC, nothing in the event log.
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:4,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    Eq(string.Join("|",LabBuilder.Grade(l,l.CustomExercise!).Select(g=>g.Label)),
+        "PC01 reaches SRV01 over IPv4|PC01 reaches PRN01 over IPv4|PC02 reaches SRV01 over IPv4|PC03 reaches SRV01 over IPv4");
+    Eq(G(l),"P---");
+
+    // The checked baseline: every line the handout and answer key quote.
+    Eq(string.Join("\n",Warnings(l)),string.Join("\n",
+        "Duplicate IPv4 10.10.10.50 on one broadcast domain: PC02 Ethernet and PRN01 Ethernet.",
+        "PC03 Ethernet: gateway 10.10.10.1 is not a usable address in 10.10.10.16/28.",
+        "Overlapping IPv4 definitions: 10.10.10.0/24 and 10.10.10.16/28. Check masks and whether these networks are meant to be separate."));
+    Eq(First(Run(l,"PC01","ping 10.10.10.50")),"FAIL  PC01: ARP for 10.10.10.50 found duplicate addresses.");
+    Eq(First(Run(l,"PC01","ping 10.10.20.10")),"PASS  SRV01 replied from 10.10.20.10.");
+    Eq(First(Run(l,"PC02","ping 10.10.20.10")),"FAIL  Reply failed: RTR01: ARP for 10.10.10.50 found duplicate addresses.");
+    Eq(Run(l,"PC02","ipconfig").Trim(),"Interface 1  IPv4 10.10.10.50/24  GW 10.10.10.1 | IPv6 /64  GW  | DNS");
+    Eq(Run(l,"PC03","ipconfig").Trim(),"Interface 1  IPv4 10.10.10.23/28  GW 10.10.10.1 | IPv6 /64  GW  | DNS");
+    Eq(First(Run(l,"PC03","ping 10.10.20.10")),"FAIL  PC03 has no usable IPv4 address or route.");
+    Eq(First(Run(l,"PC03","ping 10.10.10.1")),"FAIL  PC03 has no usable IPv4 address or route.");
+    Eq(First(Run(l,"PC03","ping 10.10.10.21")),"PASS  PC01 replied from 10.10.10.21.");   // inside 10.10.10.16/28
+    Eq(First(Run(l,"PC03","ping 10.10.10.50")),"FAIL  PC03 has no usable IPv4 address or route.");   // outside it
+    T(Warnings(l).Count==3);                          // reading the plan and running commands changed nothing it reports
+
+    // Each fix moves one goal; both together pass, clear every warning and survive save/reopen.
+    var a=Persistence.Read(path);FixPc02(a);Eq(G(a),"PPP-");
+    Eq(First(Run(a,"PC01","ping 10.10.10.50")),"PASS  PRN01 replied from 10.10.10.50.");
+    var b=Persistence.Read(path);FixPc03(b);Eq(G(b),"P--P");
+    FixPc02(b);Eq(G(b),"PPPP");Eq(Warnings(b).Count,0);
+    b=Reopen(b);Eq(G(b),"PPPP");Eq(Warnings(b).Count,0);
+    Eq(D(b,"PC02").Network.IPv4,"10.10.10.22");Eq(D(b,"PC03").Network.Prefix4,24);
+
+    // Variants the answer key marks.
+    var v=Persistence.Read(path);D(v,"PC02").Network.IPv4="10.10.10.21";FixPc03(v);     // a new duplicate, with PC01
+    Eq(G(v),"---P");T(Warnings(v).Single().StartsWith("Duplicate IPv4 10.10.10.21 on one broadcast domain: PC01 Ethernet and PC02 Ethernet."));
+    v=Persistence.Read(path);D(v,"PRN01").Network.IPv4="10.10.10.51";FixPc03(v);           // rule broken: printer moved
+    Eq(G(v),"PPPP");Eq(Warnings(v).Count,0);       // Grade cannot see this; the reserved address is checked by hand
+    v=Persistence.Read(path);FixPc02(v);D(v,"PC03").Network.Gateway4="10.10.10.17";       // wrong layer: gateway moved into the /28
+    Eq(G(v),"PPP-");Eq(First(Run(v,"PC03","ping 10.10.20.10")),"FAIL  PC03: ARP for 10.10.10.17 got no reply.");
+    v=Persistence.Read(path);FixPc02(v);D(v,"PC03").Network.Prefix4=16;                   // too wide: SRV01 now looks on-link
+    Eq(G(v),"PPP-");Eq(First(Run(v,"PC03","ping 10.10.20.10")),"FAIL  PC03: ARP for 10.10.20.10 got no reply.");T(Warnings(v).Any(w=>w.StartsWith("Overlapping IPv4 definitions: 10.10.0.0/16 and 10.10.10.0/24.")));
+    v=Persistence.Read(path);D(v,"PC02").Network.IPv4="10.10.10.15";FixPc03(v);           // outside the PC range in the plan
+    Eq(G(v),"PPPP");Eq(Warnings(v).Count,0);       // also hand-marked: .10–.19 is reserved for infrastructure
+
+    // The shipped file is untouched by all of this.
+    Eq(G(Persistence.Read(path)),"P---");
+
+    // The handout starts from a working copy (there is no Save As) and says a No Hints export, not the selector, removes hint text.
+    var handout=File.ReadAllText(RepoFile(Path.Combine("docs","labs","ipv4-duplicate-address-lab.md")));
+    T(handout.Contains("EITS has no **Save As**")&&handout.Contains("open only that copy")&&handout.Contains("**Export without hints**"));
+    Eq(5,Persistence.Read(path).CustomExercise!.Hints.Count);
+    Eq(0,LabBuilder.LearnerCopy(Persistence.Read(path),Persistence.Read(path).CustomExercise!,false).CustomExercise!.Hints.Count);
+}
 static void DnsResultGoal()
 {
     const string Site="intranet.corp.test";
@@ -5022,7 +5328,7 @@ static void LabCatalog()
     // The shipped table: each row's lab file opens as a valid export at the listed start grade.
     var shipped=text[text.IndexOf("## Shipped classroom labs")..text.IndexOf("## Author resources")];
     var rows=shipped.Split('\n').Where(r=>r.StartsWith("| ")&&r.Contains(".eits.json")).ToList();
-    Eq(rows.Count,4);
+    Eq(rows.Count,7);
     var grade=new System.Text.RegularExpressions.Regex(@"\| (\d+) / (\d+) \| (\d+) / (\d+) \|");
     foreach(var row in rows)
     {
@@ -5037,7 +5343,7 @@ static void LabCatalog()
         T(start<goals,$"{file} must open with at least one failing goal");
         // The learner-files column holds no instructor material, and its handouts don't link any.
         var cells=row.Split('|');
-        Eq(link.Matches(cells[3]).Count,1);T(cells[3].Contains("answer-key"),row);
+        Eq(link.Matches(cells[3]).Count,1);T(cells[3].Contains("answer-key")||cells[3].Contains("rubric"),row);
         foreach(var md in link.Matches(cells[2]).Select(m=>m.Groups[1].Value))
         {
             T(!md.Contains("instructor"),md);
@@ -5056,64 +5362,96 @@ static void LabCatalog()
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
 }
-static void CapstoneEvidenceWorksheet()
+static void VlsmPlannerCore()
 {
-    var path=RepoFile(Path.Combine("docs","labs","capstone-failover-worksheet.md"));
-    var text=File.ReadAllText(path);
-    LabState Open()=>Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json")));
-    const string Unsupported="Command or arguments not supported.";
-
-    // Every "DEVICE> command" (PC) and "DEVICE# command" (router) line in the worksheet's text blocks runs on the shipped lab.
-    var lines=System.Text.RegularExpressions.Regex.Matches(text,"```text\n(.*?)```",System.Text.RegularExpressions.RegexOptions.Singleline)
-        .SelectMany(m=>m.Groups[1].Value.Split('\n',StringSplitOptions.RemoveEmptyEntries)).ToList();
-    T(lines.Count>=25,lines.Count.ToString());
-    var lab=Open();
-    var routers=new Dictionary<string,RouterConsole>();
-    var checkedDevices=new HashSet<string>();
-    foreach(var line in lines)
+    VlsmPlan P(string b,params VlsmRequest[] r)=>VlsmPlanner.Plan(b,r);
+    VlsmRequest Lan(string n,int h)=>new(n,h);
+    string Fails(string b,params VlsmRequest[] r){try{VlsmPlanner.Plan(b,r);return "no error";}catch(InvalidOperationException e){return e.Message;}}
+    static uint U(string a)=>a.Split('.').Aggregate(0u,(x,o)=>(x<<8)|uint.Parse(o));
+    static (uint Lo,uint Hi) Range(string cidr){var p=cidr.Split('/');var n=U(p[0]);var size=1L<<(32-int.Parse(p[1]));return (n,(uint)(n+size-1));}
+    // Every subnet and unallocated block is aligned, they never overlap, and together they cover the base exactly.
+    void Covers(VlsmPlan plan)
     {
-        var m=System.Text.RegularExpressions.Regex.Match(line,@"^([A-Z0-9-]+)(>|#)\s+(\S.*)$");
-        T(m.Success,$"not a command line: {line}");
-        var device=lab.Devices.SingleOrDefault(d=>d.Name==m.Groups[1].Value);
-        T(device is not null,$"no device {m.Groups[1].Value}");
-        checkedDevices.Add(device!.Name);
-        var command=m.Groups[3].Value;
-        if(m.Groups[2].Value=="#")
-        {
-            T(device.Kind==DeviceKind.Router,line);
-            if(!routers.TryGetValue(device.Name,out var rc)){rc=routers[device.Name]=new RouterConsole(lab,device);T(rc.Execute("enable").Succeeded);}
-            var result=rc.Execute(command);
-            T(result.Succeeded,$"{line}: {result.Text}");
-        }
-        else
-        {
-            T(device.Kind is DeviceKind.Computer or DeviceKind.Server,line);
-            var output=new LabShell(lab).Run(device,command);
-            T(!output.StartsWith(Unsupported),$"{line}: {output}");
-        }
-    }
-    T(checkedDevices.SetEquals(["BR1-PC01","BR1-RTR","HQ-RTR","HQ-PC01","BR2-PC01","BR2-RTR"]),string.Join(",",checkedDevices));
-    // Sections 4 and 6 name commands for "the router you changed" without saying which: they work on every router.
-    foreach(var r in lab.Devices.Where(d=>d.Kind==DeviceKind.Router).Select(d=>d.Name))
-    {
-        var l=Open();var rc=new RouterConsole(l,l.Devices.Single(d=>d.Name==r));
-        foreach(var c in new[]{"enable","copy running-config startup-config","show startup-config","reload confirm"})
-            T(rc.Execute(c).Succeeded,$"{r}: {c}");
+        var blocks=plan.Subnets.Select(x=>$"{x.Network}/{x.Prefix}").Concat(plan.Unallocated).Select(Range).OrderBy(r=>r.Lo).ToList();
+        var (lo,hi)=Range(plan.Base);
+        Eq(lo,blocks[0].Lo);Eq(hi,blocks[^1].Hi);
+        for(int i=1;i<blocks.Count;i++)Eq((long)blocks[i-1].Hi+1,(long)blocks[i].Lo);
+        foreach(var x in plan.Subnets)Eq(0u,U(x.Network)%(uint)(1L<<(32-x.Prefix)));
     }
 
-    // Links resolve, and the worksheet is learner-safe: no instructor link, no cause, no fix.
-    var dir=Path.GetDirectoryName(path)!;
-    var links=System.Text.RegularExpressions.Regex.Matches(text,@"\]\(([^)#\s]+)(#[^)]*)?\)").Select(m=>m.Groups[1].Value).ToList();
-    T(links.Contains("capstone-failover-ticket.md")&&links.Contains("enterprise-capstone-failover.eits.json"));
-    foreach(var link in links){T(File.Exists(Path.Combine(dir,link)),link);T(!link.Contains("instructor"),link);}
-    T(!text.Contains("passive",StringComparison.OrdinalIgnoreCase)&&!text.Contains("router ospf",StringComparison.OrdinalIgnoreCase));
-    var key=File.ReadAllText(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")));
-    var fix=System.Text.RegularExpressions.Regex.Match(key,"The fix on BR2-RTR:\n\n```text\n(.*?)```",System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value
-        .Split('\n',StringSplitOptions.RemoveEmptyEntries).Where(f=>f is not ("end" or "copy running-config startup-config" or "configure terminal")).ToList();
-    T(fix.Count>=2,string.Join("|",fix));
-    foreach(var f in fix)T(!text.Contains(f,StringComparison.OrdinalIgnoreCase),f);
-    // The ticket links the worksheet, and the worksheet's ground rule matches the ticket's.
-    T(File.ReadAllText(Path.Combine(dir,"capstone-failover-ticket.md")).Contains("](capstone-failover-worksheet.md)"));
+    // The worked example from docs/developer/vlsm-planner.md, row by row.
+    var ex=P("10.20.0.0/22",Lan("Staff",120),Lan("Servers",20),Lan("Guest",50),new VlsmRequest("RTR1-RTR2",2,VlsmKind.PointToPoint),new VlsmRequest("RTR1-ID",1,VlsmKind.HostRoute));
+    Eq("10.20.0.0/22",ex.Base);
+    T(ex.Subnets.Select(x=>$"{x.Name} {x.Network}/{x.Prefix} {x.Mask} {x.FirstUsable}-{x.LastUsable} {x.Gateway??"-"} {x.Broadcast??"-"} {x.Usable} {x.Spare} #{x.Index}").SequenceEqual([
+        "Staff 10.20.0.0/25 255.255.255.128 10.20.0.1-10.20.0.126 10.20.0.1 10.20.0.127 126 6 #0",
+        "Guest 10.20.0.128/26 255.255.255.192 10.20.0.129-10.20.0.190 10.20.0.129 10.20.0.191 62 12 #2",
+        "Servers 10.20.0.192/27 255.255.255.224 10.20.0.193-10.20.0.222 10.20.0.193 10.20.0.223 30 10 #1",
+        "RTR1-RTR2 10.20.0.224/31 255.255.255.254 10.20.0.224-10.20.0.225 - - 2 0 #3",
+        "RTR1-ID 10.20.0.226/32 255.255.255.255 10.20.0.226-10.20.0.226 - - 1 0 #4"]),
+        string.Join("\n",ex.Subnets));
+    T(ex.Unallocated.SequenceEqual(["10.20.0.227/32","10.20.0.228/30","10.20.0.232/29","10.20.0.240/28","10.20.1.0/24","10.20.2.0/23"]),string.Join(" ",ex.Unallocated));
+    Covers(ex);
+
+    // Prefix boundaries for LANs (hosts include gateways): 1-2 → /30 ... 255-510 → /23.
+    foreach(var (hosts,prefix) in new[]{(1,30),(2,30),(3,29),(6,29),(7,28),(14,28),(15,27),(30,27),(31,26),(62,26),(63,25),(126,25),(127,24),(254,24),(255,23),(510,23),(511,22)})
+        Eq(prefix,P("10.0.0.0/8",Lan("X",hosts)).Subnets.Single().Prefix);
+    Eq(8,P("10.0.0.0/8",Lan("X",VlsmPlanner.MaxLanHosts)).Subnets.Single().Prefix);
+    // Base edges: a segment exactly the size of the base; a /31 base holds one point-to-point link; /8 is accepted.
+    var exact=P("192.168.5.0/24",Lan("All",254));Eq("192.168.5.0",exact.Subnets.Single().Network);Eq(0,exact.Unallocated.Count);
+    var p2p=P("172.16.0.0/31",new VlsmRequest("Link",2,VlsmKind.PointToPoint)).Subnets.Single();
+    T(p2p is {Prefix:31,FirstUsable:"172.16.0.0",LastUsable:"172.16.0.1",Gateway:null,Broadcast:null,Usable:2,Spare:0});
+    var hr=P("172.16.0.0/31",new VlsmRequest("Id",1,VlsmKind.HostRoute));
+    Eq(32,hr.Subnets.Single().Prefix);T(hr.Unallocated.SequenceEqual(["172.16.0.1/32"]));
+
+    // Capacity rule, both ways: exactly full succeeds; one block more fails with the first segment that does not fit.
+    var four=Enumerable.Range(1,4).Select(i=>Lan($"L{i}",62)).ToArray();     // 4 × /26 = /24
+    var full=P("10.1.1.0/24",four);Eq(0,full.Unallocated.Count);Covers(full);
+    Eq("The segments need 258 addresses, but 10.1.1.0/24 has 256. The first segment that does not fit is Link (/31).",
+        Fails("10.1.1.0/24",[..four,new VlsmRequest("Link",2,VlsmKind.PointToPoint)]));
+    // Non-overlap and coverage on a fixed corpus (constant seed, generated here, not at run time of the app).
+    var rng=new Random(4646);
+    for(int round=0;round<200;round++)
+    {
+        var reqs=Enumerable.Range(0,rng.Next(1,20)).Select(i=>(i%7) switch{5=>new VlsmRequest($"P{i}",2,VlsmKind.PointToPoint),6=>new VlsmRequest($"H{i}",1,VlsmKind.HostRoute),_=>Lan($"S{i}",rng.Next(1,300))}).ToArray();
+        var total=reqs.Sum(r=>r.Kind switch{VlsmKind.PointToPoint=>2L,VlsmKind.HostRoute=>1L,_=>1L<<(32-Enumerable.Range(0,31).Select(p=>30-p).First(p=>(1L<<(32-p))-2>=r.Hosts))});
+        var msg=Fails("10.64.0.0/21",reqs);
+        if(total<=2048){var plan=P("10.64.0.0/21",reqs);Covers(plan);Eq(reqs.Length,plan.Subnets.Count);T(plan.Subnets.Select(x=>x.Index).Order().SequenceEqual(Enumerable.Range(0,reqs.Length)));}
+        else T(msg.StartsWith("The segments need "+total.ToString("N0",System.Globalization.CultureInfo.InvariantCulture)+" addresses"),msg);
+    }
+
+    // Stable output: same input, same plan; reordering different sizes keeps addresses; equal sizes swap only themselves.
+    var a=P("10.9.0.0/24",Lan("A",100),Lan("B",20),Lan("C",20),Lan("D",5));
+    var again=P("10.9.0.0/24",Lan("A",100),Lan("B",20),Lan("C",20),Lan("D",5));
+    T(a.Subnets.SequenceEqual(again.Subnets)&&a.Unallocated.SequenceEqual(again.Unallocated));
+    var moved=P("10.9.0.0/24",Lan("D",5),Lan("B",20),Lan("A",100),Lan("C",20));
+    string At(VlsmPlan p,string n)=>p.Subnets.Single(x=>x.Name==n).Network;
+    T(new[]{"A","B","C","D"}.All(n=>At(a,n)==At(moved,n)));
+    var swapped=P("10.9.0.0/24",Lan("A",100),Lan("C",20),Lan("B",20),Lan("D",5));
+    T(At(a,"B")==At(swapped,"C")&&At(a,"C")==At(swapped,"B")&&At(a,"A")==At(swapped,"A")&&At(a,"D")==At(swapped,"D"));
+
+    // Failures: one per documented case; never a partial plan (Plan throws before returning anything).
+    Eq("Use an IPv4 block such as 10.20.0.0/22.",Fails("10.20.0.0",Lan("A",1)));
+    foreach(var bad in new[]{"","10.1/16","10.20.0.0/22/1","010.20.0.0/22","10.20.0.256/24","10.20.0.0/x","10.20.0.0/+22","10.20.0.0/022"," /22"})
+        Eq("Use an IPv4 block such as 10.20.0.0/22.",Fails(bad,Lan("A",1)));
+    Eq("Use a base prefix from /8 to /31.",Fails("10.0.0.0/7",Lan("A",1)));
+    Eq("Use a base prefix from /8 to /31.",Fails("10.0.0.0/32",new VlsmRequest("A",1,VlsmKind.HostRoute)));
+    Eq("10.20.1.0/22 has host bits set. Use the network address 10.20.0.0/22.",Fails("10.20.1.0/22",Lan("A",1)));
+    Eq("Add at least one segment.",Fails("10.0.0.0/24"));
+    Eq("Plan at most 64 segments at a time.",Fails("10.0.0.0/8",Enumerable.Range(0,65).Select(i=>Lan($"S{i}",1)).ToArray()));
+    Eq("Name every segment.",Fails("10.0.0.0/24",Lan("  ",1)));
+    Eq("Segment names are 1–40 characters without control characters.",Fails("10.0.0.0/24",Lan(new string('x',41),1)));
+    Eq("Segment names are 1–40 characters without control characters.",Fails("10.0.0.0/24",Lan("a\tb",1)));
+    Eq("Two segments are named staff.",Fails("10.0.0.0/24",Lan("Staff",1),Lan(" staff ",1)));
+    Eq("Staff needs at least one host.",Fails("10.0.0.0/24",Lan("Staff",0)));
+    Eq("Staff can have at most 16,777,214 hosts.",Fails("10.0.0.0/8",Lan("Staff",16_777_215)));
+    Eq("A point-to-point link has exactly two hosts.",Fails("10.0.0.0/24",new VlsmRequest("L",3,VlsmKind.PointToPoint)));
+    Eq("A host route has exactly one host.",Fails("10.0.0.0/24",new VlsmRequest("H",2,VlsmKind.HostRoute)));
+    Eq("X has an unknown segment kind.",Fails("10.0.0.0/24",new VlsmRequest("X",1,(VlsmKind)9)));
+    Eq("Staff needs a /23 (510 usable), larger than the base 10.20.0.0/24.",Fails("10.20.0.0/24",Lan("Staff",300)));
+    Eq("Tiny needs a /30 (2 usable), larger than the base 10.0.0.0/31.",Fails("10.0.0.0/31",Lan("Tiny",1)));
+    // No overflow: 64 maximum-size LANs in a /8 is reported as insufficient space, with exact counts.
+    Eq("The segments need 1,073,741,824 addresses, but 10.0.0.0/8 has 16,777,216. The first segment that does not fit is S1 (/8).",
+        Fails("10.0.0.0/8",Enumerable.Range(0,64).Select(i=>Lan($"S{i}",VlsmPlanner.MaxLanHosts)).ToArray()));
 }
 static void LegacyFaultCorpus()
 {
@@ -5467,6 +5805,65 @@ static string[] RCli(LabState l,Device r,params string[] lines)
     return lines.Select(line=>{var reply=cli.Execute(line);if(!reply.Succeeded)throw new Exception($"{line}: {reply.Text}");return reply.Text;}).ToArray();
 }
 static string RShow(LabState l,Device r,string what)=>RCli(l,r,"enable",what)[1];
+static void CapstoneEvidenceWorksheet()
+{
+    var path=RepoFile(Path.Combine("docs","labs","capstone-failover-worksheet.md"));
+    var text=File.ReadAllText(path);
+    LabState Open()=>Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json")));
+    const string Unsupported="Command or arguments not supported.";
+
+    // Every "DEVICE> command" (PC) and "DEVICE# command" (router) line in the worksheet's text blocks runs on the shipped lab.
+    var lines=System.Text.RegularExpressions.Regex.Matches(text,"```text\n(.*?)```",System.Text.RegularExpressions.RegexOptions.Singleline)
+        .SelectMany(m=>m.Groups[1].Value.Split('\n',StringSplitOptions.RemoveEmptyEntries)).ToList();
+    T(lines.Count>=25,lines.Count.ToString());
+    var lab=Open();
+    var routers=new Dictionary<string,RouterConsole>();
+    var checkedDevices=new HashSet<string>();
+    foreach(var line in lines)
+    {
+        var m=System.Text.RegularExpressions.Regex.Match(line,@"^([A-Z0-9-]+)(>|#)\s+(\S.*)$");
+        T(m.Success,$"not a command line: {line}");
+        var device=lab.Devices.SingleOrDefault(d=>d.Name==m.Groups[1].Value);
+        T(device is not null,$"no device {m.Groups[1].Value}");
+        checkedDevices.Add(device!.Name);
+        var command=m.Groups[3].Value;
+        if(m.Groups[2].Value=="#")
+        {
+            T(device.Kind==DeviceKind.Router,line);
+            if(!routers.TryGetValue(device.Name,out var rc)){rc=routers[device.Name]=new RouterConsole(lab,device);T(rc.Execute("enable").Succeeded);}
+            var result=rc.Execute(command);
+            T(result.Succeeded,$"{line}: {result.Text}");
+        }
+        else
+        {
+            T(device.Kind is DeviceKind.Computer or DeviceKind.Server,line);
+            var output=new LabShell(lab).Run(device,command);
+            T(!output.StartsWith(Unsupported),$"{line}: {output}");
+        }
+    }
+    T(checkedDevices.SetEquals(["BR1-PC01","BR1-RTR","HQ-RTR","HQ-PC01","BR2-PC01","BR2-RTR"]),string.Join(",",checkedDevices));
+    // Sections 4 and 6 name commands for "the router you changed" without saying which: they work on every router.
+    foreach(var r in lab.Devices.Where(d=>d.Kind==DeviceKind.Router).Select(d=>d.Name))
+    {
+        var l=Open();var rc=new RouterConsole(l,l.Devices.Single(d=>d.Name==r));
+        foreach(var c in new[]{"enable","copy running-config startup-config","show startup-config","reload confirm"})
+            T(rc.Execute(c).Succeeded,$"{r}: {c}");
+    }
+
+    // Links resolve, and the worksheet is learner-safe: no instructor link, no cause, no fix.
+    var dir=Path.GetDirectoryName(path)!;
+    var links=System.Text.RegularExpressions.Regex.Matches(text,@"\]\(([^)#\s]+)(#[^)]*)?\)").Select(m=>m.Groups[1].Value).ToList();
+    T(links.Contains("capstone-failover-ticket.md")&&links.Contains("enterprise-capstone-failover.eits.json"));
+    foreach(var link in links){T(File.Exists(Path.Combine(dir,link)),link);T(!link.Contains("instructor"),link);}
+    T(!text.Contains("passive",StringComparison.OrdinalIgnoreCase)&&!text.Contains("router ospf",StringComparison.OrdinalIgnoreCase));
+    var key=File.ReadAllText(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")));
+    var fix=System.Text.RegularExpressions.Regex.Match(key,"The fix on BR2-RTR:\n\n```text\n(.*?)```",System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value
+        .Split('\n',StringSplitOptions.RemoveEmptyEntries).Where(f=>f is not ("end" or "copy running-config startup-config" or "configure terminal")).ToList();
+    T(fix.Count>=2,string.Join("|",fix));
+    foreach(var f in fix)T(!text.Contains(f,StringComparison.OrdinalIgnoreCase),f);
+    // The ticket links the worksheet, and the worksheet's ground rule matches the ticket's.
+    T(File.ReadAllText(Path.Combine(dir,"capstone-failover-ticket.md")).Contains("](capstone-failover-worksheet.md)"));
+}
 static void OspfRoutes()
 {
     var(plain,p1,_,_,_,ppc1,ppc3)=OspfLab(false);

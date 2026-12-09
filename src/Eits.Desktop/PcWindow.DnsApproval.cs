@@ -102,6 +102,13 @@ public partial class PcWindow
         if(PcDnsApproval.Visibility!=Visibility.Visible||Apps.IsEnabled||Taskbar.IsEnabled||
             !PendingDnsSummary.Text.Contains(desired,StringComparison.Ordinal))
             throw new InvalidOperationException("The DNS approval did not isolate and describe the requested change.");
+        static bool Uses(System.Windows.Media.Brush brush, byte r, byte g, byte b)
+            =>brush is System.Windows.Media.SolidColorBrush solid&&solid.Color==System.Windows.Media.Color.FromRgb(r,g,b);
+        if(!Uses(PcDnsApprovalCard.Background,245,248,253)||!Uses(DnsApprovalTitle.Foreground,21,41,66)||
+           !Uses(PendingDnsSummary.Foreground,21,41,66)||
+           DnsApprovalNo.Content is not System.Windows.Controls.TextBlock no||!Uses(no.Foreground,21,41,66)||
+           DnsApprovalYes.Content is not System.Windows.Controls.TextBlock yes||!Uses(yes.Foreground,255,255,255))
+            throw new InvalidOperationException("DNS approval text or a button label lost contrast against its background.");
         Click(DnsApprovalNo);
         if(PcDnsApproval.Visibility!=Visibility.Collapsed||!Apps.IsEnabled||!Taskbar.IsEnabled||
             pc.Network.Dns!=original||SettingsDns.Text!=original||pc.DesktopSessionId!=session||lab.Events.Count!=events)
