@@ -13,9 +13,9 @@ A small IOS-style CLI. Type `?` at any prompt for the commands available in that
 
 | Mode (prompt) | Commands |
 | --- | --- |
-| User `RTR01>` | `enable`, `show ip interface brief`, `show ip route` |
-| Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm` |
-| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `exit`, `end` |
+| User `RTR01>` | `enable`, `show ip interface brief`, `show ip route`, `show clock`, `show ntp status`, `show ntp associations` |
+| Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm`, `clock set <hh:mm:ss> <day> <month> <year>` |
+| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `ntp server <IPv4>`, `no ntp server <IPv4>`, `ntp master [1-15]`, `no ntp master`, `exit`, `end` |
 | Interface `RTR01(config-if)#` | `ip address <IPv4> <mask>`, `no ip address`, `shutdown`, `no shutdown`, `ip helper-address <IPv4>`, `no ip helper-address <IPv4>`, `encapsulation dot1q <VLAN>` (subinterfaces), `exit`, `end` |
 
 Example:
@@ -123,8 +123,25 @@ Use one cable to a switch port that is a trunk for the VLANs. On the router: `in
 ## DHCP relay
 Under the client-facing interface or subinterface: `ip helper-address <DHCP server IPv4>`. One helper per interface. The interface's address (giaddr) chooses the DHCP scope, and the server needs a route back. Walkthrough: [free build D](../tutorials/08-free-build.md#d-dhcp-relay-across-vlans-15-minutes).
 
+## Clock and NTP
+Each lab keeps its own reference time. A new lab starts at 09:00 UTC on Monday 5 January 2026. The lab time runs while the lab is open and is saved with the lab file. Only elapsed time is used: the date never comes from your computer's clock, and time that passes after the last save is not kept. A router starts with the lab time and shows `*` in `show clock` until NTP synchronizes it, as IOS marks a time that is not authoritative.
+
+- `clock set 14:30:00 5 January 2026` (or `March 1 2026`, month first) sets the router's own clock. Years 1993 to 2035 are accepted, as on IOS.
+- `ntp master [stratum]` serves the router's own clock to NTP clients at that stratum (default 8). `ntp server <IPv4>` polls another router, and up to 4 servers are allowed.
+- A client synchronizes to the reachable server with the lowest stratum and runs one stratum below it (RFC 5905). Its `show clock` then follows the master's clock. A server at stratum 15, an unsynchronized server, or a device that does not run NTP never synchronizes a client. A master that reaches a lower-stratum server uses that server instead.
+- Polls take the simulated path in both directions, so interfaces, routes (static or learned by OSPF), static NAT, port security and firewall rules all apply. A firewall must allow `Ntp`, not only ping. `show ntp associations` lists each server, marks the selected one with `*`, and adds an `EITS:` line explaining why a server does not count.
+
+Example: R1 is the master, and R2 reaches it at 10.0.12.1.
+```text
+RTR01(config)# ntp master 3
+RTR02(config)# ntp server 10.0.12.1
+RTR02# show ntp status
+Clock is synchronized, stratum 4, reference is 10.0.12.1
+```
+Simplifications: synchronization is immediate, with no poll interval, delay, offset filtering, peers, broadcast or authentication; times are UTC only; switches, PCs and servers have no NTP; polls do not learn ARP entries. `ntp` settings are part of the running and startup configuration. A clock set by hand is not saved: `reload confirm`, turning the router off and on (**Power on** in the Inspector), or reopening the lab starts it from the lab time again. The main-window event log keeps your computer's time; only router clocks use the lab time.
+
 ## Startup configuration
-`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
+`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, OSPF, static NAT, NTP settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
 
 ## Real Cisco IOS differences
 EITS accepts only the commands above, abbreviations are not supported, and dynamic routing is single-area OSPF only (see [OSPF](#ospf)), NAT is static one-to-one only (see [Static NAT](#static-nat)), and there are no ACLs on routers (use a firewall device).

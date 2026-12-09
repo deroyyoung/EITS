@@ -30,9 +30,9 @@ public sealed class RouterConsole
     });
     public string Help=>mode switch
     {
-        Mode.User => "enable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | ?",
-        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | exit | end | ?",
+        Mode.User => "enable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show clock | show ntp status | show ntp associations | ?",
+        Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show clock | show ntp status | show ntp associations | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | ntp server <IPv4> | no ntp server <IPv4> | ntp master [1-15] | no ntp master | exit | end | ?",
         Mode.Router => "network <address> <wildcard> area 0 | no network <address> <wildcard> area 0 | router-id <A.B.C.D> | no router-id | passive-interface <Gi0/n[.VLAN]> | no passive-interface <Gi0/n[.VLAN]> | interface <Gi0/n[.VLAN]> | exit | end | ?",
         _ => (selected?.Vlan is int vlan ? $"encapsulation dot1q {vlan} | " : "") +
              "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | ip ospf cost <1-65535> | ip ospf hello-interval <1-65535> | ip ospf dead-interval <1-65535> | no ip ospf cost|hello-interval|dead-interval | ip nat inside | ip nat outside | no ip nat inside|outside | shutdown | no shutdown | exit | end | ?"
@@ -426,6 +426,41 @@ public sealed class RouterConsole
         return string.Join("\n",lines);
     }
 
+    string NtpServer(string address,bool remove)
+    {
+        var server=NetworkTime.ValidServer(address)??throw new InvalidOperationException("Enter a unicast IPv4 NTP server address.");
+        var ntp=router.Ntp;
+        if(remove)
+        {
+            if(ntp is null || !ntp.Servers.Remove(server))throw new InvalidOperationException("That NTP server is not configured.");
+            if(ntp.Servers.Count==0 && ntp.Master is null)router.Ntp=null;
+            lab.Log(router.Name,$"Removed NTP server {server}.");
+            return "NTP server removed.";
+        }
+        if(ntp?.Servers.Contains(server)==true)return "NTP server set.";
+        if(ntp?.Servers.Count>=NtpSettings.MaxServers)throw new InvalidOperationException($"A lab router polls up to {NtpSettings.MaxServers} NTP servers.");
+        (router.Ntp??=new()).Servers.Add(server);
+        lab.Log(router.Name,$"Added NTP server {server}.");
+        return "NTP server set.";
+    }
+    string NtpMaster(string? stratum,bool remove)
+    {
+        if(remove)
+        {
+            if(router.Ntp?.Master is null)throw new InvalidOperationException("This router is not an NTP master.");
+            router.Ntp.Master=null;
+            if(router.Ntp.Servers.Count==0)router.Ntp=null;
+            lab.Log(router.Name,"Stopped serving its own clock over NTP.");
+            return "NTP master removed.";
+        }
+        int value=NtpSettings.DefaultMasterStratum;
+        if(stratum is not null && (!int.TryParse(stratum,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out value) || value is <1 or >15))
+            throw new InvalidOperationException("Use an NTP master stratum from 1 to 15.");
+        (router.Ntp??=new()).Master=value;
+        lab.Log(router.Name,$"Serving its own clock over NTP at stratum {value}.");
+        return $"NTP master set at stratum {value}.";
+    }
+
     public Reply Execute(string line)
     {
         try
@@ -453,6 +488,16 @@ public sealed class RouterConsole
                     result=startup.Reload();mode=Mode.User;selected=null;break;
                 case ["show","running-config"] when mode==Mode.Privileged: result=startup.Show(false);break;
                 case ["show","ip","route"] when mode is Mode.User or Mode.Privileged: result=ShowRoutes();break;
+                case ["show","clock"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowClock(router);break;
+                case ["show","ntp","status"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowStatus(router);break;
+                case ["show","ntp","associations"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowAssociations(router);break;
+                case ["clock","set",var time,var first,var second,var year] when mode==Mode.Privileged:
+                    result=new NetworkTime(lab).Set(router,NetworkTime.ParseSet(time,first,second,year));break;
+                case ["ntp","server",var server] when mode==Mode.Configuration: result=NtpServer(server,false);break;
+                case ["no","ntp","server",var server] when mode==Mode.Configuration: result=NtpServer(server,true);break;
+                case ["ntp","master"] when mode==Mode.Configuration: result=NtpMaster(null,false);break;
+                case ["ntp","master",var stratum] when mode==Mode.Configuration: result=NtpMaster(stratum,false);break;
+                case ["no","ntp","master"] when mode==Mode.Configuration: result=NtpMaster(null,true);break;
                 case ["interface",var alias] when mode is Mode.Configuration or Mode.Interface or Mode.Router:
                     selected=FindPort(alias);mode=Mode.Interface;result="";break;
                 case ["encapsulation","dot1q",var vlan] when mode==Mode.Interface:

@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 namespace Eits.Core;
 
 public enum DeviceKind { Router, Switch, Firewall, Server, Computer, Printer }
-public enum Traffic { Icmp, Dns, Dhcp, Directory, Smb, Http, Smtp, Pop3 }
+public enum Traffic { Icmp, Dns, Dhcp, Directory, Smb, Http, Smtp, Pop3, Ntp }
 public record Addressing
 {
     public string IPv4 { get; set; } = "";
@@ -32,7 +32,10 @@ public sealed class Device
     [JsonRequired] public DeviceKind Kind { get; init; }
     public double X { get; set; }
     public double Y { get; set; }
-    public bool Online { get; set; } = true;
+    bool online = true;
+    public bool Online { get => online; set { if (value && !online) Boots++; online = value; } }
+    /// <summary>How many times this device has been powered back on since the lab opened; runtime only.</summary>
+    [JsonIgnore] internal int Boots { get; private set; }
     public Addressing Network { get; set; } = new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DeviceConfig? StartupConfig { get; set; }
@@ -47,6 +50,9 @@ public sealed class Device
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<NatStatic>? NatStatics { get; set; }
     public List<FirewallRule> Rules { get; set; } = [];
+    /// <summary>Router NTP servers and master stratum; null when NTP is not configured.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NtpSettings? Ntp { get; set; }
     public ServerRoles Server { get; set; } = new();
     public string Domain { get; set; } = "";
     [JsonIgnore] public string SignedIn { get; set; } = "";
@@ -132,6 +138,11 @@ public sealed class LabState
     public List<Device> Devices { get; set; } = [];
     public List<Link> Links { get; set; } = [];
     public List<LabEvent> Events { get; set; } = [];
+    /// <summary>The lab reference time when the lab was last saved; see <see cref="LabClock"/>.</summary>
+    public DateTimeOffset LabTime { get => Clock.Saved; set => Clock.Reset(value); }
+    [JsonIgnore] public LabClock Clock { get; } = new();
+    /// <summary>How far each router's own clock (from clock set) is from the lab time; runtime only, like an unsaved clock.</summary>
+    [JsonIgnore] internal Dictionary<Guid, (TimeSpan Offset, int Boot)> ClockOffsets { get; } = [];
     /// <summary>Lab-local help desk queue; omitted from the file until the first ticket is opened.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<LabTicket>? Tickets { get; set; }
