@@ -27,6 +27,7 @@ Start at the top and work down. Each page says what it covers in its first lines
 See the [tutorial index](tutorials/README.md). Every guided lab has a walkthrough with expected results and a "how this works on real Windows" section.
 
 ## Instructors
+- [Classroom lab catalog](instructor/lab-catalog.md): every shipped lab with its grade at start, time, prerequisites, handouts and answer key. Not for learners.
 - [Tutorial 12 instructor answer key](instructor/12-small-office-routing-answer-key.md): marking guide, grading limits, and reset instructions.
 
 ## 4. Developers
@@ -34,6 +35,10 @@ See the [tutorial index](tutorials/README.md). Every guided lab has a walkthroug
 - [Architecture](developer/architecture.md)
 - [Contributing and branch rules](developer/contributing.md)
 - [Update verification foundation](developer/update-verification.md)
+- [Design: DNS-result Lab Builder goal](developer/dns-result-goal.md)
+- [Release version audit](developer/release-version-audit.md)
+- [.NET 10 migration rehearsal](developer/net10-migration-rehearsal.md)
+- [Release notes conventions](developer/release-notes.md)
 - [Development tracker](PROGRESS.md)
 
 ## About these docs
