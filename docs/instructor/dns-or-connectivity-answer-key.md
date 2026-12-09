@@ -18,6 +18,7 @@ Every output quoted here was produced by EITS from the lab file, using only beha
 | Browser by name | `DNS: No unique simulated DNS server at that address.` | `DNS: The configured DNS server is unreachable.` |
 | Browser `http://10.10.20.40` | `HTTP 200 OK • WEB01 (10.10.20.40)` | `Network: HR-PC01: ARP for 10.10.30.254 got no reply.` |
 | `nslookup intranet.corp.test` | `ERROR: No unique simulated DNS server at that address.` | `ERROR: The configured DNS server is unreachable.` |
+| `nslookup intranet.corp.test 10.10.20.10` | `intranet.corp.test → 10.10.20.40` | `ERROR: DNS server 10.10.20.10 is unreachable.` |
 | `ipconfig` | `… GW 10.10.10.1 … DNS 10.10.20.11` | `… GW 10.10.30.254 … DNS 10.10.20.10` |
 | `ping <gateway>` | `ping 10.10.10.1` passes | `ping 10.10.30.254` fails, but `ping 10.10.30.1` passes: the real gateway is on-link, but the PC isn't using it |
 | `ping 10.10.20.10` | `PASS` | `FAIL …` with `ARP for 10.10.30.254 got no reply` |
@@ -54,8 +55,8 @@ Lab Builder goals only test IP reachability. There is no DNS goal. **Fixing HR a
 | --- | --- | --- | --- |
 | **Both fixed** | 3 / 3 | Both browsers load by name | 10 |
 | HR fixed only | 3 / 3 | ACC-PC01 still `DNS: No unique simulated DNS server at that address.` | Lose item 3; item 1 depends on the table |
-| ACC's DNS pointed at WEB01 (10.10.20.40) | unchanged | Still `No unique simulated DNS server at that address.`: WEB01 isn't a DNS server | Item 3 scores 0 |
-| HR's DNS server changed instead of the gateway | 1 / 3 | Wrong layer; with DNS `10.10.20.40` the error becomes `No unique simulated DNS server …` | Items 1 and 4 score 0 |
+| ACC's DNS pointed at WEB01 (10.10.20.40) | unchanged | `DNS: WEB01 has the DNS server address 10.10.20.40 but is not running DNS.` | Item 3 scores 0 |
+| HR's DNS server changed instead of the gateway | 1 / 3 | Wrong layer; with DNS `10.10.20.40` the error becomes `DNS: WEB01 has the DNS server address 10.10.20.40 but is not running DNS.` | Items 1 and 4 score 0 |
 
 ## Resetting
 
