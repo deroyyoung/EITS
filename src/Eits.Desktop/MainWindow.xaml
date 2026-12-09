@@ -128,6 +128,8 @@
               <!-- Hook for the first-run tour (branch tofu/first-run-tour). See MainWindow.TourHook.cs. -->
               <MenuItem x:Name="ShowTourMenuItem" Header="Show _tour again" Click="ShowTourClick"/>
               <MenuItem Header="_Keyboard shortcuts" Click="ShortcutsClick"/>
+              <Separator/>
+              <MenuItem x:Name="AboutMenuItem" Header="_About EITS" Click="AboutClick"/>
             </MenuItem>
           </Menu>
         </StackPanel>
