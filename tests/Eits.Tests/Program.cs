@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("LACP lab: passive/passive fault, bundle and connectivity before, during and after a member failure, saved and variants",LacpMemberFailureLab),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
     ("capstone failover key: solved, unsaved, carrier, static-route, wrong-place and over-correction variants grade as documented, with the by-hand evidence that separates them",EnterpriseCapstoneGrading),
@@ -3881,6 +3882,109 @@ static void DnsOrConnectivityLab()
     Repaired(Reopen(l));
 }
 
+static void LacpMemberFailureLab()
+{
+    var path=RepoFile(Path.Combine("docs","labs","lacp-member-failure.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    string Ping(LabState lab,string pc)=>new LabShell(lab).Run(D(lab,pc),"ping 10.10.10.10").Split('\n')[0].TrimEnd();
+    string Sw(LabState lab,string sw,params string[] lines)
+    {
+        var console=new SwitchConsole(lab,D(lab,sw));string last="";
+        foreach(var line in new[]{"enable","configure terminal"}.Concat(lines).Concat(["end"]))
+        {
+            var r=console.Execute(line);
+            T(r.Succeeded,$"{sw}: {line}: {r.Text}");if(line!="end")last=r.Text;
+        }
+        return last;
+    }
+    string Show(LabState lab,string sw,string what)
+    {
+        var console=new SwitchConsole(lab,D(lab,sw));T(console.Execute("enable").Succeeded);
+        var r=console.Execute(what);T(r.Succeeded,what);return r.Text;
+    }
+    string Summary(LabState lab,string sw)=>Show(lab,sw,"show etherchannel summary").Split('\n')[^1];
+    string[] Detail(LabState lab,string sw)=>Show(lab,sw,"show etherchannel detail").Split('\n');
+    string[] StpPorts(LabState lab,string sw)=>Show(lab,sw,"show spanning-tree").Split('\n')
+        .Where(x=>x.StartsWith("Po1 ")||x.StartsWith("Gi1/0/1 ")||x.StartsWith("Gi1/0/2 ")).Select(x=>x.TrimEnd()).ToArray();
+    void Fix(LabState lab)=>Sw(lab,"ACC-SW02","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group",
+        "interface Gi1/0/1","channel-group 1 mode active","interface Gi1/0/2","channel-group 1 mode active");
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-lacplab-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    const string Passive="suspended: both ends are LACP passive, so neither starts negotiation";
+
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:2,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    Eq(G(l),"--");
+
+    // Before: both ends passive, so the bundle never forms and nothing crosses the uplink.
+    foreach(var sw in new[]{"CORE-SW01","ACC-SW02"})
+    {
+        Eq(Summary(l,sw),"1      Po1(SD)       LACP      0 Gb/s    Gi1/0/1(s) Gi1/0/2(s)");
+        Eq(Detail(l,sw)[1],"  Gi1/0/1  "+Passive);Eq(Detail(l,sw)[2],"  Gi1/0/2  "+Passive);
+        Eq(string.Join("|",StpPorts(l,sw)),"Gi1/0/1     Disb DIS 20000     128.1    P2p|Gi1/0/2     Disb DIS 20000     128.2    P2p");
+    }
+    Eq(Detail(l,"ACC-SW02")[0],"Port-channel1  LACP passive  down  partner CORE-SW01 Po1  capacity 0 Gb/s");
+    Eq(Ping(l,"PC01"),"FAIL  PC01: ARP for 10.10.10.10 got no reply.");
+    Eq(Ping(l,"PC02"),"FAIL  PC02: ARP for 10.10.10.10 got no reply.");
+    // Changing one member alone is refused: the group's mode is shared.
+    var one=new SwitchConsole(l,D(l,"ACC-SW02"));
+    foreach(var x in new[]{"enable","configure terminal","interface Gi1/0/1"})T(one.Execute(x).Succeeded);
+    var refused=one.Execute("channel-group 1 mode active");
+    T(!refused.Succeeded);Eq(refused.Text,"Port-channel1 uses LACP passive. Every member port needs the same mode.");
+
+    // Fixed: ACC-SW02 active, a 2 Gb/s bundle, one spanning-tree port, traffic over Po1.
+    var f=Persistence.Read(path);Fix(f);Eq(G(f),"PP");
+    foreach(var sw in new[]{"CORE-SW01","ACC-SW02"})Eq(Summary(f,sw),"1      Po1(SU)       LACP      2 Gb/s    Gi1/0/1(P) Gi1/0/2(P)");
+    Eq(Detail(f,"ACC-SW02")[0],"Port-channel1  LACP active  up  partner CORE-SW01 Po1  capacity 2 Gb/s");
+    Eq(Detail(f,"CORE-SW01")[0],"Port-channel1  LACP passive  up  partner ACC-SW02 Po1  capacity 2 Gb/s");
+    Eq(string.Join("|",StpPorts(f,"ACC-SW02")),"Po1         Root FWD 10000     128.1    P2p");
+    Eq(Ping(f,"PC01"),"PASS  SRV01 replied from 10.10.10.10.");
+    T(new LabShell(f).Run(D(f,"PC01"),"ping 10.10.10.10").Contains("CORE-SW01 [VLAN 1, Po1]"));
+    var save=new SwitchConsole(f,D(f,"ACC-SW02"));T(save.Execute("enable").Succeeded);T(save.Execute("copy running-config startup-config").Succeeded);
+
+    // During: either member down leaves the bundle up at 1 Gb/s, cost 20000, and both PCs still reach SRV01.
+    foreach(var (down,up,flags) in new[]{("Gi1/0/1","Gi1/0/2","Gi1/0/1(D) Gi1/0/2(P)"),("Gi1/0/2","Gi1/0/1","Gi1/0/1(P) Gi1/0/2(D)")})
+    {
+        Sw(f,"ACC-SW02","interface "+down,"shutdown");
+        foreach(var sw in new[]{"CORE-SW01","ACC-SW02"})Eq(Summary(f,sw),"1      Po1(SU)       LACP      1 Gb/s    "+flags);
+        T(Detail(f,"ACC-SW02").Contains($"  {down}  down")&&Detail(f,"ACC-SW02").Contains($"  {up}  bundled"));
+        T(StpPorts(f,"ACC-SW02").Contains("Po1         Root FWD 20000     128.1    P2p"));
+        Eq(G(f),"PP");Eq(Ping(f,"PC01"),"PASS  SRV01 replied from 10.10.10.10.");Eq(Ping(f,"PC02"),"PASS  SRV01 replied from 10.10.10.10.");
+        Sw(f,"ACC-SW02","interface "+down,"no shutdown");
+    }
+    // After: both members back, 2 Gb/s, cost 10000.
+    foreach(var sw in new[]{"CORE-SW01","ACC-SW02"})Eq(Summary(f,sw),"1      Po1(SU)       LACP      2 Gb/s    Gi1/0/1(P) Gi1/0/2(P)");
+    Eq(string.Join("|",StpPorts(f,"ACC-SW02")),"Po1         Root FWD 10000     128.1    P2p");
+    // Both members down at once takes the port-channel down.
+    Sw(f,"ACC-SW02","interface Gi1/0/1","shutdown","interface Gi1/0/2","shutdown");
+    Eq(Summary(f,"ACC-SW02"),"1      Po1(SD)       LACP      0 Gb/s    Gi1/0/1(D) Gi1/0/2(D)");Eq(G(f),"--");
+    Sw(f,"ACC-SW02","interface Gi1/0/1","no shutdown","interface Gi1/0/2","no shutdown");Eq(G(f),"PP");
+    // Saved before the drill, so a reload and a reopen keep the bundle.
+    var rl=new SwitchConsole(f,D(f,"ACC-SW02"));T(rl.Execute("enable").Succeeded);T(rl.Execute("reload confirm").Succeeded);
+    Eq(Summary(f,"ACC-SW02"),"1      Po1(SU)       LACP      2 Gb/s    Gi1/0/1(P) Gi1/0/2(P)");
+    f=Reopen(f);Eq(G(f),"PP");Eq(Summary(f,"ACC-SW02"),"1      Po1(SU)       LACP      2 Gb/s    Gi1/0/1(P) Gi1/0/2(P)");
+
+    // Variants the rubric marks.
+    var v=Persistence.Read(path);Fix(v);                                  // fixed, not saved: reload brings the fault back
+    var r2=new SwitchConsole(v,D(v,"ACC-SW02"));T(r2.Execute("enable").Succeeded);T(r2.Execute("reload confirm").Succeeded);Eq(G(v),"--");
+    v=Persistence.Read(path);Fix(v);Sw(v,"ACC-SW02","interface Gi1/0/2","shutdown");                 // left a member shut
+    Eq(G(v),"PP");Eq(Summary(v,"ACC-SW02"),"1      Po1(SU)       LACP      1 Gb/s    Gi1/0/1(P) Gi1/0/2(D)");
+    v=Persistence.Read(path);Sw(v,"ACC-SW02","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group");   // no bundle at all
+    Eq(G(v),"--");Eq(Show(v,"ACC-SW02","show etherchannel summary"),"No port-channels. Use channel-group <1-64> mode active|passive|on on ports that connect two switches.");
+    Eq(Detail(v,"CORE-SW01")[1],"  Gi1/0/1  suspended: ACC-SW02's port is not in a channel group");   // CORE-SW01 still expects a bundle
+    v=Persistence.Read(path);Sw(v,"ACC-SW02","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group",
+        "interface Gi1/0/1","channel-group 1 mode on","interface Gi1/0/2","channel-group 1 mode on");      // static on facing LACP
+    Eq(G(v),"--");Eq(Detail(v,"ACC-SW02")[1],"  Gi1/0/1  suspended: mode mismatch: static on here, LACP passive on CORE-SW01");
+    v=Persistence.Read(path);Sw(v,"CORE-SW01","interface Gi1/0/1","no channel-group","interface Gi1/0/2","no channel-group",
+        "interface Gi1/0/1","channel-group 1 mode active","interface Gi1/0/2","channel-group 1 mode active"); // fixed on the wrong switch
+    Eq(G(v),"PP");Eq(Detail(v,"CORE-SW01")[0],"Port-channel1  LACP active  up  partner ACC-SW02 Po1  capacity 2 Gb/s");
+
+    Eq(G(Persistence.Read(path)),"--");
+}
 static void SmallOfficeStarterLab()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";
