@@ -258,7 +258,10 @@ public partial class ServerWindow : Window
         RefreshScopeRows(scopeFields);
         RefreshFileTools();
         EnableDns.IsEnabled=server.Online&&!roles.DnsEnabled;
-        AddRecord.IsEnabled=server.Online&&roles.DnsEnabled;
+        var dnsAvailable=server.Online&&roles.DnsEnabled;
+        NewHost.IsEnabled=AddRecord.IsEnabled=dnsAvailable;
+        if(!dnsAvailable&&NewHostDialog.Visibility==Visibility.Visible)
+            CloseNewHost(false);
         ApplyScope.IsEnabled=RunButton.IsEnabled=Command.IsEnabled=server.Online;
     }
 
@@ -280,8 +283,48 @@ public partial class ServerWindow : Window
     {
         if(!server.Server.DnsEnabled)Apply(()=>services.DnsEnable(server),"DNS enabled.");
     }
-    void AddRecordClick(object sender,RoutedEventArgs e)=>
-        Apply(()=>services.DnsAdd(server,RecordName.Text.Trim(),RecordAddress.Text.Trim()),"DNS record added.");
+    void NewHostClick(object sender,RoutedEventArgs e)
+    {
+        if(!NewHost.IsEnabled||NewHostDialog.Visibility==Visibility.Visible)return;
+        RecordName.Clear();RecordAddress.Clear();RecordType.SelectedIndex=0;
+        NewHostFeedback.Text="";
+        DnsManagerContent.IsEnabled=false;
+        NewHostDialog.Visibility=Visibility.Visible;
+        RecordName.Focus();
+    }
+    void CloseNewHost(bool restoreFocus)
+    {
+        NewHostDialog.Visibility=Visibility.Collapsed;
+        NewHostFeedback.Text="";
+        DnsManagerContent.IsEnabled=true;
+        if(restoreFocus)NewHost.Focus();
+    }
+    void NewHostCancelClick(object sender,RoutedEventArgs e)=>CloseNewHost(true);
+    void NewHostKey(object sender,KeyEventArgs e)
+    {
+        if(e.Key!=Key.Escape||RecordType.IsDropDownOpen)return;
+        CloseNewHost(true);e.Handled=true;
+    }
+    void AddRecordClick(object sender,RoutedEventArgs e)
+    {
+        if(!AddRecord.IsEnabled||NewHostDialog.Visibility!=Visibility.Visible)return;
+        var kind=(RecordType.SelectedItem as ComboBoxItem)?.Content as string ?? "A";
+        var address=RecordAddress.Text.Trim();
+        if(!WindowsServices.HostAddressMatches(kind,address))
+        {
+            NewHostFeedback.Text=kind=="AAAA"?"An AAAA record needs an IPv6 address.":"An A record needs an IPv4 address.";
+            RecordAddress.Focus();
+            return;
+        }
+        var saved=false;
+        Apply(()=>{
+            services.DnsAdd(server,RecordName.Text.Trim(),address);
+            saved=true;
+        },"DNS record added.");
+        if(saved)CloseNewHost(true);
+        else if(AccessDenied.Visibility==Visibility.Visible)CloseNewHost(false);
+        else NewHostFeedback.Text=Feedback.Text;
+    }
     void ApplyScopeClick(object sender,RoutedEventArgs e)
     {
         if(!server.Online)return;
@@ -505,7 +548,30 @@ public partial class ServerWindow : Window
         if(WorkspaceTabs.SelectedItem!=DnsTab)
             throw new InvalidOperationException("Start did not open DNS Manager.");
         Click(EnableDns);
-        RecordName.Text="workspace.corp.test";RecordAddress.Text=server.Network.IPv4;Click(AddRecord);
+        Click(NewHost);
+        if(NewHostDialog.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("New Host did not open.");
+        RecordType.SelectedIndex=1;
+        RecordName.Text="workspace.corp.test";RecordAddress.Text=server.Network.IPv4;
+        var hosts=server.Server.Records.Count;
+        Click(AddRecord);
+        if(server.Server.Records.Count!=hosts||!NewHostFeedback.Text.Contains("AAAA",StringComparison.Ordinal))
+            throw new InvalidOperationException("An AAAA host accepted an IPv4 address.");
+        RecordType.SelectedIndex=0;Click(AddRecord);
+        if(NewHostDialog.Visibility!=Visibility.Collapsed||!server.Server.Records.Any(r=>r.Name=="workspace.corp.test"&&r.Address==server.Network.IPv4))
+            throw new InvalidOperationException("DNS Manager did not add the A record and close New Host.");
+        Click(NewHost);
+        RecordName.Text="cancelled.corp.test";RecordAddress.Text="2001:db8::1";RecordType.SelectedIndex=1;
+        Click(CancelNewHost);
+        if(NewHostDialog.Visibility!=Visibility.Collapsed||server.Server.Records.Count!=hosts+1)
+            throw new InvalidOperationException("Cancelling New Host changed the DNS records.");
+        Click(NewHost);
+        if(RecordName.Text.Length!=0||RecordAddress.Text.Length!=0||RecordType.SelectedIndex!=0)
+            throw new InvalidOperationException("New Host kept a cancelled draft.");
+        RecordName.Text="ipv6.corp.test";RecordAddress.Text="2001:db8::1";RecordType.SelectedIndex=1;
+        Click(AddRecord);
+        if(NewHostDialog.Visibility!=Visibility.Collapsed||!server.Server.Records.Any(r=>r.Name=="ipv6.corp.test"&&r.Address=="2001:db8::1"))
+            throw new InvalidOperationException("DNS Manager did not add the AAAA record.");
         WorkspaceTabs.SelectedItem=ConsoleTab;
         Command.Text="Get-DnsServerResourceRecord";Click(RunButton);
         if(!Transcript.Text.Contains("workspace.corp.test",StringComparison.Ordinal) || !DnsRecords.Text.Contains("workspace.corp.test",StringComparison.Ordinal))
@@ -576,6 +642,8 @@ public partial class ServerWindow : Window
             if(!DnsStatus.Text.Contains(server.Network.IPv4,StringComparison.Ordinal)||
                !DnsStatus.Text.Contains("cannot edit DNS",StringComparison.Ordinal))
                 throw new InvalidOperationException("Server DNS did not show the IPv4 address and the current permission.");
+            WorkspaceTabs.SelectedItem=DnsTab;
+            Click(NewHost);
             RecordName.Text="denied.corp.test";RecordAddress.Text="10.77.30.50";
             Click(AddRecord);
             if(server.Server.Records.Count!=records||Feedback.Text!=WindowsRights.ServerDnsRefusal

@@ -48,6 +48,7 @@ var tests = new (string Name,Action Test)[] {
     ("Server Manager tiers and UAC: administrators allowed, standard users denied, member servers ask their controller",ServerManagerElevationTiers),
     ("an MMC refusal is the Core message and changes nothing",MmcRefusalIsTheCoreMessage),
     ("ADUC: Domain Admins and the local administrator manage users and groups; standard and Dns Admins sign-ins change nothing",AducRightsMatrix),
+    ("a host record type has to match the address family",HostRecordTypeMatchesAddress),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
     ("IPv4 and IPv6 parsing, subnet masks, boundaries",Ip),
@@ -2269,6 +2270,15 @@ static void MmcRefusalIsTheCoreMessage()
     Eq(users,UserList(dc));
     Eq("ERROR: "+WindowsRights.ServerDnsRefusal,new LabShell(lab).Run(dc,"dns add blocked.corp.test 10.1.0.50"));
     Eq(records,RecordList(dc));
+}
+static void HostRecordTypeMatchesAddress()
+{
+    T(WindowsServices.HostAddressMatches("A","10.1.0.10"));
+    T(!WindowsServices.HostAddressMatches("A","2001:db8::10"));
+    T(WindowsServices.HostAddressMatches("AAAA","2001:db8::10"));
+    T(!WindowsServices.HostAddressMatches("AAAA","10.1.0.10"));
+    T(!WindowsServices.HostAddressMatches("A","not-an-address"));
+    T(!WindowsServices.HostAddressMatches("CNAME","10.1.0.10"));
 }
 static void LocalSignInEndsDomainSession()
 {
