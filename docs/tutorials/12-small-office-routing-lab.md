@@ -1,6 +1,8 @@
 # Tutorial 12: Small-office routing lab — failed link, OSPF recovery and static NAT
 
 **Open it:** click **New** (free build). There is no built-in lab file and no **Grade** objectives. Use the [grading checklist](#grading-checklist) at the end.
+**In the app:** See **Help → Tutorials → Small-office routing: repair a link and verify static NAT** for the offline walkthrough.
+
 **Time:** 45 minutes. **Before this:** [Tutorial 01](01-routing-lab.md) (gateways and router CLI) and [free build A–C](08-free-build.md). Reference: [Routers → OSPF](../user-guide/routers.md#ospf), [Routers → Static NAT](../user-guide/routers.md#static-nat) and [tracert](../user-guide/troubleshooting-tools.md#tracert).
 
 You build a small office with three routers in a triangle running OSPF, plus an internet handoff on the edge router.

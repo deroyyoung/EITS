@@ -1731,7 +1731,7 @@ static void StudyHelp()
 {
     var docs=StudyCatalog.Search(StudySection.Documentation,"");
     var tutorials=StudyCatalog.Search(StudySection.Tutorials,"");
-    T(docs.Count>=10 && tutorials.Count==15);
+    T(docs.Count>=10 && tutorials.Count==16);
     Eq("First steps: add a PC and ping it",tutorials[0].Title);
     Eq("Routing lab: repair the branch link",tutorials[1].Title);
     Eq(FirstRunTour.LaunchLabTitle,tutorials[0].Title);
@@ -1742,6 +1742,14 @@ static void StudyHelp()
     Eq("Save a lab and reopen it",StudyCatalog.Search(StudySection.Tutorials,"save REOPEN").Single().Title);
     Eq("Troubleshoot DHCP relay across VLANs",StudyCatalog.Search(StudySection.Tutorials,"giaddr").Single().Title);
     Eq("First steps: add a PC and ping it",StudyCatalog.Search(StudySection.Tutorials,"beginner").Single().Title);
+    var smallOffice=StudyCatalog.Search(StudySection.Tutorials,"OSPF NAT tracert").Single();
+    Eq("Small-office routing: repair a link and verify static NAT",smallOffice.Title);
+    T(smallOffice.Support.Contains("free build",StringComparison.Ordinal));
+    T(smallOffice.Body.Contains("Grade does not score it",StringComparison.Ordinal));
+    T(smallOffice.Body.Contains("[110/3] via 10.0.23.1",StringComparison.Ordinal));
+    T(smallOffice.Body.Contains("unmapped PC fails",StringComparison.Ordinal));
+    foreach(var protocol in new[]{"OSPF","NAT"})
+        T(docs.Single(x=>x.Title==protocol).Support.StartsWith("Supported:",StringComparison.Ordinal));
     Eq(0,StudyCatalog.Search(StudySection.Tutorials,"BGP").Count);
     T(StudyCatalog.Search(StudySection.Documentation,"BGP").Single().Support.StartsWith("Study only:",StringComparison.Ordinal));
     foreach(var bad in new[]{"file:///tmp/doc", "https://learn.microsoft.com.evil.test/", "https://attacker@learn.microsoft.com/",

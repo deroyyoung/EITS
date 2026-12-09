@@ -1100,7 +1100,11 @@ public partial class MainWindow : Window
         try { documentation.Smoke("CIDR default gateway","IPv4 subnets and CIDR",true); }
         finally { documentation.Close(); }
         var tutorials=new StudyWindow(StudySection.Tutorials);
-        try { tutorials.Smoke("save reopen","Save a lab and reopen it",false); }
+        try
+        {
+            tutorials.Smoke("save reopen","Save a lab and reopen it",false);
+            tutorials.Smoke("OSPF NAT tracert","Small-office routing: repair a link and verify static NAT",false);
+        }
         finally { tutorials.Close(); }
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);
