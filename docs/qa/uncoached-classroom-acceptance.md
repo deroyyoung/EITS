@@ -16,7 +16,7 @@ Print or paste only this box for the learner. Do not add the observer checks, th
 >
 > You may use anything inside EITS, including its **Help** menu, and the published guides. Please don't ask anyone for help while you work. If you get stuck, say out loud what you are looking for and keep going in whatever way you choose. You can stop at any time.
 >
-> Nothing you do in EITS can affect this computer or any network.
+> The network inside EITS is simulated: it never contacts real computers or networks. Installing EITS and saving a lab do create files on this computer.
 
 ## First Steps: what is already verified on `main`
 

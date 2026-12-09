@@ -10,7 +10,7 @@ Fill it in on the release record or the release PR, not in this file: the commit
 
 | # | Evidence | How to get it | Owner | Status | Evidence link |
 | --- | --- | --- | --- | --- | --- |
-| E1 | **Exact source commit** (40 characters) | `git rev-parse HEAD` and `git status --porcelain --untracked-files=no` (must be empty) in the checkout the Windows workflow built | Release owner | Not recorded | |
+| E1 | **Exact source commit** (40 characters) | In a fresh checkout, before building: `git rev-parse HEAD`, and `git status --porcelain --untracked-files=all` must print nothing. Untracked files count, because they can become build inputs. Record the same for the checkout the Windows workflow built. | Release owner | Not recorded | |
 | E2 | **Product version** | `dotnet msbuild src/Eits.Desktop -getProperty:Version` at E1. On `main` today it reads `0.1.0`; 1.0 needs a separate, reviewed version change. | Release owner | Not recorded | |
 | E3 | **Version consistency** | `python3 scripts/check-release-version.py` at E1 (all checks pass) | Release owner | Not recorded | |
 | E4 | **Assembly identity** | `EITS.dll` *Product version* equals `<version>+<E1>` (release notes section 5, check 4) | Windows tester | Not recorded | |
@@ -21,13 +21,13 @@ Fill it in on the release record or the release PR, not in this file: the commit
 
 ## 2. Supported Windows
 
-The docs claim Windows 10 or 11, 64-bit, per-user install, with .NET 10 included. The installer's minimum check is `AtLeastWin10`. A claim is only supported once a row below records it.
+The install guide describes Windows 10 or 11, 64-bit, per-user, with .NET 10 included, and the installer's minimum check is `AtLeastWin10`. That is what the installer allows, not evidence of support. A platform is supported only once a row below records it; a missing row is never turned into a support claim.
 
 | # | Platform | Evidence needed | Status | Evidence link |
 | --- | --- | --- | --- | --- |
 | W1 | Windows 11 x64, 100% scale | Clean-profile install, first launch, First Steps, uninstall, from E7's installer | Not recorded | |
 | W2 | Windows 11 x64, 150% scale | Same as W1, reopening the app after the scale change | Not recorded | |
-| W3 | Windows 10 x64 | Same as W1. If nobody runs it, the release notes must stop claiming Windows 10 or say it is untested. | Not recorded | |
+| W3 | Windows 10 x64 | Same as W1. Until this is Recorded, the release notes say Windows 10 is untested and don't list it as supported. | Not recorded | |
 | W4 | Standard (non-admin) account | Install and run without elevation | Not recorded | |
 | W5 | Unsupported platforms | Note what happens on 32-bit or Arm64 Windows, or record "not tested" | Not recorded | |
 
@@ -79,5 +79,8 @@ The pre-checks on the uncoached page show that the First Steps text matches `mai
 | Accepted by | |
 | Date | |
 | Rows not Recorded, and why that is acceptable | |
-| Tag created after acceptance | Not recorded |
-| Publication | Not recorded (separate approval) |
+| Deroy's release approval (separate from this checklist) | Not recorded |
+| Tag created after that approval | Not recorded |
+| Publication or distribution after that approval | Not recorded |
+
+Completing this checklist is not approval. Nobody tags, publishes or distributes 1.0, including to a classroom, without Deroy's separate, explicit approval.
