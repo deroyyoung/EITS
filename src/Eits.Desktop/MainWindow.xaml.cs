@@ -976,8 +976,9 @@ public partial class MainWindow : Window
         if(!Status.Text.Contains("valid PNG file",StringComparison.Ordinal))
             throw new InvalidOperationException("A malformed PNG did not report an import error.");
         Guard(()=>Persistence.Decode("{\"SchemaVersion\":9}"),showDialog:false);
-        if(!Status.Text.Contains("Unsupported lab version",StringComparison.Ordinal))
-            throw new InvalidOperationException("An invalid lab did not report a load error.");
+        if(!Status.Text.Contains("newer version of EITS (lab schema 9)",StringComparison.Ordinal) ||
+           !Status.Text.Contains("the file was not changed",StringComparison.Ordinal))
+            throw new InvalidOperationException("A future lab did not report the version and safe refusal.");
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");
         Workbench.SelectedItem=ConsoleTab;

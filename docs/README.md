@@ -39,6 +39,7 @@ See the [tutorial index](tutorials/README.md). Every guided lab has a walkthroug
 - [Release version audit](developer/release-version-audit.md)
 - [.NET 10 migration rehearsal](developer/net10-migration-rehearsal.md)
 - [Release notes conventions](developer/release-notes.md)
+- [Installer upgrade acceptance checklist](qa/installer-upgrade-acceptance.md)
 - [Development tracker](PROGRESS.md)
 
 ## About these docs
