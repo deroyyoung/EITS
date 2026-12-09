@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("VLAN trunk lab: mode and allowed-list faults, every quoted output, save/reload/reopen and variants",VlanTrunkLab),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
     ("capstone failover key: solved, unsaved, carrier, static-route, wrong-place and over-correction variants grade as documented, with the by-hand evidence that separates them",EnterpriseCapstoneGrading),
@@ -3881,6 +3882,93 @@ static void DnsOrConnectivityLab()
     Repaired(Reopen(l));
 }
 
+static void VlanTrunkLab()
+{
+    var path=RepoFile(Path.Combine("docs","labs","vlan-trunk-floor-switch.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    string Ping(LabState lab,string pc,string ip)=>new LabShell(lab).Run(D(lab,pc),"ping "+ip).Split('\n')[0].TrimEnd();
+    string Sw(LabState lab,string sw,params string[] lines)
+    {
+        var console=new SwitchConsole(lab,D(lab,sw));string last="";
+        foreach(var line in new[]{"enable"}.Concat(lines)){var r=console.Execute(line);T(r.Succeeded,$"{sw}: {line}: {r.Text}");last=r.Text;}
+        return last;
+    }
+    string Conf(LabState lab,string sw,string port,params string[] lines)=>
+        Sw(lab,sw,new[]{"configure terminal","interface "+port}.Concat(lines).Concat(["end"]).ToArray());
+    void FixSw01(LabState lab)=>Conf(lab,"SW01","Gi1/0/2","switchport trunk allowed vlan 10,20");
+    void FixSw02(LabState lab)=>Conf(lab,"SW02","Gi1/0/1","switchport trunk allowed vlan add 20");
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-trunklab-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:5,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0);
+    Eq(string.Join("|",LabBuilder.Grade(l,l.CustomExercise!).Select(g=>g.Label)),
+        "STAFF-PC01 reaches RTR01 over IPv4|STAFF-PC01 reaches STAFF-PC02 over IPv4|STAFF-PC02 reaches RTR01 over IPv4|LAB-PC01 reaches RTR01 over IPv4|STAFF-PC01 reaches LAB-PC01 over IPv4");
+    Eq(G(l),"P----");
+
+    // Every learner output the handout and key quote, verified in the simulator.
+    Eq(Sw(l,"SW01","show interfaces status"),string.Join("\n",
+        "Port      Status         Vlan          Mode    Peer",
+        "Gi1/0/1   connected      trunk         trunk   RTR01",
+        "Gi1/0/2   connected      10            access  SW02",
+        "Gi1/0/3   connected      10            access  STAFF-PC01"));
+    Eq(Sw(l,"SW02","show interfaces status"),string.Join("\n",
+        "Port      Status         Vlan          Mode    Peer",
+        "Gi1/0/1   connected      trunk         trunk   SW01",
+        "Gi1/0/2   connected      10            access  STAFF-PC02",
+        "Gi1/0/3   connected      20            access  LAB-PC01"));
+    Eq(Sw(l,"SW01","show interfaces trunk"),"Port      Status         Allowed VLANs\nGi1/0/1   trunking       10,20");
+    Eq(Sw(l,"SW02","show interfaces trunk"),"Port      Status         Allowed VLANs\nGi1/0/1   trunking       10");
+    Eq(Sw(l,"SW02","show vlan brief"),string.Join("\n",
+        "VLAN  Access ports                      Trunks carrying it",
+        "1     -                                 -",
+        "10    Gi1/0/2                           Gi1/0/1",
+        "20    Gi1/0/3                           -"));
+    Eq(Ping(l,"STAFF-PC01","10.10.10.1"),"PASS  RTR01 replied from 10.10.10.1.");
+    Eq(Ping(l,"STAFF-PC01","10.10.10.21"),"FAIL  STAFF-PC01: ARP for 10.10.10.21 got no reply.");
+    Eq(Ping(l,"STAFF-PC02","10.10.10.1"),"FAIL  STAFF-PC02: ARP for 10.10.10.1 got no reply.");
+    Eq(Ping(l,"LAB-PC01","10.10.20.1"),"FAIL  LAB-PC01: ARP for 10.10.20.1 got no reply.");
+    Eq(Ping(l,"STAFF-PC01","10.10.20.21"),"FAIL  RTR01: ARP for 10.10.20.21 got no reply.");
+
+    // The second fault hides behind the first: fixing SW01 brings VLAN 10 back but not VLAN 20.
+    var a=Persistence.Read(path);FixSw01(a);Eq(G(a),"PPP--");
+    Eq(Ping(a,"STAFF-PC02","10.10.10.1"),"PASS  RTR01 replied from 10.10.10.1.");
+    Eq(Ping(a,"LAB-PC01","10.10.20.1"),"FAIL  LAB-PC01: ARP for 10.10.20.1 got no reply.");
+    Eq(Sw(a,"SW01","show interfaces trunk"),"Port      Status         Allowed VLANs\nGi1/0/1   trunking       10,20\nGi1/0/2   trunking       10,20");
+    // Fixing only SW02 changes nothing visible: SW01 still drops every tagged frame on its access port.
+    var b=Persistence.Read(path);FixSw02(b);Eq(G(b),"P----");
+    FixSw01(b);Eq(G(b),"PPPPP");
+    Eq(Ping(b,"LAB-PC01","10.10.20.1"),"PASS  RTR01 replied from 10.10.20.1.");
+    Eq(Ping(b,"STAFF-PC01","10.10.20.21"),"PASS  LAB-PC01 replied from 10.10.20.21.");
+    Eq(Sw(b,"SW02","show vlan brief"),string.Join("\n",
+        "VLAN  Access ports                      Trunks carrying it",
+        "1     -                                 -",
+        "10    Gi1/0/2                           Gi1/0/1",
+        "20    Gi1/0/3                           Gi1/0/1"));
+
+    // Saved: survives reload and reopen. Unsaved: reload brings both faults back.
+    Sw(b,"SW01","copy running-config startup-config");Sw(b,"SW02","copy running-config startup-config");
+    Sw(b,"SW01","reload confirm");Sw(b,"SW02","reload confirm");Eq(G(b),"PPPPP");
+    b=Reopen(b);Eq(G(b),"PPPPP");
+    var u=Persistence.Read(path);FixSw01(u);FixSw02(u);Eq(G(u),"PPPPP");
+    Sw(u,"SW01","reload confirm");Sw(u,"SW02","reload confirm");Eq(G(u),"P----");
+
+    // Variants the key marks.
+    var v=Persistence.Read(path);Conf(v,"SW02","Gi1/0/1","switchport mode access","switchport access vlan 10");   // both ends access 10
+    Eq(G(v),"PPP--");Eq(Sw(v,"SW02","show interfaces trunk"),"No trunk ports. Use switchport trunk allowed vlan <list> on a port to make it a trunk.");
+    v=Persistence.Read(path);Conf(v,"SW01","Gi1/0/2","switchport trunk allowed vlan 10");FixSw02(v);                // SW01 trunk too narrow
+    Eq(G(v),"PPP--");
+    v=Persistence.Read(path);Conf(v,"SW01","Gi1/0/2","switchport trunk allowed vlan 10,20,30");
+    Conf(v,"SW02","Gi1/0/1","switchport trunk allowed vlan 10,20,30");Eq(G(v),"PPPPP");                                 // extra VLAN: passes, noted by hand
+    v=Persistence.Read(path);FixSw01(v);Conf(v,"SW02","Gi1/0/3","switchport access vlan 10");                           // moved the Lab PC instead
+    Eq(G(v),"PPP--");Eq(Ping(v,"LAB-PC01","10.10.20.1"),"FAIL  LAB-PC01: ARP for 10.10.20.1 got no reply.");
+
+    Eq(G(Persistence.Read(path)),"P----");
+}
 static void SmallOfficeStarterLab()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";
