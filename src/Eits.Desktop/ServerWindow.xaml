@@ -169,21 +169,23 @@
           <Border x:Name="PermissionDialog" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16"
                   MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center"
                   PreviewKeyDown="ShareDialogKey" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Share and NTFS permissions">
-            <StackPanel>
-              <TextBlock Text="Share and NTFS permissions" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
-              <TextBlock Text="Read has to be allowed on both lists before a client can open the share." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{StaticResource Muted}"/>
-              <TextBlock Text="Share"/>
-              <ComboBox x:Name="PermissionShare" Margin="0,4,0,6" AutomationProperties.Name="Share to edit"/>
-              <TextBlock Text="User or group"/>
-              <TextBox x:Name="SharePrincipal" MaxLength="64" Margin="0,4,0,6" AutomationProperties.Name="Share user or group"/>
-              <CheckBox x:Name="AllowRead" IsChecked="True" Content="Allow Read (clear to deny)" Foreground="{StaticResource Text}" Margin="0,3,0,8"/>
-              <WrapPanel>
-                <Button x:Name="SaveShareRead" Content="Set Share permission" Click="SaveShareReadClick" Margin="0,0,8,0"/>
-                <Button x:Name="SaveNtfsRead" Content="Set NTFS permission" Click="SaveNtfsReadClick"/>
-              </WrapPanel>
-              <TextBlock x:Name="SharePermissionFeedback" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
-              <Button x:Name="ClosePermissions" Content="Close" Click="ClosePermissionDialogClick" HorizontalAlignment="Right" Margin="0,10,0,0"/>
-            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <StackPanel>
+                <TextBlock Text="Share and NTFS permissions" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="Read has to be allowed on both lists before a client can open the share." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{StaticResource Muted}"/>
+                <TextBlock Text="Share"/>
+                <ComboBox x:Name="PermissionShare" Margin="0,4,0,6" AutomationProperties.Name="Share to edit"/>
+                <TextBlock Text="User or group"/>
+                <TextBox x:Name="SharePrincipal" MaxLength="64" Margin="0,4,0,6" AutomationProperties.Name="Share user or group"/>
+                <CheckBox x:Name="AllowRead" IsChecked="True" Content="Allow Read (clear to deny)" Foreground="{StaticResource Text}" Margin="0,3,0,8"/>
+                <WrapPanel>
+                  <Button x:Name="SaveShareRead" Content="Set Share permission" Click="SaveShareReadClick" Margin="0,0,8,0"/>
+                  <Button x:Name="SaveNtfsRead" Content="Set NTFS permission" Click="SaveNtfsReadClick"/>
+                </WrapPanel>
+                <TextBlock x:Name="SharePermissionFeedback" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+                <Button x:Name="ClosePermissions" Content="Close" Click="ClosePermissionDialogClick" HorizontalAlignment="Right" Margin="0,10,0,0"/>
+              </StackPanel>
+            </ScrollViewer>
           </Border>
         </Grid>
       </TabItem>
