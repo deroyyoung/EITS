@@ -125,6 +125,23 @@ class AnswerKeyIdentity(unittest.TestCase):
         code, found = self.audit_copy(lambda d: (d / "alpha-answer-key.md").rename(d / "alpha-notes.md"))
         self.assertIn(("companion", "docs/labs/alpha.eits.json", "no instructor answer key (docs/instructor/*-answer-key.md or *-rubric.md) links this lab file or its handout"), found)
 
+    def key_text(self, body):
+        def change(instructor):
+            (instructor / "alpha-answer-key.md").write_text("# Alpha answer key\n\n" + body + "\n\n## Marking\n\nFull marks.\n", encoding="utf-8")
+        return self.audit_copy(change)
+
+    def test_unused_definitions_do_not_link_the_key(self):
+        code, found = self.key_text("For the alpha lab.\n\n[lab]: ../labs/alpha.eits.json\n[handout]: ../labs/alpha-lab.md")
+        self.assertEqual((code, found), (1, {("companion", "docs/labs/alpha.eits.json", "no instructor answer key (docs/instructor/*-answer-key.md or *-rubric.md) links this lab file or its handout")}))
+
+    def test_used_references_link_the_key(self):
+        for body in ("For [the alpha lab][lab].\n\n[lab]: ../labs/alpha.eits.json",       # full
+                     "For [Handout][].\n\n[handout]: ../labs/alpha-lab.md",                # collapsed, label case differs
+                     "For the [handout].\n\n[handout]: <../labs/alpha-lab.md> \"Alpha\"",  # shortcut
+                     "For [the lab][lab].\n\n[lab]:\n   ../labs/alpha.eits.json\n   \"title\""):  # multiline definition
+            with self.subTest(body=body):
+                self.assertEqual(self.key_text(body), (0, set()))
+
     def test_rubric_name_counts_as_a_key(self):
         def to_rubric(instructor):
             (instructor / "alpha-answer-key.md").rename(instructor / "alpha-rubric.md")
@@ -141,15 +158,51 @@ class ReferenceLinks(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         return path
 
-    def test_definitions_and_html_are_links(self):
+    def test_html_links_and_unused_definitions(self):
+        # Definitions nothing uses are not links; HTML attributes are.
         path = self.page('[a]: one.md\n  [B c]: <two words.md> "title"\n<a href="three.md">x</a> <img src="four.png">\n'
                          '```\n[x]: fenced.md\n```\n')
-        self.assertEqual([t for _, t in audit.links(path)], ["one.md", "two words.md", "three.md", "four.png"])
+        self.assertEqual([t for _, t in audit.links(path)], ["three.md", "four.png"])
+
+    def test_references_resolve_on_use(self):
+        path = self.page("Intro.\n[full][a] and [B   C][] and [shortcut] and [unknown] and [inline](z.md)\n"
+                         "![img][a] `[code][a]`\n\n[a]: one.md\n[b c]: <two words.md>\n[shortcut]: three.md\n[A]: ignored.md\n")
+        self.assertEqual(audit.links(path), [(2, "z.md"), (2, "one.md"), (2, "two words.md"), (2, "three.md"), (3, "one.md")])
+
+    def test_multiline_definitions(self):
+        # The target may sit alone on the next line; a title after it is ignored.
+        path = self.page("[x][next] [y][angle] [z][gap]\n\n[next]:\n  next.md\n[angle]:\n<a b.md> 'title'\n[gap]:\n\nnot-a-target.md\n")
+        self.assertEqual(audit.links(path), [(1, "next.md"), (1, "a b.md")])
+        self.assertEqual(audit.undefined_references(path), [(1, "gap")])
+
+    def test_unsupported_definition_syntax_is_not_counted(self):
+        # A label spanning lines, or a definition indented four spaces (a code block), is not a definition.
+        path = self.page("[x][two lines] [y][indented]\n\n[two\nlines]: two.md\n    [indented]: four.md\n")
+        self.assertEqual(audit.links(path), [])
+        self.assertEqual(audit.undefined_references(path), [(1, "two lines"), (1, "indented")])
 
     def test_undefined_references(self):
         path = self.page("[x][a] [y][Missing] [b c][] [shortcut] [inline](z.md) `[q][r]`\n\n[a]: 1.md\n[B  C]: 2.md\n")
         self.assertEqual(audit.undefined_references(path), [(1, "Missing")])
 
+
+class SeparationReferences(unittest.TestCase):
+    """A learner handout breaks separation only when it uses a reference into docs/instructor."""
+
+    def audit_handout(self, extra):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            shutil.copytree(FIXTURES / "clean", repo)
+            page = repo / "docs" / "labs" / "alpha-lab.md"
+            page.write_text(page.read_text(encoding="utf-8") + extra, encoding="utf-8")
+            return findings(repo, "--author-only", "base.eits.json")
+
+    def test_unused_instructor_definition_is_not_a_violation(self):
+        self.assertEqual(self.audit_handout("[key]: ../instructor/alpha-answer-key.md\n"), (0, set()))
+
+    def test_used_instructor_reference_is_a_violation(self):
+        code, found = self.audit_handout("\nAsk for [the key][key].\n\n[key]: ../instructor/alpha-answer-key.md\n")
+        self.assertEqual((code, found), (1, {("separation", "docs/labs/alpha-lab.md", "learner handout links instructor material: ../instructor/alpha-answer-key.md")}))
 
 class Slugs(unittest.TestCase):
     def test_github_style_anchors(self):

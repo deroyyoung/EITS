@@ -18,10 +18,21 @@ Checks, under a repository root:
     ``docs/**/*.md`` points to a file or folder that exists and, for ``#anchor``
     links into Markdown, to a heading that exists. Links are inline
     ``[text](target)``, images, reference definitions ``[label]: target``, and
-    HTML ``href``/``src`` attributes. A full or collapsed reference
-    (``[text][label]``, ``[label][]``) whose label has no definition on the
-    page is reported. Every kind also counts for the companion and separation
-    checks.
+    HTML ``href``/``src`` attributes, and reference links. Every kind also
+    counts for the companion and separation checks.
+
+Reference links are resolved on use, as Markdown renders them. A full
+``[text][label]``, collapsed ``[label][]`` or shortcut ``[label]`` reference
+counts as a link to its definition's target, on the line where it is used. A
+definition ``[label]: target`` that nothing uses is not a link: it neither
+satisfies a companion check nor breaks answer separation. Labels match without
+case or repeated spaces, and the first definition of a label wins. A full or
+collapsed reference with no definition on the page is reported; an unmatched
+shortcut ``[label]`` is plain text. Supported definition syntax: up to three
+spaces of indent, the label on one line, and the target either after the colon
+or alone on the next line (``<target>`` or a bare target); a title, if any, is
+ignored. Not supported, and not counted: a label that spans lines, and
+definitions inside block quotes or list items indented by four or more spaces.
 
 The tool only reads files. It never writes, deletes, runs EITS or opens a
 network connection. Exit status: 0 = clean, 1 = findings, 2 = usage error.
@@ -41,7 +52,9 @@ IMAGE = re.compile(r"!\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:name|id)=\"([^\"]+)\"", re.IGNORECASE)
 INLINE_CODE = re.compile(r"`[^`]*`")
-REF_DEF = re.compile(r"^ {0,3}\[((?:[^\]\\]|\\.)+)\]:\s*(?:<([^>]*)>|(\S+))")
+REF_DEF = re.compile(r"^ {0,3}\[((?:[^\]\\]|\\.)+)\]:[ \t]*(?:<([^>]*)>|(\S+))?")
+DEF_TARGET = re.compile(r"^[ \t]*(?:<([^>]*)>|(\S+))")
+SHORTCUT = re.compile(r"(?<![\]\\])\[((?:[^\]\\]|\\.)+)\](?![\[(:])")
 REF_USE = re.compile(r"(?<![\]\\])\[((?:[^\]\\]|\\.)+)\]\[((?:[^\]\\]|\\.)*)\]")
 HTML_LINK = re.compile(r"<(?:a|img|link|source)\b[^>]*?\s(?:href|src)\s*=\s*[\"']([^\"']+)[\"']", re.IGNORECASE)
 KEY_NAME = re.compile(r".+-(answer-key|rubric)\.md$", re.IGNORECASE)
@@ -103,32 +116,61 @@ def label(text: str) -> str:
     return " ".join(text.split()).casefold()
 
 
+def definitions(lines: list[tuple[int, str]]) -> tuple[dict[str, str], set[int]]:
+    """Reference definitions on a page: label -> target (first wins), and the line numbers they occupy."""
+    defs: dict[str, str] = {}
+    used_lines: set[int] = set()
+    for i, (number, line) in enumerate(lines):
+        if number in used_lines or not (m := REF_DEF.match(line)):
+            continue
+        target = m.group(2) if m.group(2) is not None else m.group(3)
+        lines_taken = {number}
+        if target is None:
+            # The target may sit alone on the next line.
+            if i + 1 < len(lines) and lines[i + 1][0] == number + 1 and (t := DEF_TARGET.match(lines[i + 1][1])):
+                target = t.group(1) if t.group(1) is not None else t.group(2)
+                lines_taken.add(number + 1)
+            else:
+                continue
+        used_lines |= lines_taken
+        defs.setdefault(label(m.group(1)), target)
+    return defs, used_lines
+
+
+def references(path: Path) -> list[tuple[int, str, str | None]]:
+    """Reference uses on a page: (line, label, target or None when undefined). Unmatched shortcuts are text."""
+    lines = strip_code(path.read_text(encoding="utf-8"))
+    defs, def_lines = definitions(lines)
+    out = []
+    for number, line in lines:
+        if number in def_lines:
+            continue
+        for rx in (LINK, IMAGE):
+            line = rx.sub(lambda m: " " * len(m.group(0)), line)
+        def full(m):
+            name = m.group(2) if m.group(2).strip() else m.group(1)
+            out.append((number, name, defs.get(label(name))))
+            return " " * len(m.group(0))
+        line = REF_USE.sub(full, line)
+        for m in SHORTCUT.finditer(line):
+            if (target := defs.get(label(m.group(1)))) is not None:
+                out.append((number, m.group(1), target))
+    return sorted(out, key=lambda r: r[0])
+
+
 def links(path: Path) -> list[tuple[int, str]]:
-    """Every link target on a page: inline, image, reference definition and HTML."""
+    """Every link target on a page: inline, image, HTML, and reference links resolved on use."""
     out = []
     for number, line in strip_code(path.read_text(encoding="utf-8")):
-        d = REF_DEF.match(line)
-        if d:
-            out.append((number, d.group(2) if d.group(2) is not None else d.group(3)))
-            continue
         for rx in (LINK, IMAGE, HTML_LINK):
             out.extend((number, m.group(1)) for m in rx.finditer(line))
-    return out
+    out.extend((number, target) for number, _, target in references(path) if target is not None)
+    return sorted(out, key=lambda r: r[0])
 
 
 def undefined_references(path: Path) -> list[tuple[int, str]]:
     """Full and collapsed references whose label has no definition on the page."""
-    lines = strip_code(path.read_text(encoding="utf-8"))
-    defined = {label(m.group(1)) for _, line in lines if (m := REF_DEF.match(line))}
-    out = []
-    for number, line in lines:
-        if REF_DEF.match(line):
-            continue
-        for m in REF_USE.finditer(line):
-            name = m.group(2) if m.group(2).strip() else m.group(1)
-            if label(name) not in defined:
-                out.append((number, name))
-    return out
+    return [(number, name) for number, name, target in references(path) if target is None]
 
 
 def is_external(target: str) -> bool:
