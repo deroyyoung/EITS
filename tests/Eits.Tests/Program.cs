@@ -5829,7 +5829,7 @@ static void QaCleanProfileFixtures()
     Eq(string.Join(",",expected.Keys.Order(StringComparer.Ordinal)),string.Join(",",Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal)));
     foreach(var (file,hash) in expected)Eq(hash,Hash(Path.Combine(dir,file)));
     Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
-    string Ping(LabState lab,string pc,string ip)=>new LabShell(lab).Run(D(lab,pc),$"ping {ip}").Split('\n')[0];
+    string Ping(LabState lab,string pc,string ip)=>Lf(new LabShell(lab).Run(D(lab,pc),$"ping {ip}")).Split('\n')[0];
     LabState Open(string file)
     {
         var path=Path.Combine(dir,file);var original=File.ReadAllText(path);
