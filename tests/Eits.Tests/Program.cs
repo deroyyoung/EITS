@@ -90,6 +90,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
@@ -3411,6 +3412,73 @@ static string RepoFile(string relative)
         if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,relative);
     throw new FileNotFoundException("EITS.sln not found above the test binary.",relative);
 }
+static void EnterpriseCapstoneBaseline()
+{
+    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-baseline.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string[] Grades(LabState lab)=>LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>(g.Pass?"PASS ":"TODO ")+g.Label).ToArray();
+    var solved=new[]{"PASS HQ-PC01 reaches HQ-SRV01 over IPv4","PASS BR1-PC01 reaches HQ-SRV01 over IPv4","PASS BR2-PC01 reaches HQ-SRV01 over IPv4","PASS BR1-PC01 reaches BR2-PC01 over IPv4"};
+
+    // An authored, healthy baseline: valid goals, all passing, no event history, every cable up.
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:4} c&&LabBuilder.Valid(c)&&l.Events.Count==0&&l.Links.Count==10&&l.Links.All(k=>k.Enabled));
+    T(Grades(l).SequenceEqual(solved),string.Join("\n",Grades(l)));
+    // Because every goal passes, it is an author file, not a learner copy.
+    try{LabBuilder.LearnerCopy(l,l.CustomExercise!,false);T(false,"learner copy of a solved lab");}catch(InvalidOperationException e){T(e.Message.StartsWith("All goals already pass"));}
+
+    // OSPF triangle: each router has two FULL neighbors and learns the other sites by the direct link.
+    foreach(var (r,ids) in new[]{("HQ-RTR",new[]{"2.2.2.2","3.3.3.3"}),("BR1-RTR",new[]{"1.1.1.1","3.3.3.3"}),("BR2-RTR",new[]{"1.1.1.1","2.2.2.2"})})
+    {
+        var nbr=RShow(l,D(l,r),"show ip ospf neighbor");
+        T(ids.All(i=>nbr.Contains(i))&&nbr.Split("FULL").Length==3,r+"\n"+nbr);
+    }
+    var hq=RShow(l,D(l,"HQ-RTR"),"show ip route");
+    T(hq.Contains("O  10.20.10.0/24 [110/2] via 10.255.0.2, Gi0/1")&&hq.Contains("O  10.30.10.0/24 [110/2] via 10.255.0.6, Gi0/2"),hq);
+    var b1=RShow(l,D(l,"BR1-RTR"),"show ip route");
+    T(b1.Contains("O  10.10.20.0/24 [110/2] via 10.255.0.1, Gi0/0")&&b1.Contains("O  10.30.10.0/24 [110/2] via 10.255.0.10, Gi0/1"),b1);
+    var b2=RShow(l,D(l,"BR2-RTR"),"show ip route");
+    T(b2.Contains("O  10.10.20.0/24 [110/2] via 10.255.0.5, Gi0/0")&&b2.Contains("O  10.20.10.0/24 [110/2] via 10.255.0.9, Gi0/1"),b2);
+
+    // Each site's PC has a lease from its own relayed scope, with its own gateway and HQ DNS, and resolves the intranet name.
+    void Site(LabState lab)
+    {
+        var sh=new LabShell(lab);
+        foreach(var (pc,net) in new[]{("HQ-PC01","10.10.10."),("BR1-PC01","10.20.10."),("BR2-PC01","10.30.10.")})
+        {
+            var n=D(lab,pc).Network;
+            var leased=D(lab,"HQ-SRV01").Server.DhcpScopes.Any(x=>x.Leases.TryGetValue(D(lab,pc).Id,out var ip)&&ip==n.IPv4);
+            T(leased&&n.IPv4.StartsWith(net)&&n.Gateway4==net+"1"&&n.Dns=="10.10.20.10",pc+" "+n.IPv4+" "+n.Gateway4);
+            T(sh.Run(D(lab,pc),"ping 10.10.20.10").StartsWith("PASS"),pc);
+            T(sh.Run(D(lab,pc),"nslookup intranet.corp.test").Contains("10.10.20.10"),pc);
+        }
+        T(sh.Run(D(lab,"BR1-PC01"),"ping "+D(lab,"BR2-PC01").Network.IPv4).StartsWith("PASS"));
+        T(sh.Run(D(lab,"BR2-PC01"),"ping "+D(lab,"HQ-PC01").Network.IPv4).StartsWith("PASS"));
+        // Branch-to-branch traffic uses the BR1-BR2 link, not a hairpin through HQ.
+        var tr=sh.Run(D(lab,"BR1-PC01"),"tracert "+D(lab,"BR2-PC01").Network.IPv4);
+        T(tr.Contains("10.20.10.1")&&tr.Contains("10.255.0.10")&&!tr.Contains("10.255.0.1\r")&&!tr.Contains("10.255.0.1\n"),tr);
+    }
+    Site(l);
+    // A renewal still comes from the right relayed scope.
+    var renew=new LabShell(l).Run(D(l,"BR2-PC01"),"ipconfig /renew");
+    T(D(l,"BR2-PC01").Network.IPv4.StartsWith("10.30.10."),renew);
+
+    // Save and reopen: same grades, routes and services; a second save is byte-stable.
+    var tmp=Path.Combine(Path.GetTempPath(),$"eits-capstone-{Guid.NewGuid():N}.json");
+    try
+    {
+        Persistence.Write(tmp,l);
+        var once=File.ReadAllText(tmp);
+        var back=Persistence.Read(tmp);
+        // Reopened and saved again before any command runs, the file is unchanged.
+        Persistence.Write(tmp,back);
+        T(File.ReadAllText(tmp)==once);
+        T(Grades(back).SequenceEqual(solved));
+        Site(back);
+        T(RShow(back,D(back,"BR1-RTR"),"show ip route")==RShow(l,D(l,"BR1-RTR"),"show ip route"));
+    }
+    finally{File.Delete(tmp);}
+}
+
 static void SmallOfficeStarterLab()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";

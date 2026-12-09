@@ -5,8 +5,35 @@ Ready-made lab files you can load with **Open** in EITS. They are only in this r
 | File | Tutorial | Starts at | Grade |
 | --- | --- | --- | --- |
 | [small-office-routing-starter.eits.json](small-office-routing-starter.eits.json) | [12: Small-office routing](../tutorials/12-small-office-routing-lab.md#starter-lab-skip-the-build) | Part C, with the RTR01–RTR03 cable disconnected and no NAT yet | 2 Lab Builder goals: 1 / 2 at the start, 2 / 2 when solved. The rest of the checklist is marked by hand. |
+| [enterprise-capstone-baseline.eits.json](enterprise-capstone-baseline.eits.json) | Enterprise capstone (no tutorial yet) | A healthy HQ and two branches. Nothing is broken. | 4 Lab Builder goals, all passing. This is an author file, not a learner export. |
 
 Each file was exported with **Lab Builder → Export with hints** from a topology built with the tutorial's commands. Learners choose **No Hints** or **Guided**. The test `Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal` loads the file and checks the fault, save and reopen, the grade before and after the fix, and the grader's limits.
+
+## Enterprise capstone baseline
+
+The capstone baseline is the known-good network that later capstone tickets start from. It uses only features already in EITS, and every goal passes when it opens. Lab Builder will not export a learner copy until an author introduces a fault.
+
+| Site | Devices | Networks |
+| --- | --- | --- |
+| HQ | HQ-RTR, HQ-SW, HQ-SRV01, HQ-PC01 | Users VLAN 10: 10.10.10.0/24 (gateway .1). Servers VLAN 20: 10.10.20.0/24. HQ-RTR routes both on Gi0/0 subinterfaces. |
+| Branch 1 | BR1-RTR, BR1-SW, BR1-PC01 | 10.20.10.0/24 (gateway .1) |
+| Branch 2 | BR2-RTR, BR2-SW, BR2-PC01 | 10.30.10.0/24 (gateway .1) |
+| WAN | OSPF area 0 triangle | HQ–BR1 10.255.0.0/30, HQ–BR2 10.255.0.4/30, BR1–BR2 10.255.0.8/30. Router IDs 1.1.1.1, 2.2.2.2 and 3.3.3.3. LAN interfaces are passive. |
+
+HQ-SRV01 (10.10.20.10) is the DNS and DHCP server for all three sites. It has one scope per site (.100–.149), and each LAN gateway has `ip helper-address 10.10.20.10`. DNS has `hq-srv01.corp.test` and `intranet.corp.test`. Each PC has a DHCP lease from its own site's scope.
+
+Record a baseline before you change anything:
+
+```text
+HQ-PC01>  ipconfig /all
+BR1-PC01> ping 10.10.20.10
+BR1-PC01> nslookup intranet.corp.test
+BR1-PC01> tracert <BR2-PC01 address>
+HQ-RTR#   show ip ospf neighbor
+HQ-RTR#   show ip route
+```
+
+Each router should show two FULL neighbors, and each site should reach the other two directly over its own WAN link. Branch-to-branch traffic does not pass through HQ. The test `enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen` checks all of this, including save and reopen.
 
 If you edit a file, re-export it from Lab Builder rather than hand-editing the JSON, and run the tests.
 
