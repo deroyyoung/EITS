@@ -137,9 +137,26 @@ public sealed partial class WindowsServices
         var node=net.Interfaces(client).Single();
         var neighbors=net.Neighbors(node).ToArray();
         var trace=new List<string> {$"{client.Name}: DHCPDISCOVER broadcast on the local segment."};
-        var options=new List<(Device Server,DhcpScope Scope,bool Relayed)>();
+        var options=new List<(Device Server,DhcpScope Scope,bool Relayed,IReadOnlyList<NetworkEngine.FrameStep> Path)>();
         var errors=new List<string>();
-        void Offer(Device srv,NetworkEngine.Interface anchor)
+        var snooping=new DhcpSnooping(lab);
+        // A snooping switch drops a server's offer that enters it on an untrusted port, so that server never offers.
+        // The reply's own path is used: an EtherChannel picks its member from the sender's MAC, not the client's.
+        // A reply that cannot reach the client at all is no offer either, so nothing is leased or learned.
+        bool Snooped(NetworkEngine.Interface sender)
+        {
+            var reply=net.Neighbors(sender).FirstOrDefault(n=>n.Interface.Device==client&&n.Interface.Cable==node.Cable);
+            if(reply is null)
+            {
+                var lost=$"{sender.Device.Name}: the DHCP reply cannot reach {client.Name} on the local segment.";
+                trace.Add(lost);errors.Add(lost);
+                return true;
+            }
+            if(snooping.DropOnReply(sender.Device,reply.Path) is not { } dropped)return false;
+            trace.Add(dropped);errors.Add(dropped);
+            return true;
+        }
+        void Offer(Device srv,NetworkEngine.Interface anchor,IReadOnlyList<NetworkEngine.FrameStep> path)
         {
             if(!TryNumber(anchor.Address.IPv4,out var anchorIp))
             {
@@ -157,10 +174,10 @@ public sealed partial class WindowsServices
                 errors.Add($"{srv.Name}: no matching DHCP scope for {anchor.Address.IPv4}.");
                 return;
             }
-            if(!options.Any(x=>x.Server==srv&&x.Scope==scope))options.Add((srv,scope,anchor.Device!=srv));
+            if(!options.Any(x=>x.Server==srv&&x.Scope==scope))options.Add((srv,scope,anchor.Device!=srv,path));
         }
         foreach(var h in neighbors.Where(n=>n.Interface.Device.Kind==DeviceKind.Server&&n.Interface.Device.Server.DhcpScopes.Any()))
-            Offer(h.Interface.Device,h.Interface);
+            if(!Snooped(h.Interface))Offer(h.Interface.Device,h.Interface,h.Path);
 
         foreach(var h in neighbors.Where(n=>n.Interface.Device.Kind==DeviceKind.Router&&n.Interface.Address.DhcpHelper is not null))
         {
@@ -176,13 +193,13 @@ public sealed partial class WindowsServices
             trace.Add($"{name}: relay forwards to {helper} (giaddr {relay.Address.IPv4}).");
             var route=net.DhcpRelay(relay,IPAddress.Parse(helper));
             trace.AddRange(route.Trace);
-            if(route.Server is { } server)Offer(server,relay);
-            else errors.Add($"{name} to {helper}: {route.Error}");
+            if(route.Server is not { } server)errors.Add($"{name} to {helper}: {route.Error}");
+            else if(!Snooped(relay))Offer(server,relay,h.Path);
         }
         Need(options.Count!=0,errors.Count==0?"No DHCP offer on this VLAN. Configure a local scope or a helper on the client-facing router interface.":
             "No DHCP offer: "+string.Join(" ",errors.Take(4)));
         Need(options.Count==1,"Multiple DHCP offers on this segment; remove the duplicate DHCP server or helper.");
-        var (srv,scope,relayed)=options[0];
+        var (srv,scope,relayed,offerPath)=options[0];
         var taken=neighbors.Select(h=>h.Interface.Address.IPv4).Concat(
             scope.Leases.Where(x=>x.Key!=client.Id).Select(x=>x.Value)).Concat(
             scope.Reservations?.Where(x=>x.Key!=client.Id).Select(x=>x.Value)??Enumerable.Empty<string>())
@@ -203,6 +220,7 @@ public sealed partial class WindowsServices
         scope.Leases[client.Id]=free!;
         client.Network.IPv4=free!;client.Network.Prefix4=scope.Prefix;
         client.Network.Gateway4=scope.Gateway;client.Network.Dns=scope.Dns;
+        snooping.Learn(offerPath,node,free!);
         trace.Add($"{srv.Name}: offer → request → ACK {free}/{scope.Prefix} from scope {scope.Start}–{scope.End}.");
         lab.Log(client.Name,$"DHCP discover → offer → request → ACK: {free}/{scope.Prefix} from {srv.Name}.");
         return new(free!,relayed,trace);
