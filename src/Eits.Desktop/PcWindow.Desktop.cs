@@ -211,6 +211,10 @@ public partial class PcWindow
     internal string SmokeTranscript()=>Transcript.Text;
     void SmokeLocalSignIn()
     {
+        if(PcLoginUserLabel.Text!="Lab username"||PcLoginPasswordLabel.Text!="Lab password"||
+           System.Windows.Automation.AutomationProperties.GetLabeledBy(DriveUser)!=PcLoginUserLabel||
+           System.Windows.Automation.AutomationProperties.GetLabeledBy(DrivePassword)!=PcLoginPasswordLabel)
+            throw new InvalidOperationException("The PC sign-in inputs do not have associated visible labels.");
         AccountType.SelectedIndex=0;DriveUser.Text="student";DrivePassword.Password=WorkstationAccounts.PracticePassword;
         DriveSignIn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(!Ready||LockScreen.Visibility!=Visibility.Collapsed||DrivePassword.Password.Length!=0)
