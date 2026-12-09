@@ -40,4 +40,4 @@ The test `enterprise capstone baseline: HQ and two branches reach HQ services ov
 
 If you edit a file, re-export it from Lab Builder rather than hand-editing the JSON, and run the tests.
 
-**Instructors:** See the [Tutorial 12 answer key](../instructor/12-small-office-routing-answer-key.md) for marking and reset instructions.
+**Instructors:** See the [Tutorial 12 answer key](../instructor/12-small-office-routing-answer-key.md) and the [capstone failover answer key](../instructor/capstone-failover-answer-key.md) for marking and reset instructions.

@@ -92,6 +92,7 @@ var tests = new (string Name,Action Test)[] {
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
+    ("capstone failover key: solved, unsaved, carrier, static-route, wrong-place and over-correction variants grade as documented, with the by-hand evidence that separates them",EnterpriseCapstoneGrading),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
@@ -3550,6 +3551,93 @@ static void EnterpriseCapstoneFailover()
         T(RShow(l,D(l,r),"show ip route")==RShow(baseline,D(baseline,r),"show ip route"),r);
     T(Trace(l,"BR1-PC01","10.10.20.10").SequenceEqual(new[]{"  1"+Ok+"10.20.10.1","  2"+Ok+"10.255.0.1","  3"+Ok+"10.10.20.10"}));
     T(Grades(l).All(x=>x));
+}
+
+static void EnterpriseCapstoneGrading()
+{
+    // Every row of docs/instructor/capstone-failover-answer-key.md: what Grade shows, and the by-hand evidence that tells the variants apart.
+    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    bool Carrier(LabState lab)=>lab.Links.Single(k=>k.Has(D(lab,"HQ-RTR").Id)&&k.Has(D(lab,"BR1-RTR").Id)).Enabled;
+    string Show(LabState lab,string r,string what)=>RShow(lab,D(lab,r),what);
+    string[] Cfg(params string[] lines)=>["enable","configure terminal",..lines,"end"];
+    const string Save="copy running-config startup-config";
+    void Reload(LabState lab,string r)=>RCli(lab,D(lab,r),"enable","reload confirm");
+    bool Backup(LabState lab)=>Show(lab,"BR1-RTR","show ip ospf neighbor").Contains("3.3.3.3         FULL     10.255.0.10     Gi0/1");
+    bool OspfRoute(LabState lab)=>Show(lab,"BR1-RTR","show ip route").Contains("O  10.10.20.0/24 [110/3] via 10.255.0.10, Gi0/1");
+    bool SavedFault(LabState lab)=>Show(lab,"BR2-RTR","show startup-config").Contains(" passive-interface Gi0/1");
+    // Reopen through a file, as a marker would open a learner's submission.
+    LabState Submit(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-grading-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    LabState Fresh()=>Persistence.Read(path);
+
+    // Unattempted: 2 / 4.
+    var none=Fresh();
+    T(G(none)=="P-P-"&&!Carrier(none)&&!Backup(none)&&SavedFault(none));
+
+    // Solved: 4 / 4, the carrier still down, the backup adjacency and O route, saved, and the same after reload.
+    var solved=Fresh();
+    RCli(solved,D(solved,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1"),Save]);
+    solved=Submit(solved);
+    T(G(solved)=="PPPP"&&!Carrier(solved)&&Backup(solved)&&OspfRoute(solved)&&!SavedFault(solved));
+    Reload(solved,"BR2-RTR");
+    T(G(solved)=="PPPP"&&Backup(solved));
+    T(!Show(solved,"BR2-RTR","show running-config").Contains("passive-interface Gi0/1")&&Show(solved,"BR2-RTR","show running-config").Contains("passive-interface Gi0/2"));
+
+    // Incomplete: fixed but not saved. Grade shows 4 / 4; startup-config still has the fault, and a reload brings it back.
+    var unsaved=Fresh();
+    RCli(unsaved,D(unsaved,"BR2-RTR"),Cfg("router ospf 1","no passive-interface Gi0/1"));
+    unsaved=Submit(unsaved);
+    T(G(unsaved)=="PPPP"&&Backup(unsaved)&&SavedFault(unsaved));
+    Reload(unsaved,"BR2-RTR");
+    T(G(unsaved)=="P-P-"&&!Backup(unsaved));
+
+    // Shortcut: re-enabling the carrier cable. Grade shows 4 / 4, but the backup path is still broken.
+    var carrier=Fresh();
+    carrier.Links.Single(k=>!k.Enabled).Enabled=true;
+    carrier=Submit(carrier);
+    T(G(carrier)=="PPPP"&&Carrier(carrier)&&!Backup(carrier)&&SavedFault(carrier));
+    T(Show(carrier,"BR2-RTR","show ip ospf interface").Contains("Gi0/1 is up, OSPF state PASSIVE"));
+    var cn=Show(carrier,"BR1-RTR","show ip ospf neighbor");
+    T(cn.Contains("1.1.1.1")&&!cn.Contains("3.3.3.3"),cn);
+
+    // Shortcut: static routes around the outage on all three routers. Grade shows 4 / 4 with no backup adjacency and S routes, not O.
+    var statics=Fresh();
+    RCli(statics,D(statics,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]);
+    RCli(statics,D(statics,"BR2-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.9"),Save]);
+    RCli(statics,D(statics,"HQ-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.6"),Save]);
+    statics=Submit(statics);
+    T(G(statics)=="PPPP"&&!Carrier(statics)&&!Backup(statics)&&!OspfRoute(statics),G(statics));
+    T(Show(statics,"BR1-RTR","show ip route").Contains("S  0.0.0.0/0 via 10.255.0.10"),Show(statics,"BR1-RTR","show ip route"));
+
+    // Incomplete: a static default on BR1 alone. Packets leave, but HQ and BR2 have no route back: still 2 / 4.
+    var oneway=Fresh();
+    RCli(oneway,D(oneway,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]);
+    T(G(Submit(oneway))=="P-P-");
+
+    // Wrong place: the BR1 end of the link (it was never passive), or BR2's user LAN. Nothing changes; the LAN change also breaks the design.
+    var wrongEnd=Fresh();
+    RCli(wrongEnd,D(wrongEnd,"BR1-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1"),Save]);
+    T(G(Submit(wrongEnd))=="P-P-");
+    var wrongPort=Fresh();
+    RCli(wrongPort,D(wrongPort,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/2"),Save]);
+    wrongPort=Submit(wrongPort);
+    T(G(wrongPort)=="P-P-"&&Show(wrongPort,"BR2-RTR","show ip ospf interface").Contains("Gi0/2 is up, OSPF state UP"));
+
+    // Solved, but the user LAN was also made non-passive: 4 / 4, with a design deduction found only by hand.
+    var noisy=Fresh();
+    RCli(noisy,D(noisy,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1","no passive-interface Gi0/2"),Save]);
+    noisy=Submit(noisy);
+    T(G(noisy)=="PPPP"&&Backup(noisy)&&!Show(noisy,"BR2-RTR","show startup-config").Contains("passive-interface Gi0/2"));
+
+    // Over-correction: removing OSPF from BR2 loses Branch 2 as well.
+    var removed=Fresh();
+    RCli(removed,D(removed,"BR2-RTR"),[..Cfg("no router ospf 1"),Save]);
+    T(G(Submit(removed))=="P---",G(Submit(removed)));
 }
 
 static void SmallOfficeStarterLab()
