@@ -3871,20 +3871,45 @@ static void DhcpSnoopingRelayPaths()
 static void DhcpSnoopingEtherChannelReply()
 {
     // SW01 =(Po1: Gi1/0/1, Gi1/0/2)= SW02. PCs on SW01, the DHCP server on SW02. Each sender's frames pick a bundle member
-    // from its own MAC, so the server's reply can cross a different member than the client's discover did.
-    var(l,s1,s2,pcs,srv,m1,m2)=LacpLab();
-    Bundle(l,s1,"on","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"on","Gi1/0/1","Gi1/0/2");
+    // from the last byte of its own MAC, so the server's reply can cross a different member than the client's discover did.
+    // MACs hash the device ID. With random IDs, all four PCs shared the server's member 1 time in 16 and this test failed,
+    // so the IDs are pinned. Last MAC byte parity: SRV ...01 even; PCs ...02, ...04, ...05, ...07 even; ...03 and ...06 odd.
+    static Guid Id(int n)=>Guid.Parse($"00000000-0000-4000-8000-{n:x12}");
+    (LabState l,Device s1,Device s2,Device[] pcs,Device srv,Link m1,Link m2) Pinned(params int[] pcIds)
+    {
+        var l=new LabState();
+        var s1=l.Add(DeviceKind.Switch,0,0);var s2=l.Add(DeviceKind.Switch,0,0);
+        var m1=l.Connect(s1,s2);var m2=l.Connect(s1,s2);
+        Device Host(DeviceKind kind,string name,int id,string ip,Device sw){var d=new Device{Kind=kind,Name=name,Id=Id(id)};d.Network.IPv4=ip;l.Devices.Add(d);l.Connect(d,sw);return d;}
+        var pcs=pcIds.Select((n,i)=>Host(DeviceKind.Computer,$"PC{i+1:00}",n,$"10.40.0.{11+i}",s1)).ToArray();
+        var srv=Host(DeviceKind.Server,"SRV01",1,"10.40.0.100",s2);
+        Bundle(l,s1,"on","Gi1/0/1","Gi1/0/2");Bundle(l,s2,"on","Gi1/0/1","Gi1/0/2");
+        return(l,s1,s2,pcs,srv,m1,m2);
+    }
+    string Parity(Device d)=>(Convert.ToByte(Mac(d)[^2..],16)%2==0)?"even":"odd";
+    // The member a frame from `from` uses on the switch `at` on its way to `to`.
+    Guid Member(LabState lab,Device from,Device to,Device at)
+    {
+        var net=new NetworkEngine(lab);
+        return net.Neighbors(net.Interfaces(from).Single()).Single(n=>n.Interface.Device==to).Path.Single(p=>p.DeviceId==at.Id).CableId;
+    }
+    bool Crosses(LabState lab,Device pc,Device srv,Device s1,Device s2)=>Member(lab,pc,srv,s2)!=Member(lab,srv,pc,s1);
+
+    // The failing layout, reproduced: every PC's MAC has the server's parity, so every discover and reply share a member.
+    var same=Pinned(2,4,5,7);
+    Eq("even",Parity(same.srv));
+    T(same.pcs.All(p=>Parity(p)=="even"&&!Crosses(same.l,p,same.srv,same.s1,same.s2)));
+
+    // The pinned layout: PC02 (...03) is odd, so its discover and the server's reply use different members.
+    var(l,s1,s2,pcs,srv,m1,m2)=Pinned(2,3,4,6);
+    Eq("even,odd,even,odd",string.Join(",",pcs.Select(Parity)));
+    Eq("False,True,False,True",string.Join(",",pcs.Select(p=>Crosses(l,p,srv,s1,s2))));
     var svc=new WindowsServices(l);
     svc.SetScope(srv,"10.40.0.150","10.40.0.160",24,"","");
-    var net=new NetworkEngine(l);
-    var srvIface=net.Interfaces(srv).Single();
-    Guid Member(NetworkEngine.Interface from,Device to,Device at)=>
-        net.Neighbors(from).Single(n=>n.Interface.Device==to).Path.Single(p=>p.DeviceId==at.Id).CableId;
-    // Find a PC whose discover leaves SW01 on one member while the server's reply arrives on the other.
-    var pc=pcs.FirstOrDefault(p=>Member(net.Interfaces(p).Single(),srv,s2)!=Member(srvIface,p,s1));
-    T(pc is not null,"No PC's discover and reply took different bundle members; add PCs to the lab.");
-    pc!.Network.IPv4="";
-    var replyMember=Member(srvIface,pc,s1);
+    var pc=pcs[1];
+    pc.Network.IPv4="";
+    var replyMember=Member(l,srv,pc,s1);
+    T(replyMember!=Member(l,pc,srv,s2));
     string Alias(Guid cable)=>cable==m1.Id?"Gi1/0/1":"Gi1/0/2";
     var other=Alias(replyMember==m1.Id?m2.Id:m1.Id);
     // Trusting only the member the discover used is not enough: the reply enters on the other member and is dropped.
