@@ -2,6 +2,8 @@
 
 **Lab file:** [enterprise-capstone-failover.eits.json](enterprise-capstone-failover.eits.json). Open it, then choose **No Hints** or **Guided** in Lab Builder.
 
+Record your evidence on the blank [evidence worksheet](capstone-failover-worksheet.md) as you go.
+
 The network is the [enterprise capstone baseline](README.md#enterprise-capstone-baseline): HQ and two branches joined by an OSPF triangle. Read the baseline's addressing table first.
 
 ## The ticket
