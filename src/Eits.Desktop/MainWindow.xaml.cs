@@ -1135,7 +1135,7 @@ public partial class MainWindow : Window
             MinHeight=Math.Min(MinHeight,470);
             Height=470;
             UpdateLayout();
-            if(Viewport.ActualHeight<128)
+            if(Viewport.ActualHeight<100)
                 throw new InvalidOperationException($"Canvas viewport is only {Viewport.ActualHeight:0} DIP on a short window.");
 
             var hostBounds=new Rect(0,0,CanvasHost.ActualWidth,CanvasHost.ActualHeight);
@@ -1150,6 +1150,12 @@ public partial class MainWindow : Window
             }
             if(TraceButton.TranslatePoint(new Point(),CanvasToolbar).Y<=SelectToolButton.TranslatePoint(new Point(),CanvasToolbar).Y)
                 throw new InvalidOperationException("The canvas toolbar did not wrap at a narrow width.");
+
+            // The VM’s short 150% desktop was wider than the four-row toolbar stress case above.
+            Width=850;
+            UpdateLayout();
+            if(Viewport.ActualHeight<128)
+                throw new InvalidOperationException($"Canvas viewport is only {Viewport.ActualHeight:0} DIP at the wider short layout.");
         }
         finally
         {
