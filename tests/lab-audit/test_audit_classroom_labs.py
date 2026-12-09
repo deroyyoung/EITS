@@ -181,6 +181,22 @@ class ReferenceLinks(unittest.TestCase):
         self.assertEqual(audit.links(path), [])
         self.assertEqual(audit.undefined_references(path), [(1, "two lines"), (1, "indented")])
 
+    def test_inline_destinations_and_titles(self):
+        # Every CommonMark title form, angle destinations with spaces, and balanced parentheses.
+        path = self.page("[a](one.md \"T\") [b](two.md 'T') [c](three.md (T)) [d](<four words.md>)\n"
+                         "[e](<five.md> 'T') ![i](<six words.png> \"T\") [f](seven_(x).md)\n")
+        self.assertEqual([t for _, t in audit.links(path)],
+                         ["one.md", "two.md", "three.md", "four words.md", "five.md", "seven_(x).md", "six words.png"])
+
+    def test_escaped_brackets_and_comments_are_not_links(self):
+        path = self.page("\\[a](one.md) \\![b](two.png) <!-- [c](three.md) -->\n<!--\n[d](four.md)\n-->\n[e](five.md)\n")
+        self.assertEqual(audit.links(path), [(5, "five.md")])
+
+    def test_percent_encoding_names_the_same_file(self):
+        path = self.page("x")
+        dest, anchor = audit.resolve(path, "a%20b.md#part")
+        self.assertEqual((dest.name, anchor), ("a b.md", "part"))
+
     def test_undefined_references(self):
         path = self.page("[x][a] [y][Missing] [b c][] [shortcut] [inline](z.md) `[q][r]`\n\n[a]: 1.md\n[B  C]: 2.md\n")
         self.assertEqual(audit.undefined_references(path), [(1, "Missing")])
@@ -203,6 +219,19 @@ class SeparationReferences(unittest.TestCase):
     def test_used_instructor_reference_is_a_violation(self):
         code, found = self.audit_handout("\nAsk for [the key][key].\n\n[key]: ../instructor/alpha-answer-key.md\n")
         self.assertEqual((code, found), (1, {("separation", "docs/labs/alpha-lab.md", "learner handout links instructor material: ../instructor/alpha-answer-key.md")}))
+
+    def test_instructor_link_with_any_title_form_is_a_violation(self):
+        violation = (1, {("separation", "docs/labs/alpha-lab.md", "learner handout links instructor material: ../instructor/alpha-answer-key.md")})
+        for extra in ("\n[key](../instructor/alpha-answer-key.md 'Key')\n",
+                      "\n[key](../instructor/alpha-answer-key.md (Key))\n",
+                      "\n[key](<../instructor/alpha-answer-key.md> \"Key\")\n"):
+            with self.subTest(extra=extra):
+                self.assertEqual(self.audit_handout(extra), violation)
+
+    def test_missing_angle_destination_with_spaces_is_reported(self):
+        code, found = self.audit_handout("\n[x](<no such file.md>)\n")
+        self.assertEqual(code, 1)
+        self.assertEqual({f[2] for f in found}, {"no such file.md: file not found"})
 
 class Slugs(unittest.TestCase):
     def test_github_style_anchors(self):

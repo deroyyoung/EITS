@@ -34,6 +34,15 @@ or alone on the next line (``<target>`` or a bare target); a title, if any, is
 ignored. Not supported, and not counted: a label that spans lines, and
 definitions inside block quotes or list items indented by four or more spaces.
 
+Inline links and images take a destination in ``<angle brackets>`` (spaces
+allowed) or bare (balanced parentheses allowed), with an optional title in
+double quotes, single quotes or parentheses. Percent-encoding such as ``%20`` is
+decoded before the file is looked up. A backslash-escaped ``\\[`` is not a link,
+and HTML comments are ignored. Fenced code blocks and inline code are ignored.
+Not supported: indented (four-space) code blocks are scanned like text, because
+they cannot be told apart from list continuations without a full Markdown
+parser, so a link-like line in one may be reported.
+
 The tool only reads files. It never writes, deletes, runs EITS or opens a
 network connection. Exit status: 0 = clean, 1 = findings, 2 = usage error.
 """
@@ -46,9 +55,14 @@ import sys
 import unicodedata
 from dataclasses import dataclass, asdict
 from pathlib import Path
+from urllib.parse import unquote
 
-LINK = re.compile(r"(?<!!)\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
-IMAGE = re.compile(r"!\[(?:[^\]\\]|\\.)*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+# Inline destination: <angle brackets, spaces allowed> or a bare target with balanced parentheses,
+# then an optional title in "double", 'single' or (parenthesised) form.
+_DEST = r"\(\s*(?:<([^<>\n]*)>|((?:[^\s()<>\\]|\\.|\([^\s()]*\))+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^()]*\)))?\s*\)"
+LINK = re.compile(r"(?<![!\\])\[(?:[^\]\\]|\\.)*\]" + _DEST)
+IMAGE = re.compile(r"(?<!\\)!\[(?:[^\]\\]|\\.)*\]" + _DEST)
+HTML_COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:name|id)=\"([^\"]+)\"", re.IGNORECASE)
 INLINE_CODE = re.compile(r"`[^`]*`")
@@ -73,8 +87,15 @@ def rel(root: Path, path: Path) -> str:
     return path.relative_to(root).as_posix()
 
 
+def inline_target(m: re.Match) -> str:
+    """The destination of a LINK or IMAGE match, angle-bracketed or bare."""
+    return m.group(1) if m.group(1) is not None else m.group(2)
+
+
 def strip_code(text: str) -> list[tuple[int, str]]:
-    """Return (line number, text) with fenced blocks and inline code removed."""
+    """Return (line number, text) with HTML comments, fenced blocks and inline code removed."""
+    # Blank out comments but keep their newlines, so line numbers stay right.
+    text = HTML_COMMENT.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
     out, fenced = [], False
     for number, line in enumerate(text.splitlines(), 1):
         if FENCE.match(line):
@@ -162,8 +183,9 @@ def links(path: Path) -> list[tuple[int, str]]:
     """Every link target on a page: inline, image, HTML, and reference links resolved on use."""
     out = []
     for number, line in strip_code(path.read_text(encoding="utf-8")):
-        for rx in (LINK, IMAGE, HTML_LINK):
-            out.extend((number, m.group(1)) for m in rx.finditer(line))
+        for rx in (LINK, IMAGE):
+            out.extend((number, inline_target(m)) for m in rx.finditer(line))
+        out.extend((number, m.group(1)) for m in HTML_LINK.finditer(line))
     out.extend((number, target) for number, _, target in references(path) if target is not None)
     return sorted(out, key=lambda r: r[0])
 
@@ -179,6 +201,7 @@ def is_external(target: str) -> bool:
 
 def resolve(source: Path, target: str) -> tuple[Path, str]:
     file_part, _, anchor = target.partition("#")
+    file_part = unquote(file_part)  # %20 and friends name the same file as a literal space
     dest = source if not file_part else (source.parent / file_part)
     return dest, anchor
 
