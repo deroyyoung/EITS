@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
@@ -3930,6 +3931,151 @@ static void LabCatalog()
     // Pending work is named but never linked.
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
+}
+// A corpus of valid labs that hold deliberate learner faults. Loading, re-saving, grading, exporting and
+// reading them must never repair a fault, and a legacy copy that omits every default-valued property
+// (as an older build that did not know those properties would have written it) must load to the same state.
+static void LegacyFaultCorpus()
+{
+    LabState Shipped(string file)=>Persistence.Read(RepoFile(Path.Combine("docs","labs",file)));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string Cli(LabState lab,string name,params string[] lines)
+    {
+        var d=D(lab,name);string last="";
+        if(d.Kind==DeviceKind.Router){var c=new RouterConsole(lab,d);foreach(var x in lines){var r=c.Execute(x);T(r.Succeeded,$"{name}: {x}: {r.Text}");last=r.Text;}}
+        else{var c=new SwitchConsole(lab,d);foreach(var x in lines){var r=c.Execute(x);T(r.Succeeded,$"{name}: {x}: {r.Text}");last=r.Text;}}
+        return last;
+    }
+    // Everything a learner or grader can observe without changing the lab: reachability between every pair of
+    // endpoints (no ARP learning), Grade, Address Plan, and each router's and switch's running and startup config.
+    string Fingerprint(LabState lab)
+    {
+        var lines=new List<string>();
+        var net=new NetworkEngine(lab);
+        var ends=lab.Devices.Where(d=>d.Kind is DeviceKind.Computer or DeviceKind.Server&&IpMath.Parse(d.Network.IPv4,out _)).ToArray();
+        foreach(var a in ends)foreach(var b in ends.Where(b=>b!=a))
+            lines.Add($"{a.Name}->{b.Name}: {(net.Send(a,b.Network.IPv4) is var r&&r.Success?"ok":"fail "+r.Message)}");
+        // Name lookups: every name any healthy DNS server knows, from every PC.
+        var names=new[]{"intranet.corp.test","hq-srv01.corp.test","dns01.corp.test"};
+        foreach(var pc in ends.Where(d=>d.Kind==DeviceKind.Computer))foreach(var n in names)
+        {
+            string answer;
+            try{answer=string.Join(",",new WindowsServices(lab).Resolve(pc,n).Select(x=>x.Address));}catch(InvalidOperationException e){answer=e.Message;}
+            lines.Add($"{pc.Name} nslookup {n}: {answer}");
+        }
+        if(lab.CustomExercise is {} c)lines.AddRange(LabBuilder.Grade(lab,c).Select(g=>$"{(g.Pass?"PASS":"TODO")} {g.Label}"));
+        lines.AddRange(AddressPlan.Build(lab).Warnings.Select(w=>"WARN "+w));
+        foreach(var d in lab.Devices.Where(d=>d.Kind is DeviceKind.Router or DeviceKind.Switch))
+        {
+            foreach(var cmd in new[]{"show running-config","show startup-config"})
+            {
+                (bool Ok,string Text) r;
+                if(d.Kind==DeviceKind.Router){var con=new RouterConsole(lab,d);con.Execute("enable");var x=con.Execute(cmd);r=(x.Succeeded,x.Text);}
+                else{var con=new SwitchConsole(lab,d);con.Execute("enable");var x=con.Execute(cmd);r=(x.Succeeded,x.Text);}
+                lines.Add($"{d.Name} {cmd}: {r.Ok} {r.Text}");
+            }
+        }
+        return string.Join("\n",lines);
+    }
+    // Remove every property whose absence decodes to exactly the same lab.
+    (string Text,int Removed) Legacy(string full)
+    {
+        var expected=Persistence.Encode(Persistence.Decode(full));
+        var root=System.Text.Json.Nodes.JsonNode.Parse(full)!;
+        int removed=0;
+        void Visit(System.Text.Json.Nodes.JsonNode? node)
+        {
+            if(node is System.Text.Json.Nodes.JsonArray arr){foreach(var item in arr)Visit(item);return;}
+            if(node is not System.Text.Json.Nodes.JsonObject obj)return;
+            foreach(var name in obj.Select(p=>p.Key).ToList())
+            {
+                if(name=="SchemaVersion")continue;
+                var value=obj[name];
+                obj.Remove(name);
+                bool same;
+                try{same=Persistence.Encode(Persistence.Decode(root.ToJsonString()))==expected;}
+                catch(Exception e) when(e is InvalidDataException or System.Text.Json.JsonException or InvalidOperationException or NullReferenceException or ArgumentException){same=false;}
+                if(same)removed++;
+                else{obj[name]=value;Visit(value);}
+            }
+        }
+        Visit(root);
+        return (root.ToJsonString(),removed);
+    }
+
+    var baseline=Shipped("enterprise-capstone-baseline.eits.json");
+    var healthy=Fingerprint(baseline);
+    var faults=new List<(string Name,LabState Lab,Func<LabState,bool> Present,string Symptom)>
+    {
+        ("carrier cable down (shipped capstone ticket)",Shipped("enterprise-capstone-failover.eits.json"),
+            l=>l.Links.Count(k=>!k.Enabled)==1,"BR1-PC01->HQ-SRV01: fail"),
+        ("wrong DHCP helper (shipped relay lab)",Shipped("dhcp-relay-two-vlan.eits.json"),
+            l=>Cli(l,"RTR01","enable","show running-config").Contains("ip helper-address 10.10.20.20"),"TODO STAFF-PC01"),
+        ("wrong DNS server and wrong gateway (shipped DNS lab)",Shipped("dns-or-connectivity.eits.json"),
+            l=>D(l,"ACC-PC01").Network.Dns=="10.10.20.11"&&D(l,"HR-PC01").Network.Gateway4=="10.10.30.254","HR-PC01->WEB01: fail"),
+        ("router link fault (shipped Tutorial 12 starter)",Shipped("small-office-routing-starter.eits.json"),
+            l=>l.Links.Any(k=>!k.Enabled),"TODO"),
+    };
+    LabState Mutate(Action<LabState> fault){var l=Shipped("enterprise-capstone-baseline.eits.json");fault(l);return l;}
+    faults.Add(("switch access port shut down",Mutate(l=>Cli(l,"HQ-SW","enable","configure terminal","interface Gi1/0/3","shutdown","end","copy running-config startup-config")),
+        l=>Cli(l,"HQ-SW","enable","show interfaces status").Contains("disabled"),"HQ-PC01->HQ-SRV01: fail"));
+    faults.Add(("unsaved router fault: running differs from startup",Mutate(l=>Cli(l,"BR2-RTR","enable","configure terminal","interface Gi0/2","shutdown","end")),
+        l=>Cli(l,"BR2-RTR","enable","show running-config")!=Cli(l,"BR2-RTR","enable","show startup-config"),"BR2-PC01->HQ-SRV01: fail"));
+    faults.Add(("saved OSPF passive interface on a WAN link",Mutate(l=>Cli(l,"BR1-RTR","enable","configure terminal","router ospf 1","passive-interface Gi0/0","passive-interface Gi0/1","end","copy running-config startup-config")),
+        l=>Cli(l,"BR1-RTR","enable","show running-config").Contains("passive-interface Gi0/0"),"BR1-PC01->HQ-SRV01: fail"));
+    faults.Add(("endpoint powered off",Mutate(l=>D(l,"HQ-SRV01").Online=false),l=>!D(l,"HQ-SRV01").Online,"HQ-PC01->HQ-SRV01: fail"));
+    faults.Add(("duplicate IPv4 address (the PC took its gateway's address)",Mutate(l=>D(l,"HQ-PC01").Network.IPv4="10.10.10.1"),
+        l=>D(l,"HQ-PC01").Network.IPv4=="10.10.10.1","WARN Duplicate IPv4 10.10.10.1"));
+    faults.Add(("gateway outside the subnet",Mutate(l=>D(l,"BR1-PC01").Network.Prefix4=28),
+        l=>D(l,"BR1-PC01").Network.Prefix4==28,"WARN BR1-PC01"));
+    faults.Add(("DNS record deleted",Mutate(l=>D(l,"HQ-SRV01").Server.Records.RemoveAll(r=>r.Name=="intranet.corp.test")),
+        l=>!D(l,"HQ-SRV01").Server.Records.Any(r=>r.Name=="intranet.corp.test"),"HQ-PC01 nslookup intranet.corp.test: \n"));
+    faults.Add(("trunk missing a VLAN",Mutate(l=>Cli(l,"HQ-SW","enable","configure terminal","interface Gi1/0/1","switchport trunk allowed vlan remove 20","end","copy running-config startup-config")),
+        l=>Cli(l,"HQ-SW","enable","show interfaces trunk").Contains("trunking       10\n")||Cli(l,"HQ-SW","enable","show interfaces trunk").EndsWith("trunking       10"),"HQ-PC01->HQ-SRV01: fail"));
+    faults.Add(("static route to an unreachable next hop",Mutate(l=>D(l,"BR2-RTR").Routes.Add(new("10.10.20.0/24","10.255.0.99"))),
+        l=>D(l,"BR2-RTR").Routes.Any(r=>r.NextHop=="10.255.0.99"),""));
+    faults.Add(("router with no startup-config",Mutate(l=>D(l,"BR1-RTR").StartupConfig=null),
+        l=>D(l,"BR1-RTR").StartupConfig is null,"BR1-RTR show startup-config: False No startup-config."));
+
+    foreach(var (name,lab,present,symptom) in faults)
+    {
+        var full=Persistence.Encode(lab);
+        var before=Fingerprint(lab);
+        // Reading the lab changes nothing.
+        Eq(Persistence.Encode(lab),full);Eq(Fingerprint(lab),before);
+        T(present(lab),name+": fault missing before save");
+        T(before.Contains(symptom),$"{name}: symptom '{symptom}' not observed");
+        if(lab!=faults[0].Lab&&!name.Contains("shipped"))T(before!=healthy,name+": no observable difference from the healthy baseline");
+        // Load and re-save keep it exactly.
+        var loaded=Persistence.Decode(full);
+        T(present(loaded),name+": load repaired the fault");
+        Eq(Persistence.Encode(loaded),full);Eq(Fingerprint(loaded),before);
+        // A legacy copy without default-valued properties loads to the same state.
+        var (legacy,removed)=Legacy(full);
+        T(removed>0,name+": nothing to strip");T(legacy.Length<full.Length);
+        var old=Persistence.Decode(legacy);
+        T(present(old),name+": legacy load repaired the fault");
+        Eq(Persistence.Encode(old),full);Eq(Fingerprint(old),before);
+        // A learner export of a lab with goals keeps the fault.
+        if(loaded.CustomExercise is {} c&&LabBuilder.Grade(loaded,c).Any(g=>!g.Pass))
+        {
+            var learner=Persistence.Decode(Persistence.Encode(LabBuilder.LearnerCopy(loaded,c,false)));
+            T(present(learner),name+": learner export repaired the fault");
+            Eq(string.Concat(LabBuilder.Grade(learner,c).Select(g=>g.Pass?"P":"-")),string.Concat(LabBuilder.Grade(loaded,c).Select(g=>g.Pass?"P":"-")));
+        }
+    }
+
+    // Startup-config is never applied on load. An unsaved fault survives save/reopen and only reload undoes it;
+    // a router that never saved refuses reload and keeps its running fault.
+    var unsaved=Persistence.Decode(Persistence.Encode(faults.Single(f=>f.Name.StartsWith("unsaved")).Lab));
+    T(Fingerprint(unsaved).Contains("BR2-PC01->HQ-SRV01: fail"));
+    Cli(unsaved,"BR2-RTR","enable","reload confirm");
+    T(Fingerprint(unsaved).Contains("BR2-PC01->HQ-SRV01: ok"));
+    var nosave=Persistence.Decode(Persistence.Encode(Mutate(l=>{D(l,"BR1-RTR").StartupConfig=null;Cli(l,"BR1-RTR","enable","configure terminal","interface Gi0/2","shutdown","end");})));
+    var con=new RouterConsole(nosave,D(nosave,"BR1-RTR"));con.Execute("enable");
+    var refused=con.Execute("reload confirm");
+    T(!refused.Succeeded);Eq(refused.Text,"No startup-config. Run copy running-config startup-config first.");
+    T(Fingerprint(nosave).Contains("BR1-PC01->HQ-SRV01: fail"));
 }
 static void SmallOfficeStarterLab()
 {
