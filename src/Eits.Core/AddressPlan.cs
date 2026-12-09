@@ -121,13 +121,31 @@ public static class AddressPlan
                 if (adapter.Vlan is int tagged) entry.Vlans.Add($"{tagged} tagged");
                 else if (peerPort is not null) entry.Vlans.Add($"{peerPort.AccessVlan} access/native");
                 if (!device.IsGateway) Gateway(entry,label,address.Gateway4);
-                foreach (var s in scopes.Where(s => ip >= s.First && ip <= s.Last && (s.Subnet.Contains(ip))))
+                // Only frames this adapter can exchange count: same-VLAN neighbors through switches, never an isolated VLAN.
+                var domain = adapter.Cable is null ? [] : engine.Neighbors(adapter).Select(n => n.Interface).ToArray();
+                foreach (var peer in domain.Where(n => n.Address.IPv4 == address.IPv4 && n.Device.Id != device.Id))
+                {
+                    var names = new[] { label, $"{peer.Device.Name} {engine.AdapterName(peer)}" }.Order(StringComparer.Ordinal).ToArray();
+                    Warn($"Duplicate IPv4 {address.IPv4} on one broadcast domain: {names[0]} and {names[1]}.");
+                }
+                foreach (var s in scopes.Where(s => ip >= s.First && ip <= s.Last && (s.Subnet.Contains(ip)) && Serves(s.Server, s.Subnet, adapter, domain)))
                 {
                     bool allocatedToDevice = s.Scope.Leases.TryGetValue(device.Id, out var lease) && IPv4(lease,out var leased) && leased == ip;
                     if (!allocatedToDevice)
                         Warn($"{label}: {address.IPv4} is inside {s.Server.Name}'s DHCP pool but is not recorded as its lease. Check for a static-address conflict.");
                 }
             }
+
+        // A pool applies to a cabled adapter only if its server can offer there: the server is on the adapter's broadcast
+        // domain with an address in the pool's subnet, or a router interface there relays to the server from that subnet.
+        // Uncabled devices keep the conservative check, since nothing yet shows they are isolated.
+        bool Serves(Device server, Subnet subnet, NetworkEngine.Interface adapter, NetworkEngine.Interface[] domain)
+        {
+            if (adapter.Cable is null || !engine.Adapters(server).Any(i => i.Cable is not null)) return true;
+            return domain.Any(n => n.Device.Id == server.Id && IPv4(n.Address.IPv4, out var at) && subnet.Contains(at) ||
+                n.Device.Kind == DeviceKind.Router && n.Address.DhcpHelper is { } helper &&
+                engine.Adapters(server).Any(i => i.Address.IPv4 == helper) && IPv4(n.Address.IPv4, out var giaddr) && subnet.Contains(giaddr));
+        }
 
         var sorted = entries.Values.OrderBy(e => e.Subnet.First).ThenBy(e => e.Subnet.Prefix).ToArray();
         for (int i = 0; i < sorted.Length; i++)

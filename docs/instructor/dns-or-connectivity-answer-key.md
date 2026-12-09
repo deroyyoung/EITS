@@ -19,7 +19,7 @@ Every output quoted here was produced by EITS from the lab file, using only beha
 | Browser `http://10.10.20.40` | `HTTP 200 OK • WEB01 (10.10.20.40)` | `Network: HR-PC01: ARP for 10.10.30.254 got no reply.` |
 | `nslookup intranet.corp.test` | `ERROR: No unique simulated DNS server at that address.` | `ERROR: The configured DNS server is unreachable.` |
 | `ipconfig` | `… GW 10.10.10.1 … DNS 10.10.20.11` | `… GW 10.10.30.254 … DNS 10.10.20.10` |
-| `ping <gateway>` | `ping 10.10.10.1` passes | `ping 10.10.30.1` passes: the real gateway is on-link, but the PC isn't using it |
+| `ping <gateway>` | `ping 10.10.10.1` passes | `ping 10.10.30.254` fails, but `ping 10.10.30.1` passes: the real gateway is on-link, but the PC isn't using it |
 | `ping 10.10.20.10` | `PASS` | `FAIL …` with `ARP for 10.10.30.254 got no reply` |
 | **Conclusion** | Network fine, so DNS client setting | Network broken at the first hop, so the gateway. The DNS error is a symptom. |
 
