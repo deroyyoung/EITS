@@ -170,7 +170,7 @@
         <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="230" MinHeight="120"/></Grid.RowDefinitions>
         <Grid x:Name="CanvasHost">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <StackPanel Grid.Row="0">
+          <StackPanel Grid.Row="0" Background="#0D1522">
             <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,6,12,0" Padding="8,3" CornerRadius="4" Background="#CC111A29" IsHitTestVisible="False">
               <TextBlock x:Name="CanvasLabel" Text="TOPOLOGY" Style="{StaticResource Caption}"/>
             </Border>
