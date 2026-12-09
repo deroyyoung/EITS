@@ -16,6 +16,7 @@ Each tutorial is a numbered walkthrough with the expected result after every ste
 | 08 | [Free-build tutorials](08-free-build.md) | **New** | Two PCs, VLANs, router-on-a-stick, DHCP relay | none |
 | 09 | [Lab Builder: write your own graded lab](09-lab-builder.md) | **Practice lab → Lab Builder** | Goals, hints, export | your goals |
 | 10 | [Help desk tickets](10-tickets.md) | **Tickets** | Ticket lifecycle and notes | none |
+| 12 | [Small-office routing: failed link, OSPF recovery, static NAT](12-small-office-routing-lab.md) | **New** (you build it) | OSPF triangle, diagnosing a failed link, verifying recovery, static NAT proved with `tracert` | grading checklist (20 points) |
 
 Every tutorial ends with **How this works on real Windows**, which lists the real Windows Server 2022 or Windows 11 steps that the simulated step stands for. EITS simplifies these; the real steps are there so the practice transfers.
 

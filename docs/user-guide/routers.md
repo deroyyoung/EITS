@@ -79,6 +79,8 @@ Simplifications:
 - Single area only: no area types, summarization, virtual links, authentication, default-route origination or redistribution.
 - When two paths cost the same, one is chosen in router-ID order; equal-cost load sharing is not simulated. OSPF is IPv4 only (no OSPFv3).
 
+Walkthrough: [Tutorial 12, small-office routing](../tutorials/12-small-office-routing-lab.md) breaks a link in an OSPF triangle and verifies recovery.
+
 ## Static NAT
 
 A router can give an inside host a fixed public address with static one-to-one NAT for IPv4:
@@ -112,6 +114,8 @@ Simplifications:
 - IPv4 only. Application payloads that carry addresses (RFC 3022 §4.3, such as FTP) are not adjusted, because the simulator does not model payloads. Checksums are not modeled.
 - Refusing one of the router's own addresses as a global is an EITS check that keeps the lab usable. IOS can map an interface address only with the `interface` keyword, for port forwarding, which is not simulated.
 - The router itself is not translated when it originates a ping. NAT runs on routers only, not on firewalls.
+
+Walkthrough: [Tutorial 12, part E](../tutorials/12-small-office-routing-lab.md#part-e-static-nat-confirmed-with-tracert-10-minutes) proves a static mapping with `tracert` from a mapped and an unmapped PC.
 
 ## Router-on-a-stick (802.1Q subinterfaces)
 Use one cable to a switch port that is a trunk for the VLANs. On the router: `interface Gi0/0.10`, `encapsulation dot1q 10`, `ip address …`. The subinterface suffix must equal the VLAN tag. `no interface Gi0/0.10` removes one. No native VLAN is simulated. Walkthrough: [free build C](../tutorials/08-free-build.md#c-router-on-a-stick-routing-between-vlans-15-minutes).
