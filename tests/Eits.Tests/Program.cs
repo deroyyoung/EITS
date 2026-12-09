@@ -166,6 +166,7 @@ var tests = new (string Name,Action Test)[] {
     ("custom lab export removes author state; guided copy supports repair and grading", CustomLabFlow),
     ("custom lab rejects invalid goals and ignores stale devices during learner grading", CustomLabValidation),
     ("Lab Builder stepper readiness does not grade or change the lab", LabBuilderStepper),
+    ("Lab Builder preview leaves a no-preempt VRRP master in the live lab", LabBuilderPreviewLeavesNoPreemptMaster),
     ("DNS variants share the ticket but need different repairs and preserve saved progress",DnsOutageVariants),
     ("branch incident separates trunk, lease and DNS faults while keeping guests blocked",BranchIncident),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
@@ -1766,6 +1767,39 @@ static void LabBuilderStepper()
     cable.Enabled=true;
     Eq(before,Lines());
     Eq(encoded,Persistence.Encode(lab));
+}
+static string VrrpMasterMemory(LabState lab)=>string.Join(";",lab.VrrpMasters
+    .OrderBy(p=>p.Key.Group).ThenBy(p=>p.Key.Address,StringComparer.Ordinal)
+    .Select(p=>$"{p.Key.Group}/{p.Key.Address}:"+string.Join(",",p.Value.OrderBy(v=>(v.Router,v.Cable,v.Vlan))
+        .Select(v=>$"{v.Router:N}/{v.Cable:N}/{v.Vlan}"))));
+static void LabBuilderPreviewLeavesNoPreemptMaster()
+{
+    var(l,r1,r2,pc,srv)=VrrpLab();
+    Vcli(l,r1,"enable","configure terminal","interface Gi0/0","no vrrp 1 preempt","end");
+    r1.Online=false;
+    T(Brief(l,r2).Contains("Master  10.50.10.3"),Brief(l,r2));
+    r1.Online=true;
+    var backup=Brief(l,r1);
+    T(backup.Contains("Backup")&&backup.Contains("10.50.10.3"),backup);
+    // R01 is the higher priority, but it cannot reach the server. Only the remembered master can.
+    var serverSwitch=l.Devices.Where(d=>d.Kind==DeviceKind.Switch).ElementAt(1);
+    l.Links.Single(link=>link.Has(r1.Id)&&link.Has(serverSwitch.Id)).Enabled=false;
+    var draft=new CustomLab("Preview","Reach the server.",[new(GoalKind.ReachIPv4,pc.Id,srv.Id)],[]);
+    var remembered=VrrpMasterMemory(l);
+    var encoded=Persistence.Encode(l);
+    var forgotten=LabBuilder.Grade(Persistence.Decode(encoded),draft).Single();
+    T(!forgotten.Pass,"grading without the remembered master should follow the higher router and fail");
+    var isolated=Persistence.Decode(encoded);
+    foreach(var (key,masters) in l.VrrpMasters)isolated.VrrpMasters[key]=[..masters];
+    var expected=LabBuilder.Grade(isolated,draft).Single();
+    T(expected.Pass,expected.Label);
+    var preview=LabBuilder.Preview(l,draft).Single();
+    Eq(expected.Pass,preview.Pass);Eq(expected.Label,preview.Label);
+    Eq(remembered,VrrpMasterMemory(l));
+    Eq(encoded,Persistence.Encode(l));
+    T(l.CustomExercise is null);
+    var still=Brief(l,r1);
+    T(still.Contains("Backup")&&still.Contains("10.50.10.3"),still);
 }
 static void DnsOutageVariants()
 {

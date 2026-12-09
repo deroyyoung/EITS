@@ -9,8 +9,8 @@ using Eits.Core;
 using Microsoft.Win32;
 namespace Eits.Desktop;
 
-/// <summary>Lab Builder (approved mockup A09). Pages edit a draft; <see cref="LabBuilder.Grade"/> fills the live panel and does not change the lab.
-/// The lab changes only on Apply. Cancel and Esc discard the draft.</summary>
+/// <summary>Lab Builder (approved mockup A09). Pages edit a draft. The live panel calls <see cref="LabBuilder.Preview"/>,
+/// which grades a copy so a VRRP election cannot change the open lab. The lab changes only on Apply. Cancel and Esc discard the draft.</summary>
 public partial class LabBuilderWindow : Window
 {
     readonly LabState lab;
@@ -53,7 +53,7 @@ public partial class LabBuilderWindow : Window
             return;
         }
         GoalResults.Text = string.Join(Environment.NewLine,
-            LabBuilder.Grade(lab, new(LabTitle.Text.Trim(), Ticket.Text.Trim(), [..goals], [])).Select(g => $"{(g.Pass ? "PASS" : "TODO")}  {g.Label}"));
+            LabBuilder.Preview(lab, new(LabTitle.Text.Trim(), Ticket.Text.Trim(), [..goals], [])).Select(g => $"{(g.Pass ? "PASS" : "TODO")}  {g.Label}"));
     }
 
     void SetMessage(string? text)

@@ -71,6 +71,18 @@ public static class LabBuilder
             _=>$"{Name(goal.Source)} is joined to the domain on {Name(goal.Target)}"
         };
     }
+    /// <summary>The same lines as <see cref="Grade"/>, run on a copy so a VRRP election stays inside the preview.
+    /// The copy starts with the open lab's remembered masters, so a no-preempt master still wins, and the open lab's
+    /// <see cref="LabState.VrrpMasters"/> is left as it was.</summary>
+    public static IReadOnlyList<GradeItem> Preview(LabState lab,CustomLab draft)
+    {
+        ArgumentNullException.ThrowIfNull(lab);
+        ArgumentNullException.ThrowIfNull(draft);
+        var copy=Persistence.Decode(Persistence.Encode(lab));
+        foreach(var (key,masters) in lab.VrrpMasters)
+            copy.VrrpMasters[key]=[..masters];
+        return Grade(copy,draft);
+    }
     public static IReadOnlyList<GradeItem> Grade(LabState lab,CustomLab c)
     {
         var net=new NetworkEngine(lab);
