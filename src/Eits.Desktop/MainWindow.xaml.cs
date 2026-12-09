@@ -1095,7 +1095,12 @@ public partial class MainWindow : Window
         var source=authorLab.Add(DeviceKind.Computer,0,0);source.Network.IPv4="10.12.1.10";
         var destination=authorLab.Add(DeviceKind.Server,200,0);destination.Network.IPv4="10.12.1.20";
         authorLab.Connect(source,destination);
-        var author=new LabBuilderWindow(authorLab,null);
+        var discard=new LabBuilderWindow(authorLab,null){Owner=this};
+        try { discard.SmokeDiscard(); }
+        finally { if(discard.IsLoaded) discard.Close(); }
+        if(authorLab.CustomExercise is not null)
+            throw new InvalidOperationException("Esc in Lab Builder applied a draft.");
+        var author=new LabBuilderWindow(authorLab,null){Owner=this};
         try
         {
             SmokeWorkspaceContrast(author,"Type","Source","Target");

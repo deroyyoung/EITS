@@ -25,7 +25,7 @@ Each button loads a fresh, unsolved copy with no file name. The brief appears in
 **Tickets** opens this lab's offline queue. See [Tutorial 10](../tutorials/10-tickets.md). Lifecycle: New → In progress → Resolved → Closed (Resolved can be reopened). Saved with the lab.
 
 ## Lab Builder (custom labs)
-**Practice lab → Lab Builder** adds a learner title, ticket, goals (**IPv4 reachability**, **IPv6 reachability**, **Domain membership**) and up to five hints, and exports learner files with or without hints. Learners pick **No Hints** or **Guided** and use **Reveal next hint**; both grade identically. See [Tutorial 09](../tutorials/09-lab-builder.md).
+**Practice lab → Lab Builder** opens a stepper: **Brief** (learner title and ticket), **Goals**, **Hints** and **Review**. The step list marks the current page and the pages you have already passed. **Previous** and **Next** move between them. **Cancel** or Esc closes without applying. On **Goals**, each goal is **IPv4 reachability**, **IPv6 reachability** or **Domain membership**. The **Live grade** panel lists every goal as **PASS** or **TODO** as soon as you add or remove one. That check is the same read-only grade as **Grade** and does not change the lab. On **Review**, **Apply to current lab** writes the goals onto this lab, and **Export with hints** or **Export without hints** writes a separate learner file. Learners pick **No Hints** or **Guided** and use **Reveal next hint**; both grade identically. See [Tutorial 09](../tutorials/09-lab-builder.md).
 
 ## DNS outage variants
 **Start / replay DNS variant** alternates between two faults behind the same ticket (INC-1058). Each start is a new unsaved document, so it never overwrites a saved file.

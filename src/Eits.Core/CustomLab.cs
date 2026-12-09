@@ -4,6 +4,9 @@ namespace Eits.Core;
 
 // New kinds are appended: the desktop Lab Builder maps its goal-type list to this enum by index.
 public enum GoalKind { ReachIPv4, ReachIPv6, DomainMembership, ResolveName }
+
+/// <summary>Lab Builder authoring steps, in the order the stepper shows them.</summary>
+public enum LabBuilderStep { Brief, Goals, Hints, Review }
 /// <summary>A Lab Builder goal. <see cref="Name"/> is the DNS name for <see cref="GoalKind.ResolveName"/> and null for every other kind;
 /// it is left out of the file when null, so labs without a DNS goal save exactly as before.</summary>
 public sealed record LabGoal(GoalKind Kind, Guid Source, Guid Target,
@@ -68,6 +71,18 @@ public static class LabBuilder
             _=>$"{Name(goal.Source)} is joined to the domain on {Name(goal.Target)}"
         };
     }
+    /// <summary>The same lines as <see cref="Grade"/>, run on a copy so a VRRP election stays inside the preview.
+    /// The copy starts with the open lab's remembered masters, so a no-preempt master still wins, and the open lab's
+    /// <see cref="LabState.VrrpMasters"/> is left as it was.</summary>
+    public static IReadOnlyList<GradeItem> Preview(LabState lab,CustomLab draft)
+    {
+        ArgumentNullException.ThrowIfNull(lab);
+        ArgumentNullException.ThrowIfNull(draft);
+        var copy=Persistence.Decode(Persistence.Encode(lab));
+        foreach(var (key,masters) in lab.VrrpMasters)
+            copy.VrrpMasters[key]=[..masters];
+        return Grade(copy,draft);
+    }
     public static IReadOnlyList<GradeItem> Grade(LabState lab,CustomLab c)
     {
         var net=new NetworkEngine(lab);
@@ -104,5 +119,75 @@ public static class LabBuilder
         var owned=net.Adapters(target).SelectMany(i=>new[]{i.Address.IPv4,i.Address.IPv6})
             .Select(text=>IpMath.Parse(text,out var ip)?ip:null).OfType<System.Net.IPAddress>().ToHashSet();
         return records.Length>0 && records.All(r=>IpMath.Parse(r.Address,out var ip) && owned.Contains(ip));
+    }
+
+    /// <summary>Authoring steps in wizard order. <see cref="StepReady"/> does not grade and does not change the lab.</summary>
+    public static readonly LabBuilderStep[] Steps = [LabBuilderStep.Brief, LabBuilderStep.Goals, LabBuilderStep.Hints, LabBuilderStep.Review];
+
+    public static string StepTitle(LabBuilderStep step) => step switch
+    {
+        LabBuilderStep.Brief => "Brief",
+        LabBuilderStep.Goals => "Goals",
+        LabBuilderStep.Hints => "Hints",
+        LabBuilderStep.Review => "Review",
+        _ => throw new ArgumentOutOfRangeException(nameof(step)),
+    };
+
+    // Asks Valid about a title, ticket or hint list only. Never graded, saved or shown.
+    static readonly LabGoal StepProbe = new(GoalKind.ReachIPv4,
+        Guid.Parse("11111111-1111-1111-1111-111111111111"),
+        Guid.Parse("22222222-2222-2222-2222-222222222222"));
+
+    /// <summary>Whether this step's own fields would be accepted. Goals must name devices still in the topology.
+    /// Passing here is not a grade: a ready goal can still be TODO.</summary>
+    public static bool StepReady(LabBuilderStep step, LabState lab, string? title, string? ticket, IReadOnlyList<LabGoal>? goals, IReadOnlyList<string>? hints)
+    {
+        ArgumentNullException.ThrowIfNull(lab);
+        title ??= "";
+        ticket ??= "";
+        goals ??= [];
+        hints ??= [];
+        return step switch
+        {
+            LabBuilderStep.Brief => Valid(new(title, ticket, [StepProbe], [])),
+            LabBuilderStep.Goals => GoalsReady(lab, goals),
+            LabBuilderStep.Hints => Valid(new("Title", "Ticket", [StepProbe], hints.ToList())),
+            LabBuilderStep.Review => ReviewReady(lab, title, ticket, goals, hints),
+            _ => false,
+        };
+    }
+
+    /// <summary>The message Next shows when <see cref="StepReady"/> is false, or null when the step can advance.</summary>
+    public static string? StepProblem(LabBuilderStep step, LabState lab, string? title, string? ticket, IReadOnlyList<LabGoal>? goals, IReadOnlyList<string>? hints)
+    {
+        if (StepReady(step, lab, title, ticket, goals, hints)) return null;
+        return step switch
+        {
+            LabBuilderStep.Brief => "Enter a learner title and a help-desk ticket.",
+            LabBuilderStep.Goals => "Add at least one distinct goal that uses devices still in the topology.",
+            LabBuilderStep.Hints => "Enter up to five hints, one per line. Keep each hint on one line and under 240 characters.",
+            _ => "Enter a title, ticket and at least one distinct, valid goal. Shorten any long hints.",
+        };
+    }
+
+    static bool GoalsReady(LabState lab, IReadOnlyList<LabGoal> goals)
+    {
+        if (goals.Count is 0 or > MaxGoals) return false;
+        try
+        {
+            Check(lab, new("Goal", "Validate this option.", goals.ToList(), []));
+            return true;
+        }
+        catch (InvalidOperationException) { return false; }
+    }
+
+    static bool ReviewReady(LabState lab, string title, string ticket, IReadOnlyList<LabGoal> goals, IReadOnlyList<string> hints)
+    {
+        try
+        {
+            Check(lab, new(title, ticket, goals.ToList(), hints.ToList()));
+            return true;
+        }
+        catch (InvalidOperationException) { return false; }
     }
 }

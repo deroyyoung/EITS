@@ -171,6 +171,8 @@ var tests = new (string Name,Action Test)[] {
     ("HTTP follows simulated routing and protocol-specific rules in both directions",WebFirewall),
     ("custom lab export removes author state; guided copy supports repair and grading", CustomLabFlow),
     ("custom lab rejects invalid goals and ignores stale devices during learner grading", CustomLabValidation),
+    ("Lab Builder stepper readiness does not grade or change the lab", LabBuilderStepper),
+    ("Lab Builder preview leaves a no-preempt VRRP master in the live lab", LabBuilderPreviewLeavesNoPreemptMaster),
     ("DNS variants share the ticket but need different repairs and preserve saved progress",DnsOutageVariants),
     ("branch incident separates trunk, lease and DNS faults while keeping guests blocked",BranchIncident),
     ("help desk services lab grades staged repairs and actual mail without mutation",ServiceDesk),
@@ -1731,6 +1733,79 @@ static void CustomLabValidation()
     T(!Exercises.Grade(l).Single().Pass);
     T(Exercises.Grade(l).Single().Label.Contains("(missing device)"));
     Reject(()=>LabBuilder.LearnerCopy(l,c,false));
+}
+static void LabBuilderStepper()
+{
+    Eq("Brief|Goals|Hints|Review", string.Join("|", LabBuilder.Steps.Select(LabBuilder.StepTitle)));
+    var lab=new LabState{Name="Author work"};
+    var pc=lab.Add(DeviceKind.Computer,0,0);pc.Network.IPv4="10.12.1.10";
+    var server=lab.Add(DeviceKind.Server,200,0);server.Network.IPv4="10.12.1.20";
+    var cable=lab.Connect(pc,server);
+    var sw=lab.Add(DeviceKind.Switch,40,40);
+    var goal=new LabGoal(GoalKind.ReachIPv4,pc.Id,server.Id);
+    var goals=new List<LabGoal>{goal};
+    var encoded=Persistence.Encode(lab);
+    string Lines()=>string.Join("|", LabBuilder.Grade(lab, new("Repair link","Restore the workstation connection.",goals,[])).Select(g=>(g.Pass?"P":"-")+g.Label));
+    var before=Lines();
+    T(before.StartsWith("P",StringComparison.Ordinal));
+    T(!LabBuilder.StepReady(LabBuilderStep.Brief,lab,"","Restore the workstation connection.",goals,[]));
+    T(LabBuilder.StepProblem(LabBuilderStep.Brief,lab,"  ","",[],[]) is {Length:>0});
+    T(LabBuilder.StepReady(LabBuilderStep.Brief,lab,"Repair link","Restore the workstation connection.",[],[]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",[],[]));
+    T(LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",goals,[]));
+    T(LabBuilder.StepReady(LabBuilderStep.Hints,lab,"Repair link","Restore the workstation connection.",goals,[]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Hints,lab,"Repair link","Restore the workstation connection.",goals,Enumerable.Repeat("nudge",6).ToArray()));
+    T(!LabBuilder.StepReady(LabBuilderStep.Hints,lab,"Repair link","Restore the workstation connection.",goals,["bad\thint"]));
+    T(LabBuilder.StepReady(LabBuilderStep.Hints,lab,"Repair link","Restore the workstation connection.",goals,["Inspect the physical link."]));
+    Eq<string?>(null, LabBuilder.StepProblem(LabBuilderStep.Review,lab,"Repair link","Restore the workstation connection.",goals,["Inspect the physical link."]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Review,lab,"","Restore the workstation connection.",goals,[]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",[goal,goal],[]));
+    T(!LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",[new(GoalKind.ReachIPv4,pc.Id,sw.Id)],[]));
+    Eq(before,Lines());
+    Eq(encoded,Persistence.Encode(lab));
+    T(lab.CustomExercise is null);
+    cable.Enabled=false;
+    var failed=Lines();
+    T(failed.StartsWith("-",StringComparison.Ordinal)&&failed.Contains("IPv4",StringComparison.Ordinal));
+    T(failed!=before);
+    T(LabBuilder.StepReady(LabBuilderStep.Goals,lab,"Repair link","Restore the workstation connection.",goals,[]));
+    T(LabBuilder.StepReady(LabBuilderStep.Review,lab,"Repair link","Restore the workstation connection.",goals,["Inspect the physical link."]));
+    cable.Enabled=true;
+    Eq(before,Lines());
+    Eq(encoded,Persistence.Encode(lab));
+}
+static string VrrpMasterMemory(LabState lab)=>string.Join(";",lab.VrrpMasters
+    .OrderBy(p=>p.Key.Group).ThenBy(p=>p.Key.Address,StringComparer.Ordinal)
+    .Select(p=>$"{p.Key.Group}/{p.Key.Address}:"+string.Join(",",p.Value.OrderBy(v=>(v.Router,v.Cable,v.Vlan))
+        .Select(v=>$"{v.Router:N}/{v.Cable:N}/{v.Vlan}"))));
+static void LabBuilderPreviewLeavesNoPreemptMaster()
+{
+    var(l,r1,r2,pc,srv)=VrrpLab();
+    Vcli(l,r1,"enable","configure terminal","interface Gi0/0","no vrrp 1 preempt","end");
+    r1.Online=false;
+    T(Brief(l,r2).Contains("Master  10.50.10.3"),Brief(l,r2));
+    r1.Online=true;
+    var backup=Brief(l,r1);
+    T(backup.Contains("Backup")&&backup.Contains("10.50.10.3"),backup);
+    // R01 is the higher priority, but it cannot reach the server. Only the remembered master can.
+    var serverSwitch=l.Devices.Where(d=>d.Kind==DeviceKind.Switch).ElementAt(1);
+    l.Links.Single(link=>link.Has(r1.Id)&&link.Has(serverSwitch.Id)).Enabled=false;
+    var draft=new CustomLab("Preview","Reach the server.",[new(GoalKind.ReachIPv4,pc.Id,srv.Id)],[]);
+    var remembered=VrrpMasterMemory(l);
+    var encoded=Persistence.Encode(l);
+    var forgotten=LabBuilder.Grade(Persistence.Decode(encoded),draft).Single();
+    T(!forgotten.Pass,"grading without the remembered master should follow the higher router and fail");
+    var isolated=Persistence.Decode(encoded);
+    foreach(var (key,masters) in l.VrrpMasters)isolated.VrrpMasters[key]=[..masters];
+    var expected=LabBuilder.Grade(isolated,draft).Single();
+    T(expected.Pass,expected.Label);
+    var preview=LabBuilder.Preview(l,draft).Single();
+    Eq(expected.Pass,preview.Pass);Eq(expected.Label,preview.Label);
+    Eq(remembered,VrrpMasterMemory(l));
+    Eq(encoded,Persistence.Encode(l));
+    T(l.CustomExercise is null);
+    var still=Brief(l,r1);
+    T(still.Contains("Backup")&&still.Contains("10.50.10.3"),still);
 }
 static void DnsOutageVariants()
 {

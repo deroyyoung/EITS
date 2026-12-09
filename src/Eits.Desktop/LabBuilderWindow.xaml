@@ -1,37 +1,122 @@
 <Window x:Class="Eits.Desktop.LabBuilderWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="EITS Lab Builder" Width="720" Height="680"
-        MinWidth="450" MinHeight="390" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}">
-  <ScrollViewer VerticalScrollBarVisibility="Auto">
-    <StackPanel Margin="18">
-      <TextBlock Text="Lab Builder" FontSize="24" FontWeight="SemiBold"/>
-      <TextBlock Margin="0,5,0,10" TextWrapping="Wrap" Foreground="{StaticResource Text}"
-        Text="Set goals on a working topology, then introduce a fault and export the broken starter. Export does not change the current lab."/>
-      <TextBlock Text="Learner title"/><TextBox x:Name="LabTitle" MaxLength="96" Margin="0,3,0,10" AutomationProperties.Name="Learner title"/>
-      <TextBlock Text="Help-desk ticket (shown in both modes)"/>
-      <TextBox x:Name="Ticket" MaxLength="2000" Margin="0,3,0,10" Height="76" AcceptsReturn="True" TextWrapping="Wrap"
-        VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Learner ticket"/>
-      <TextBlock Text="PASS CRITERIA" Style="{StaticResource Caption}"/>
-      <WrapPanel Margin="0,4,0,5">
-        <ComboBox x:Name="Type" Width="159" Margin="0,0,5,4" AutomationProperties.Name="Goal type">
-          <ComboBoxItem Content="IPv4 reachability"/><ComboBoxItem Content="IPv6 reachability"/><ComboBoxItem Content="Domain membership"/>
-        </ComboBox>
-        <ComboBox x:Name="Source" Width="125" Margin="0,0,5,4" AutomationProperties.Name="Source device" ToolTip="Source device or domain member"/>
-        <ComboBox x:Name="Target" Width="125" Margin="0,0,5,4" AutomationProperties.Name="Target device" ToolTip="Destination device or domain controller"/>
-        <Button x:Name="AddGoal" Content="Add goal" Click="AddGoalClick"/>
-      </WrapPanel>
-      <ListBox x:Name="Goals" MinHeight="48" MaxHeight="110" AutomationProperties.Name="Selected grading goals"/>
-      <WrapPanel Margin="0,5,0,10"><Button Content="Remove selected" Click="RemoveClick"/><Button x:Name="Preview" Content="Check current lab" Click="PreviewClick"/></WrapPanel>
-      <TextBlock Text="OPTIONAL GUIDED HINTS" Style="{StaticResource Caption}"/>
-      <TextBlock Text="Enter one hint per line, up to five. Start with the smallest nudge." Margin="0,3,0,4" TextWrapping="Wrap"/>
-      <TextBox x:Name="Hints" Height="65" MaxLength="1220" AcceptsReturn="True" TextWrapping="Wrap"
-        VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Guided hints, one per line"/>
-      <TextBlock x:Name="Feedback" Margin="0,10" TextWrapping="Wrap" Foreground="{StaticResource Accent}" AutomationProperties.LiveSetting="Polite"/>
-      <WrapPanel>
-        <Button x:Name="SaveDraft" Content="Apply to current lab" Click="ApplyClick"/>
-        <Button Content="Export with hints" Click="ExportGuidedClick"/>
-        <Button Content="Export without hints" Click="ExportNoHintsClick" Style="{StaticResource Primary}"/>
-      </WrapPanel>
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="EITS Lab Builder" Width="860" Height="640"
+        MinWidth="380" MinHeight="440" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResize"
+        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}"
+        KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="BuilderKey" SizeChanged="BuilderSizeChanged"
+        AutomationProperties.Name="Lab Builder">
+  <Window.Resources>
+    <Style x:Key="StepLink" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="Margin" Value="0,1"/>
+      <Setter Property="Padding" Value="9,4"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="Row" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" Padding="{TemplateBinding Padding}">
+          <ContentPresenter HorizontalAlignment="Left" RecognizesAccessKey="False"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+  </Window.Resources>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+
+    <StackPanel Margin="18,14,18,6">
+      <TextBlock x:Name="PageHeading" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
+      <TextBlock x:Name="StepCounter" Style="{StaticResource Caption}" Visibility="Collapsed" Margin="0,2,0,0"/>
     </StackPanel>
-  </ScrollViewer>
+
+    <Grid Grid.Row="1" Margin="0,4,0,0">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="StepColumn" Width="168"/>
+        <ColumnDefinition Width="*"/>
+      </Grid.ColumnDefinitions>
+      <ScrollViewer x:Name="StepScroller" VerticalScrollBarVisibility="Auto" KeyboardNavigation.TabIndex="2" Focusable="False">
+        <StackPanel x:Name="StepList" Margin="8,0,6,8" AutomationProperties.Name="Lab Builder steps"/>
+      </ScrollViewer>
+      <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    KeyboardNavigation.TabIndex="0" Focusable="False">
+        <Grid Margin="8,0,18,10">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition x:Name="GradeColumn" Width="240"/>
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+          </Grid.RowDefinitions>
+          <StackPanel>
+            <StackPanel x:Name="BriefPage" AutomationProperties.Name="Brief">
+              <TextBlock TextWrapping="Wrap" Text="Set goals on a working topology, then introduce a fault and export the broken starter. Export does not change the current lab. Cancel or Esc closes without applying."/>
+              <TextBlock Text="Learner title" Margin="0,12,0,0"/>
+              <TextBox x:Name="LabTitle" MaxLength="96" Margin="0,3,0,10" AutomationProperties.Name="Learner title"/>
+              <TextBlock Text="Help-desk ticket (shown in both modes)"/>
+              <TextBox x:Name="Ticket" MaxLength="2000" Margin="0,3,0,0" Height="88" AcceptsReturn="True" TextWrapping="Wrap"
+                       VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Learner ticket"/>
+            </StackPanel>
+            <StackPanel x:Name="GoalsPage" Visibility="Collapsed" AutomationProperties.Name="Goals">
+              <TextBlock TextWrapping="Wrap" Text="Choose what the learner must achieve. Pass and fail update as you add or remove a goal. Grading only reads the lab."/>
+              <TextBlock Text="PASS CRITERIA" Style="{StaticResource Caption}" Margin="0,12,0,0"/>
+              <WrapPanel Margin="0,4,0,5">
+                <ComboBox x:Name="Type" Width="159" Margin="0,0,5,4" AutomationProperties.Name="Goal type">
+                  <ComboBoxItem Content="IPv4 reachability"/><ComboBoxItem Content="IPv6 reachability"/><ComboBoxItem Content="Domain membership"/>
+                </ComboBox>
+                <ComboBox x:Name="Source" Width="125" Margin="0,0,5,4" AutomationProperties.Name="Source device" ToolTip="Source device or domain member"/>
+                <ComboBox x:Name="Target" Width="125" Margin="0,0,5,4" AutomationProperties.Name="Target device" ToolTip="Destination device or domain controller"/>
+                <Button x:Name="AddGoal" Content="Add goal" Click="AddGoalClick" AutomationProperties.Name="Add goal"/>
+              </WrapPanel>
+              <ListBox x:Name="Goals" MinHeight="48" MaxHeight="140" AutomationProperties.Name="Selected grading goals"/>
+              <Button x:Name="RemoveGoal" Content="Remove selected" Click="RemoveClick" Margin="0,5,0,0" HorizontalAlignment="Left" AutomationProperties.Name="Remove selected goal"/>
+            </StackPanel>
+            <StackPanel x:Name="HintsPage" Visibility="Collapsed" AutomationProperties.Name="Hints">
+              <TextBlock TextWrapping="Wrap" Text="Optional. Enter one hint per line, up to five, smallest nudge first. Learners see these only in Guided mode. Enter starts a new line."/>
+              <TextBlock Text="OPTIONAL GUIDED HINTS" Style="{StaticResource Caption}" Margin="0,12,0,4"/>
+              <TextBox x:Name="Hints" Height="120" MaxLength="1220" AcceptsReturn="True" TextWrapping="Wrap"
+                       VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Guided hints, one per line"/>
+            </StackPanel>
+            <StackPanel x:Name="ReviewPage" Visibility="Collapsed" AutomationProperties.Name="Review">
+              <TextBlock TextWrapping="Wrap" Text="Apply writes the goals onto this lab. Save from the main window keeps that authoring copy. Export writes a separate learner file and does not change the current lab."/>
+              <TextBlock x:Name="ReviewSummary" Margin="0,12,0,0" TextWrapping="Wrap" AutomationProperties.Name="Review summary"/>
+            </StackPanel>
+          </StackPanel>
+          <StackPanel x:Name="GradePanel" Grid.Column="1" Margin="14,0,0,0">
+            <TextBlock Text="LIVE GRADE" Style="{StaticResource Caption}"/>
+            <TextBlock TextWrapping="Wrap" Margin="0,3,0,6" Foreground="{StaticResource Muted}"
+                       Text="Each goal, as the lab is now. This does not change the lab."/>
+            <TextBox x:Name="GoalResults" IsReadOnly="True" TextWrapping="Wrap" MinHeight="96" MaxHeight="240"
+                     VerticalScrollBarVisibility="Auto" Padding="8" AcceptsReturn="False"
+                     AutomationProperties.Name="Goal results" AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+    </Grid>
+
+    <Border Grid.Row="2" BorderBrush="{StaticResource Stroke}" BorderThickness="0,1,0,0" Padding="18,10" KeyboardNavigation.TabIndex="1">
+      <DockPanel>
+        <TextBlock x:Name="BuilderMessage" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{StaticResource Accent}" Margin="0,0,0,6"
+                   Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" AutomationProperties.Name="Lab Builder message"/>
+        <WrapPanel>
+          <Button x:Name="PreviousButton" Content="&lt; _Previous" Click="PreviousClick" AutomationProperties.Name="Previous"/>
+          <Button x:Name="NextButton" Content="_Next &gt;" Click="NextClick" AutomationProperties.Name="Next"/>
+          <Button x:Name="SaveDraft" Content="_Apply to current lab" Click="ApplyClick" Visibility="Collapsed" AutomationProperties.Name="Apply to current lab"/>
+          <Button x:Name="ExportGuided" Content="Export with hints" Click="ExportGuidedClick" Visibility="Collapsed" AutomationProperties.Name="Export with hints"/>
+          <Button x:Name="ExportPlain" Content="Export without hints" Click="ExportNoHintsClick" Style="{StaticResource Primary}" Visibility="Collapsed" AutomationProperties.Name="Export without hints"/>
+          <Button x:Name="CancelButton" Content="Cancel" Click="CancelClick" AutomationProperties.Name="Cancel"/>
+        </WrapPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
 </Window>
