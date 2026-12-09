@@ -83,6 +83,15 @@
 - [x] WPF smoke assertions verify toolbar, grade progression, named email delivery and a successful empty inbox read.
 - [ ] Native Windows installer smoke with the new scenario.
 
+## Unreleased: lab clock and router NTP (#53, first part)
+- [x] Saved lab reference time from a fixed start date, never the host date. The desktop runs it with elapsed time; Core tests drive it with their own timer.
+- [x] Router `clock set`, `show clock`, `ntp master`, `ntp server`, `show ntp status` and `show ntp associations` (RFC 5905 stratum selection over the simulated path, firewall protocol `Ntp`).
+- [x] NTP settings saved in labs and startup-config; malformed settings or lab times are rejected on open.
+- [x] Central Syslog (second part of #53): `logging host`, `logging trap`, `show logging` and the server `syslog` command. Messages travel one way over the simulated path, stamped with the sender's clock, and collected messages are saved (newest 300 per lab, shared by all collectors).
+- [x] Read-only SNMPv2c (third part of #53): router `snmp-server community … ro`, contact and location; `snmpget` and `snmpwalk` from PCs and servers for the system group and interface status. The monitoring dashboard can use `Snmp.Get`, `Snmp.Walk` and `Syslog.Collected`.
+- [ ] SNMP `sysUpTime` and interface counters after uptime and traffic volume are modeled (#60); QoS later in #53.
+- [ ] Native Windows check of the router workspace output.
+
 ## Unreleased: router route table
 - [x] Shared IPv4/IPv6 table for connected, static, and default routes with next-hop eligibility.
 - [x] Added acceptance tests and compiled WPF smoke for route removal after interface shutdown.

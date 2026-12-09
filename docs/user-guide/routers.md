@@ -13,9 +13,9 @@ A small IOS-style CLI. Type `?` at any prompt for the commands available in that
 
 | Mode (prompt) | Commands |
 | --- | --- |
-| User `RTR01>` | `enable`, `show ip interface brief`, `show ip interface <Gi0/n[.VLAN]>`, `show ip route`, `show access-lists [<name>]`, `show vrrp [brief]` |
-| Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm`, `clear access-list counters [<name>]` |
-| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `ip access-list extended <name>`, `no ip access-list extended <name>`, `exit`, `end` |
+| User `RTR01>` | `enable`, `show ip interface brief`, `show ip interface <Gi0/n[.VLAN]>`, `show ip route`, `show access-lists [<name>]`, `show vrrp [brief]`, `show clock`, `show ntp status`, `show ntp associations` |
+| Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm`, `clear access-list counters [<name>]`, `clock set <hh:mm:ss> <day> <month> <year>`, `show logging` |
+| Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `ip access-list extended <name>`, `no ip access-list extended <name>`, `ntp server <IPv4>`, `no ntp server <IPv4>`, `ntp master [1-15]`, `no ntp master`, `logging host <IPv4>`, `no logging host <IPv4>`, `logging trap <0-7 or level>`, `no logging trap`, `snmp-server community <string> ro`, `no snmp-server community <string>`, `snmp-server contact <text>`, `snmp-server location <text>` (and their `no` forms), `exit`, `end` |
 | Access list `RTR01(config-ext-nacl)#` | `[<sequence>] permit\|deny ip <source> <destination>`, `no <sequence>`, `exit`, `end` |
 | Interface `RTR01(config-if)#` | `ip address <IPv4> <mask>`, `no ip address`, `shutdown`, `no shutdown`, `ip helper-address <IPv4>`, `no ip helper-address <IPv4>`, `encapsulation dot1q <VLAN>` (subinterfaces), `ip access-group <name> in\|out`, `no ip access-group [<name>] in\|out`, `vrrp <1-255> ip <IPv4>`, `vrrp <1-255> priority <1-254>`, `vrrp <1-255> preempt`, `no vrrp <1-255> preempt`, `no vrrp <1-255>`, `exit`, `end` |
 
@@ -166,7 +166,7 @@ Simplifications, compared with Cisco IOS named extended access lists:
 - Firewall devices keep their own first-match rules.
 
 ## Startup configuration
-`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, access lists, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
+`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, access lists, NTP, logging and SNMP settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
 
 ## Gateway redundancy (VRRP)
 VRRP lets two or more routers share one virtual gateway address, so PCs keep working when a router fails. Give each router its own address on the LAN, then the same group and virtual address. PCs use the virtual address as their default gateway.
@@ -198,6 +198,51 @@ Simplifications, compared with VRRP version 3 (RFC 9568) and Cisco IOS:
 - Which router is master is runtime state. Reopening a lab starts a fresh election.
 - The election is worked out when something looks at the LAN (a ping, trace or `show vrrp`). If the master fails and recovers with nothing looking in between, EITS never saw the failover, so a backup with preemption off does not keep the role.
 - **Object tracking is not simulated.** If the master loses its *other* interface, it stays master and traffic fails with `has no route`. Lower its priority by hand, as tracking would, or let the routers form an OSPF neighborship across the LAN (`no passive-interface` on it) so the master reroutes through the backup.
+
+## Clock and NTP
+Each lab keeps its own reference time. A new lab starts at 09:00 UTC on Monday 5 January 2026. The lab time runs while the lab is open. It is saved with the lab file once any router has NTP, logging or SNMP settings (running or startup) or a server has collected Syslog messages; a lab without these saves exactly as before and reopens at the starting time. Only elapsed time is used: the date never comes from your computer's clock, and time that passes after the last save is not kept. A router starts with the lab time and shows `*` in `show clock` until NTP synchronizes it, as IOS marks a time that is not authoritative.
+
+- `clock set 14:30:00 5 January 2026` (or `March 1 2026`, month first) sets the router's own clock. Years 1993 to 2035 are accepted, as on IOS.
+- `ntp master [stratum]` serves the router's own clock to NTP clients at that stratum (default 8). `ntp server <IPv4>` polls another router, and up to 4 servers are allowed.
+- A client synchronizes to the reachable server with the lowest stratum and runs one stratum below it (RFC 5905). Its `show clock` then follows the master's clock. A server at stratum 15, an unsynchronized server, or a device that does not run NTP never synchronizes a client. A master that reaches a lower-stratum server uses that server instead.
+- Polls take the simulated path in both directions, so interfaces, routes (static or learned by OSPF), static NAT, port security and firewall rules all apply. A firewall must allow `Ntp`, not only ping. `show ntp associations` lists each server, marks the selected one with `*`, and adds an `EITS:` line explaining why a server does not count.
+
+Example: R1 is the master, and R2 reaches it at 10.0.12.1.
+```text
+RTR01(config)# ntp master 3
+RTR02(config)# ntp server 10.0.12.1
+RTR02# show ntp status
+Clock is synchronized, stratum 4, reference is 10.0.12.1
+```
+Simplifications: synchronization is immediate, with no poll interval, delay, offset filtering, peers, broadcast or authentication; times are UTC only; switches, PCs and servers have no NTP; polls do not learn ARP entries. `ntp` settings are part of the running and startup configuration. A clock set by hand is not saved: `reload confirm`, turning the router off and on (**Power on** in the Inspector), or reopening the lab starts it from the lab time again. The main-window event log keeps your computer's time; only router clocks use the lab time.
+
+## Syslog
+Routers log messages in the IOS format `%FACILITY-SEVERITY-MNEMONIC: text`. Severities follow RFC 5424: 0 emergencies, 1 alerts, 2 critical, 3 errors, 4 warnings, 5 notifications, 6 informational and 7 debugging.
+
+- Messages: `%SYS-5-CONFIG_I` when you leave configuration mode, `%LINK-5-CHANGED` on `shutdown`, `%LINK-3-UPDOWN` on `no shutdown`, `%SYS-6-CLOCKUPDATE` on `clock set`, and `%SYS-5-RESTART` after `reload confirm`.
+- `logging host <IPv4>` sends messages to a collector, and up to 4 collectors are allowed. `logging trap <level>` sends only messages at that severity or lower (default `informational`). Every message stays in the router's local buffer, which keeps the last 50 lines.
+- Any online lab server is a collector. On the server console, `syslog` lists the last 30 messages it received, newest first, with the sender's name and source address.
+- Syslog uses UDP, so it is one way: the collector needs no route back to the router. The forward path still has to work, and a firewall must allow `Syslog`. Routes learned by OSPF count. When static NAT on the way translates the router's address, the collector records the translated source, as a real collector would.
+- Each message carries the sending router's clock. A router that NTP has not synchronized marks its time with `*`, so collected logs from several routers line up only when they share an NTP source. That is the main reason to run NTP with Syslog.
+- `show logging` shows the trap level, how many messages each collector got or dropped, an `EITS:` reason for the last drop, and the local buffer.
+
+Simplifications: only the messages above are generated, not cable or power changes made on the canvas; no facility, source interface, rate limiting, TCP or TLS transport; nothing is retransmitted; deliveries do not learn ARP entries. The lab keeps the newest 300 collected messages across all collectors, and they are saved with the lab. That limit is shared: a busy collector can push out another collector's older messages. The local buffer and counters are not saved, and `reload confirm` or turning the router off and on empties them.
+
+## SNMP (read-only)
+A router can answer SNMPv2c queries from lab PCs and servers.
+
+- `snmp-server community <string> ro` lets managers that send that exact community string read the router, and up to 4 strings are allowed. Community strings are case-sensitive and are shown in `show running-config`, as on IOS. They are never written to the event log. `rw` is refused because EITS models read-only SNMP.
+- `snmp-server contact <text>` and `snmp-server location <text>` set `sysContact` and `sysLocation`.
+- On a PC or server console:
+  - `snmpget -v2c -c <community> <router> <oid>` reads one object.
+  - `snmpwalk -v2c -c <community> <router> [oid]` lists a subtree in OID order. The default subtree is all of MIB-2.
+  - Objects can be given as numbers (`1.3.6.1.2.1.1.5.0`) or names (`sysName.0`, `IF-MIB::ifOperStatus.2`, `system`, `ifTable`).
+- Objects: `sysDescr`, `sysContact`, `sysName` and `sysLocation` (RFC 3418), `ifNumber`, and for each port and subinterface `ifIndex`, `ifDescr`, `ifAdminStatus` and `ifOperStatus` (RFC 2863). An object the router lacks reads `No Such Object`. Interface indexes are stable (RFC 2863). Each of the router's cables gets 1, 2, 3 … in the order the agent first sees it, and its subinterface for VLAN v gets the port's index × 10000 + v. Removing a cable or a subinterface never renumbers another interface, even though EITS renames the remaining Gi0/n ports, and a new cable never reuses an old index. Numbering starts again when the router reinitializes: after `reload confirm`, a power cycle, or reopening the lab.
+- The request and its response both take the simulated path, so the router needs a route back. A firewall must allow `Snmp`. A router without an agent, a wrong community or a failed path all end in `Timeout: No Response`, as with a real agent. An `EITS:` line then explains why.
+
+A console query is real traffic, like `ping`: it can teach ARP entries and trip port security. Reads through the monitoring API do neither.
+
+Simplifications: no SET, traps, SNMPv1 or SNMPv3; no `sysUpTime` or interface traffic counters yet, because EITS does not model uptime or traffic volume; only routers run an agent.
 
 ## Startup configuration
 `copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, VRRP groups, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.

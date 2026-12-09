@@ -31,11 +31,13 @@ public sealed class RouterConsole
     });
     public string Help=>mode switch
     {
-        Mode.User => "enable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | ?",
+        Mode.User => "enable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | show clock | show ntp status | show ntp associations | ?",
         Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | " +
-             "clear access-list counters [<name>] | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+             "clear access-list counters [<name>] | show clock | show ntp status | show ntp associations | show logging | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | " +
-             "ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | ip access-list extended <name> | no ip access-list extended <name> | exit | end | ?",
+             "ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | ip access-list extended <name> | no ip access-list extended <name> | " +
+             "ntp server <IPv4> | no ntp server <IPv4> | ntp master [1-15] | no ntp master | logging host <IPv4> | no logging host <IPv4> | logging trap <0-7|level> | no logging trap | " +
+             "snmp-server community <string> ro | no snmp-server community <string> | snmp-server contact|location <text> | no snmp-server contact|location | exit | end | ?",
         Mode.Router => "network <address> <wildcard> area 0 | no network <address> <wildcard> area 0 | router-id <A.B.C.D> | no router-id | passive-interface <Gi0/n[.VLAN]> | no passive-interface <Gi0/n[.VLAN]> | interface <Gi0/n[.VLAN]> | exit | end | ?",
         Mode.AccessList => "[<sequence>] permit|deny ip <source> <destination> | no <sequence> | exit | end | ? " +
              "(source and destination: any, host A.B.C.D, A.B.C.D/len or A.B.C.D <wildcard>)",
@@ -135,6 +137,12 @@ public sealed class RouterConsole
             else local.Enabled=enabled.Value;
         }
         lab.Log(router.Name,$"{port.Alias}: {(network.IPv4==""?"no IPv4 address":$"{network.IPv4}/{network.Prefix4}")}; {((enabled??wasEnabled)?"enabled":"administratively down")}.");
+        if(enabled is { } on && on!=wasEnabled)
+        {
+            var name="GigabitEthernet"+port.Alias[2..];
+            if(!on)new Syslog(lab).Emit(router,"LINK",5,"CHANGED",$"Interface {name}, changed state to administratively down");
+            else new Syslog(lab).Emit(router,"LINK",3,"UPDOWN",$"Interface {name}, changed state to {(Describe(port).LinkUp?"up":"down")}");
+        }
     }
     public void ConfigureInterface(string alias,string address,int prefix,bool enabled)
     {
@@ -629,6 +637,103 @@ public sealed class RouterConsole
         }));
     }
 
+    string NtpServer(string address,bool remove)
+    {
+        var server=NetworkTime.ValidServer(address)??throw new InvalidOperationException("Enter a unicast IPv4 NTP server address.");
+        var ntp=router.Ntp;
+        if(remove)
+        {
+            if(ntp is null || !ntp.Servers.Remove(server))throw new InvalidOperationException("That NTP server is not configured.");
+            if(ntp.Servers.Count==0 && ntp.Master is null)router.Ntp=null;
+            lab.Log(router.Name,$"Removed NTP server {server}.");
+            return "NTP server removed.";
+        }
+        if(ntp?.Servers.Contains(server)==true)return "NTP server set.";
+        if(ntp?.Servers.Count>=NtpSettings.MaxServers)throw new InvalidOperationException($"A lab router polls up to {NtpSettings.MaxServers} NTP servers.");
+        (router.Ntp??=new()).Servers.Add(server);
+        lab.Log(router.Name,$"Added NTP server {server}.");
+        return "NTP server set.";
+    }
+    string NtpMaster(string? stratum,bool remove)
+    {
+        if(remove)
+        {
+            if(router.Ntp?.Master is null)throw new InvalidOperationException("This router is not an NTP master.");
+            router.Ntp.Master=null;
+            if(router.Ntp.Servers.Count==0)router.Ntp=null;
+            lab.Log(router.Name,"Stopped serving its own clock over NTP.");
+            return "NTP master removed.";
+        }
+        int value=NtpSettings.DefaultMasterStratum;
+        if(stratum is not null && (!int.TryParse(stratum,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out value) || value is <1 or >15))
+            throw new InvalidOperationException("Use an NTP master stratum from 1 to 15.");
+        (router.Ntp??=new()).Master=value;
+        lab.Log(router.Name,$"Serving its own clock over NTP at stratum {value}.");
+        return $"NTP master set at stratum {value}.";
+    }
+
+    string Logging(string address,bool remove)
+    {
+        var host=NetworkTime.ValidServer(address)??throw new InvalidOperationException("Enter a unicast IPv4 Syslog collector address.");
+        var logging=router.Logging;
+        if(remove)
+        {
+            if(logging is null || !logging.Hosts.Remove(host))throw new InvalidOperationException("That logging host is not configured.");
+            if(logging.Hosts.Count==0 && logging.Trap is null)router.Logging=null;
+            lab.Log(router.Name,$"Removed logging host {host}.");
+            return "Logging host removed.";
+        }
+        if(logging?.Hosts.Contains(host)==true)return "Logging host set.";
+        if(logging?.Hosts.Count>=SyslogSettings.MaxHosts)throw new InvalidOperationException($"A lab router sends to up to {SyslogSettings.MaxHosts} logging hosts.");
+        (router.Logging??=new()).Hosts.Add(host);
+        lab.Log(router.Name,$"Added logging host {host}.");
+        return "Logging host set.";
+    }
+    string Trap(string? level)
+    {
+        if(level is null)
+        {
+            if(router.Logging?.Trap is null)return "Trap level is already informational.";
+            router.Logging.Trap=null;
+            if(router.Logging.Hosts.Count==0)router.Logging=null;
+            lab.Log(router.Name,"Syslog trap level reset to informational.");
+            return "Trap level reset to informational.";
+        }
+        int value=Syslog.ParseLevel(level);
+        (router.Logging??=new()).Trap=value;
+        lab.Log(router.Name,$"Syslog trap level {Syslog.LevelName(value)}.");
+        return $"Trap level set to {Syslog.LevelName(value)}.";
+    }
+    string Community(string name,bool remove)
+    {
+        if(!Snmp.ValidCommunity(name))throw new InvalidOperationException("Use a community string of 1 to 32 printable characters without spaces.");
+        var snmp=router.Snmp;
+        if(remove)
+        {
+            if(snmp is null || !snmp.Communities.Remove(name))throw new InvalidOperationException("That community string is not configured.");
+            Tidy();
+            lab.Log(router.Name,"Removed an SNMP community.");
+            return "SNMP community removed.";
+        }
+        if(snmp?.Communities.Contains(name)==true)return "SNMP community set.";
+        if(snmp?.Communities.Count>=SnmpSettings.MaxCommunities)throw new InvalidOperationException($"A lab router accepts up to {SnmpSettings.MaxCommunities} community strings.");
+        (router.Snmp??=new()).Communities.Add(name);
+        // The log never repeats the community string: it is the agent's only credential.
+        lab.Log(router.Name,"Added a read-only SNMP community.");
+        return "SNMP community set (read-only).";
+    }
+    string SnmpText(bool location,string? text)
+    {
+        if(text is not null && !Snmp.ValidText(text))throw new InvalidOperationException($"Use 1 to {SnmpSettings.MaxText} printable characters.");
+        var snmp=router.Snmp??=new();
+        if(location)snmp.Location=text;else snmp.Contact=text;
+        Tidy();
+        lab.Log(router.Name,$"SNMP {(location?"location":"contact")} {(text is null?"removed":"set")}.");
+        return $"SNMP {(location?"location":"contact")} {(text is null?"removed":"set")}.";
+    }
+    void Tidy(){if(router.Snmp is {Communities.Count:0,Contact:null,Location:null})router.Snmp=null;}
+    void ConfiguredFromConsole()=>new Syslog(lab).Emit(router,"SYS",5,"CONFIG_I","Configured from console by console");
+
     public Reply Execute(string line)
     {
         try
@@ -636,6 +741,8 @@ public sealed class RouterConsole
             if(line.Length>256)throw new InvalidOperationException("Use a command up to 256 characters.");
             var raw=line.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
             var tokens=raw.Select(s=>s.ToLowerInvariant()).ToArray();
+            // Community strings, contact and location keep their case; the rest of the command does not.
+            string Rest(int from)=>string.Join(' ',raw[from..]);
             if(tokens.Length==0)return new(true,"");
             if(tokens is ["?"] or ["help"])return new(true,Help);
             RequireOnline();
@@ -648,8 +755,9 @@ public sealed class RouterConsole
                 case ["enable"] when mode==Mode.User: mode=Mode.Privileged;result="";break;
                 case ["disable"] when mode==Mode.Privileged: mode=Mode.User;result="";break;
                 case ["configure", "terminal"] when mode==Mode.Privileged: mode=Mode.Configuration;result="";break;
-                case ["end"] when mode is Mode.Interface or Mode.Configuration or Mode.Router or Mode.AccessList: mode=Mode.Privileged;selected=null;editing=null;result="";break;
+                case ["end"] when mode is Mode.Interface or Mode.Configuration or Mode.Router or Mode.AccessList: mode=Mode.Privileged;selected=null;editing=null;result="";ConfiguredFromConsole();break;
                 case ["exit"] when mode!=Mode.User:
+                    if(mode==Mode.Configuration)ConfiguredFromConsole();
                     mode=mode switch {Mode.Interface or Mode.Router or Mode.AccessList=>Mode.Configuration,Mode.Configuration=>Mode.Privileged,_=>Mode.User};
                     selected=null;editing=null;result="";break;
                 case ["show","access-lists"] when mode is Mode.User or Mode.Privileged: result=ShowLists(null);break;
@@ -670,9 +778,38 @@ public sealed class RouterConsole
                 case ["reload"] when mode==Mode.Privileged:
                     result="Reload discards unsaved running settings. To restore startup-config, type reload confirm.";break;
                 case ["reload","confirm"] when mode==Mode.Privileged:
-                    result=startup.Reload();mode=Mode.User;selected=null;break;
+                    result=startup.Reload();mode=Mode.User;selected=null;
+                    new Syslog(lab).Emit(router,"SYS",5,"RESTART","System restarted --");break;
                 case ["show","running-config"] when mode==Mode.Privileged: result=startup.Show(false);break;
                 case ["show","ip","route"] when mode is Mode.User or Mode.Privileged: result=ShowRoutes();break;
+                case ["show","clock"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowClock(router);break;
+                case ["show","ntp","status"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowStatus(router);break;
+                case ["show","ntp","associations"] when mode is Mode.User or Mode.Privileged: result=new NetworkTime(lab).ShowAssociations(router);break;
+                case ["clock","set",var time,var first,var second,var year] when mode==Mode.Privileged:
+                    var clocks=new NetworkTime(lab);var before=clocks.Clock(router);
+                    result=clocks.Set(router,NetworkTime.ParseSet(time,first,second,year));
+                    static string Short(DateTimeOffset t)=>t.UtcDateTime.ToString("HH:mm:ss 'UTC' ddd MMM d yyyy",System.Globalization.CultureInfo.InvariantCulture);
+                    new Syslog(lab).Emit(router,"SYS",6,"CLOCKUPDATE",$"System clock has been updated from {Short(before)} to {Short(clocks.Clock(router))}, configured from console by console.");
+                    break;
+                case ["show","logging"] when mode==Mode.Privileged: result=new Syslog(lab).Show(router);break;
+                case ["logging","host",var host] when mode==Mode.Configuration: result=Logging(host,false);break;
+                case ["no","logging","host",var host] when mode==Mode.Configuration: result=Logging(host,true);break;
+                case ["logging","trap",var level] when mode==Mode.Configuration: result=Trap(level);break;
+                case ["no","logging","trap"] when mode==Mode.Configuration: result=Trap(null);break;
+                case ["snmp-server","community",_,"ro"] when mode==Mode.Configuration: result=Community(raw[2],false);break;
+                case ["snmp-server","community",_] when mode==Mode.Configuration: result=Community(raw[2],false);break;
+                case ["snmp-server","community",_,"rw"] when mode==Mode.Configuration:
+                    throw new InvalidOperationException("EITS models read-only SNMP. Use snmp-server community <string> ro.");
+                case ["no","snmp-server","community",_,..] when mode==Mode.Configuration && tokens.Length<=5: result=Community(raw[3],true);break;
+                case ["snmp-server","contact",_,..] when mode==Mode.Configuration: result=SnmpText(false,Rest(2));break;
+                case ["snmp-server","location",_,..] when mode==Mode.Configuration: result=SnmpText(true,Rest(2));break;
+                case ["no","snmp-server","contact",..] when mode==Mode.Configuration: result=SnmpText(false,null);break;
+                case ["no","snmp-server","location",..] when mode==Mode.Configuration: result=SnmpText(true,null);break;
+                case ["ntp","server",var server] when mode==Mode.Configuration: result=NtpServer(server,false);break;
+                case ["no","ntp","server",var server] when mode==Mode.Configuration: result=NtpServer(server,true);break;
+                case ["ntp","master"] when mode==Mode.Configuration: result=NtpMaster(null,false);break;
+                case ["ntp","master",var stratum] when mode==Mode.Configuration: result=NtpMaster(stratum,false);break;
+                case ["no","ntp","master"] when mode==Mode.Configuration: result=NtpMaster(null,true);break;
                 case ["show","vrrp"] when mode is Mode.User or Mode.Privileged: result=ShowVrrp(false);break;
                 case ["show","vrrp","brief"] when mode is Mode.User or Mode.Privileged: result=ShowVrrp(true);break;
                 case ["vrrp",var g,"ip",var vip] when mode==Mode.Interface:

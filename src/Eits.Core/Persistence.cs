@@ -46,7 +46,7 @@ public static class Persistence
         if (lab.SchemaVersion != CurrentSchema || lab.Name is null || lab.Exercise is null || lab.Devices is null || lab.Links is null || lab.Events is null || lab.Devices.Count > 128 || lab.Links.Count > 512 || lab.Events.Count > 300)
             throw new InvalidDataException("Unsupported lab version or size.");
         if (lab.Devices.Any(d => d is null || d.Id == Guid.Empty || string.IsNullOrWhiteSpace(d.Name) || d.Name.Length > 64 || !double.IsFinite(d.X) || !double.IsFinite(d.Y) || d.X < 0 || d.Y < 0 || d.X > 3700 || d.Y > 2600
-            || d.Network is null || d.Server is null || d.Routes is null || d.Rules is null || d.Domain is null || !ValidAddress(d.Network) || d.Network.DhcpHelper is not null || d.Network.Vrrp is not null || !RouterAcl.Unbound(d.Network) || !RouterAcl.Valid(d.AccessLists,d.Kind == DeviceKind.Router) || !SpanningTree.ValidBridgePriority(d.BridgePriority) || !OspfProcess.Valid(d.Ospf) || (d.Ospf is not null && d.Kind != DeviceKind.Router) || !Nat.Valid(d.NatStatics) || (d.NatStatics is not null && d.Kind != DeviceKind.Router) || (d.BridgePriority is not null && d.Kind != DeviceKind.Switch) || !DhcpSnooping.Valid(d.DhcpSnooping,d.SnoopingVlans,d.Kind == DeviceKind.Switch) || !d.Server.Valid() || !StartupConfiguration.Valid(d.Kind,d.StartupConfig) || ((d.Server.WebHome is not null || d.Server.Mail is not null || d.Server.DhcpScopes.Any()) && d.Kind != DeviceKind.Server) || d.Routes.Any(r => r is null || r.Network is null || r.NextHop is null) || d.Rules.Any(r => r is null || r.Source is null || r.Destination is null)))
+            || d.Network is null || d.Server is null || d.Routes is null || d.Rules is null || d.Domain is null || !ValidAddress(d.Network) || d.Network.DhcpHelper is not null || d.Network.Vrrp is not null || !RouterAcl.Unbound(d.Network) || !RouterAcl.Valid(d.AccessLists,d.Kind == DeviceKind.Router) || !SpanningTree.ValidBridgePriority(d.BridgePriority) || !OspfProcess.Valid(d.Ospf) || (d.Ospf is not null && d.Kind != DeviceKind.Router) || !Nat.Valid(d.NatStatics) || (d.NatStatics is not null && d.Kind != DeviceKind.Router) || (d.BridgePriority is not null && d.Kind != DeviceKind.Switch) || !DhcpSnooping.Valid(d.DhcpSnooping,d.SnoopingVlans,d.Kind == DeviceKind.Switch) || !d.Server.Valid() || !StartupConfiguration.Valid(d.Kind,d.StartupConfig) || ((d.Server.WebHome is not null || d.Server.Mail is not null || d.Server.DhcpScopes.Any()) && d.Kind != DeviceKind.Server) || d.Routes.Any(r => r is null || r.Network is null || r.NextHop is null) || !NetworkTime.Valid(d.Kind,d.Ntp) || !Syslog.Valid(d.Kind,d.Logging) || !Snmp.Valid(d.Kind,d.Snmp) || d.Rules.Any(r => r is null || r.Source is null || r.Destination is null)))
             throw new InvalidDataException("Lab contains an invalid device.");
         if(lab.Devices.Sum(d=>(long)(d.Server.WebImage?.Bgra.Length??0))>WebImage.MaxLabBytes)
             throw new InvalidDataException("This lab can hold up to 2 MiB of decoded image pixels.");
@@ -67,6 +67,7 @@ public static class Persistence
             lab.Devices.Any(d => !d.IsGateway && d.Kind != DeviceKind.Switch && lab.Links.Count(l => l.Has(d.Id)) > 1) ||
             lab.Events.Any(e => e is null || e.Source is null || e.Message is null))
             throw new InvalidDataException("Lab contains an invalid cable or log entry.");
+        if (!Syslog.ValidMessages(lab)) throw new InvalidDataException("Lab contains an invalid Syslog message.");
         if (!LabBuilder.Valid(lab.CustomExercise)) throw new InvalidDataException("Lab contains an invalid custom exercise.");
         if (!WorkstationFiles.ValidLab(lab)) throw new InvalidDataException("Lab contains an invalid simulated disk.");
         if (!TicketDesk.Valid(lab.Tickets))
@@ -107,6 +108,8 @@ public static class Persistence
     }
     public static void Write(string path, LabState lab)
     {
+        // Writing a file keeps the time that passed while the lab was open.
+        lab.Clock.Commit();
         var data = Encode(lab);
         if (System.Text.Encoding.UTF8.GetByteCount(data) > 4_000_000) throw new InvalidDataException("Lab exceeds the 4 MB limit.");
         var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
