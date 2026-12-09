@@ -202,7 +202,7 @@ public static class StudyCatalog
             """
             1. Click Sales lab, then Grade.
             Expected: 0 / 6.
-            2. Promote SRV01 to corp.test: double-click SRV01, sign in as .\Administrator with Practice123! (Send Ctrl+Alt+Del → Administrator), choose Yes on the UAC prompt for Server Manager, then Add roles; or select SRV01 and run domain new corp.test.
+            2. Promote SRV01 to corp.test: double-click SRV01, sign in as .\Administrator with Practice123! (Send Ctrl+Alt+Del → Administrator), choose Yes on the UAC prompt for Server Manager, then Add Roles and Features (Server Roles: Active Directory Domain Services; AD DS: corp.test; Install); or select SRV01 and run domain new corp.test.
             Expected: Domain corp.test ready.
             3. Start, Active Directory opens Active Directory Users and Computers (no second UAC prompt in the same sign-in). Create OU Sales, user sales1 in that OU with an invented password of 6–128 characters, group SalesStaff, and add sales1 to SalesStaff. Console: ou add Sales, then user add, group add, and group member.
             4. Create the DHCP scope on SRV01: first 10.77.10.100, last 10.77.10.119, prefix 24, no gateway, DNS 10.77.10.10. Console: dhcp scope 10.77.10.100 10.77.10.119 24 - 10.77.10.10.
