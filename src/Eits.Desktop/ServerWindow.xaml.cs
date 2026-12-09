@@ -59,13 +59,29 @@ public partial class ServerWindow : Window
     Guid pendingSession;
     Action? pendingPrivileged;
     void ServerManagerClick(object sender,RoutedEventArgs e)=>OpenTool(OverviewTab);
-    void ConfigureDnsRoleClick(object sender,RoutedEventArgs e)=>OpenTool(DnsTab);
-    void ConfigureDhcpRoleClick(object sender,RoutedEventArgs e)=>OpenTool(DhcpTab);
-    void PromoteDomainClick(object sender,RoutedEventArgs e)
+    // Manage > Add Roles and Features (S06). The wizard edits a draft; only its Install runs the existing role paths.
+    void AddRolesFeaturesClick(object sender,RoutedEventArgs e)
     {
-        if(!server.Online || server.Server.Directory is not null)return;
-        var requested=DomainName.Text.Trim();
-        Apply(()=>services.CreateDomain(server,requested),"This simulated server is now a domain controller.");
+        if(!server.Online)return;
+        StartMenu.IsOpen=false;
+        var wizard=new AddRolesWizardWindow(lab,server,services){Owner=this};
+        var area=SystemParameters.WorkArea;
+        wizard.Width=Math.Max(wizard.MinWidth,Math.Min(wizard.Width,area.Width-28));
+        wizard.Height=Math.Max(wizard.MinHeight,Math.Min(wizard.Height,area.Height-28));
+        wizard.ShowDialog();
+        AfterAddRoles(wizard.Results);
+        AddRolesFeatures.Focus();
+    }
+    void AfterAddRoles(IReadOnlyList<AddRolesResult> results)
+    {
+        Refresh();
+        if(results.Count==0)return;
+        var failed=results.FirstOrDefault(r=>!r.Succeeded);
+        Feedback.Text=failed is null?"Add Roles and Features: installation succeeded.":$"{failed.Role}: {failed.Detail}";
+        if(failed is null||!WindowsRights.IsRefusal(failed.Detail))return;
+        AccessDeniedTitle.Text=WindowsRights.AccessDeniedTitle;
+        AccessDeniedDetail.Text=failed.Detail;
+        AccessDenied.Visibility=Visibility.Visible;
     }
     void ShowDesktopClick(object sender,RoutedEventArgs e)
     {
@@ -248,7 +264,7 @@ public partial class ServerWindow : Window
         PowerMenu.Header=server.Online?"Shut _down simulated server":"_Power on simulated server";
         StartDirectory.IsEnabled=server.Online && createDirectory is not null;
         StartGroupPolicy.IsEnabled=server.Online && createGroupPolicy is not null;
-        PromoteDomain.IsEnabled=DomainName.IsEnabled=server.Online&&roles.Directory is null;
+        AddRolesFeatures.IsEnabled=server.Online;
         var dnsRight=server.SignedIn.Length==0?"The lab console is in its default administrator session.":
             WindowsRights.CanChangeServerDns(lab,server)?"This sign-in can edit DNS.":
             "This sign-in cannot edit DNS. A refused change is not saved.";
@@ -649,10 +665,25 @@ public partial class ServerWindow : Window
         ScopePrefix.Text="99";Click(ApplyScope);
         if(!ReferenceEquals(applied,server.Server.Scope))
             throw new InvalidOperationException("The DHCP form accepted an invalid prefix.");
-        DomainName.Text="corp.test";Click(PromoteDomain);
-        if(server.Server.Directory?.Name!="corp.test" || PromoteDomain.IsEnabled ||
-            !DirectoryRole.Text.Contains("corp.test",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("Server Manager did not promote the simulated domain controller.");
+        // S06: Manage > Add Roles and Features. Cancel or Esc on any page leaves the lab as it was;
+        // Install promotes through the same CreateDomain path the old Promote server button used.
+        WorkspaceTabs.SelectedItem=OverviewTab;
+        if(!AddRolesFeatures.IsEnabled||AddRolesFeatures.Content as string!="Add _Roles and Features")
+            throw new InvalidOperationException("Server Manager did not offer Manage > Add Roles and Features.");
+        var beforeWizard=Persistence.Encode(lab);
+        foreach(var (stop,escape) in new[]{(AddRolesPage.BeforeYouBegin,true),(AddRolesPage.ServerRoles,false),
+                    (AddRolesPage.AdDs,true),(AddRolesPage.Confirmation,true),(AddRolesPage.Confirmation,false)})
+        {
+            RunAddRolesWizard(w=>w.SmokeCancelAt(stop,"corp.test",escape));
+            if(Persistence.Encode(lab)!=beforeWizard||server.Server.Directory is not null)
+                throw new InvalidOperationException($"Cancelling Add Roles and Features on {stop} changed the lab.");
+        }
+        RunAddRolesWizard(w=>w.SmokeInstall("corp.test"));
+        SmokeFreshServerDnsAndDhcp();
+        if(server.Server.Directory?.Name!="corp.test" || !AddRolesFeatures.IsEnabled ||
+            !DirectoryRole.Text.Contains("corp.test",StringComparison.OrdinalIgnoreCase)||
+            !Feedback.Text.Contains("installation succeeded",StringComparison.Ordinal))
+            throw new InvalidOperationException("Add Roles and Features did not promote the simulated domain controller.");
         services.AddUser(server,"std1","Users","Standard-1!");
         var records=server.Server.Records.Count;
         var signedIn=server.SignedIn;
@@ -678,6 +709,40 @@ public partial class ServerWindow : Window
                 throw new InvalidOperationException("The server console did not refuse the same DNS change.");
         }
         finally{server.SignedIn=signedIn;Refresh();}
+    }
+
+    void SmokeFreshServerDnsAndDhcp()
+    {
+        var fresh=lab.Add(DeviceKind.Server,80,80);
+        fresh.Network.IPv4="10.8.0.10";fresh.Network.Prefix4=24;
+        if(fresh.Server.Scope is not null||fresh.Server.DnsEnabled||fresh.Server.Directory is not null||fresh.Server.DhcpScopes.Any())
+            throw new InvalidOperationException("The fresh server already had a role.");
+        var desk=new ServerWindow(lab,fresh);
+        try
+        {
+            desk.Show();
+            var before=Persistence.Encode(lab);
+            desk.RunAddRolesWizard(w=>w.SmokeRejectInvalidScopeBeforeInstall("fresh.test"));
+            if(Persistence.Encode(lab)!=before||fresh.Server.Directory is not null||fresh.Server.DnsEnabled||fresh.Server.Scope is not null)
+                throw new InvalidOperationException("A blocked multi-role install changed the fresh server.");
+            desk.RunAddRolesWizard(w=>w.SmokeInstallDnsAndDhcp("10.8.0.50","10.8.0.80","24"));
+            if(!fresh.Server.DnsEnabled||fresh.Server.Directory is not null||fresh.Server.Scope?.Start!="10.8.0.50"||fresh.Server.Scope.End!="10.8.0.80")
+                throw new InvalidOperationException("DNS and DHCP did not install on a server that had no scope.");
+        }
+        finally{desk.Close();}
+    }
+
+    internal void RunAddRolesWizard(Action<AddRolesWizardWindow> drive)
+    {
+        bool done=false;Exception? failure=null;
+        var pending=Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background,new Action(()=>{
+            if(OwnedWindows.OfType<AddRolesWizardWindow>().SingleOrDefault() is not {} wizard)return;
+            try{drive(wizard);done=true;}
+            catch(Exception e){failure=e;}
+            finally{if(wizard.IsVisible)wizard.Close();}
+        }));
+        AddRolesFeatures.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(!done){pending.Abort();throw new InvalidOperationException("Add Roles and Features did not pass the server smoke.",failure);}
     }
 
     internal void SmokeManagementLinks()

@@ -49,31 +49,22 @@
       <TabItem x:Name="OverviewTab" Header="Dash_board">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="12">
-            <TextBlock Text="Server Manager" FontSize="22" FontWeight="SemiBold"/>
-            <TextBlock Text="LOCAL SERVER  /  INSTALLED SIMULATED ROLES AND SERVICES" Style="{StaticResource Caption}" Margin="0,2,0,10"/>
+            <DockPanel>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                <TextBlock Text="Manage" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                <Button x:Name="AddRolesFeatures" Content="Add _Roles and Features" Click="AddRolesFeaturesClick"
+                        AutomationProperties.Name="Manage: Add Roles and Features"
+                        ToolTip="Open the Add Roles and Features Wizard for this simulated server"/>
+              </StackPanel>
+              <TextBlock Text="Server Manager" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            </DockPanel>
+            <TextBlock Text="LOCAL SERVER  /  INSTALLED SIMULATED ROLES AND SERVICES" Style="{StaticResource Caption}" Margin="0,2,0,10" TextWrapping="Wrap"/>
             <WrapPanel>
               <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="Active Directory" FontWeight="SemiBold"/><TextBlock x:Name="DirectoryRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
               <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="DNS Server" FontWeight="SemiBold"/><TextBlock x:Name="DnsRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
               <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="DHCP Server" FontWeight="SemiBold"/><TextBlock x:Name="DhcpRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
               <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="File and Storage Services" FontWeight="SemiBold"/><TextBlock x:Name="SharesRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
             </WrapPanel>
-            <Expander Header="Add roles" Margin="0,0,0,8" Foreground="{StaticResource Text}">
-              <StackPanel Margin="0,7,0,3">
-                <TextBlock Text="Configure this simulated server only. Roles are active when their settings are complete."
-                           Style="{StaticResource Caption}" TextWrapping="Wrap"/>
-                <WrapPanel Margin="0,7,0,7">
-                  <Button Content="Configure DNS" Click="ConfigureDnsRoleClick"/>
-                  <Button Content="Configure DHCP" Click="ConfigureDhcpRoleClick"/>
-                </WrapPanel>
-                <TextBlock Text="Add Active Directory Domain Services (new lab domain)" Style="{StaticResource Caption}"/>
-                <DockPanel Margin="0,4,0,3">
-                  <Button x:Name="PromoteDomain" DockPanel.Dock="Right" Content="Promote server"
-                        Click="PromoteDomainClick" Style="{StaticResource Primary}" Margin="7,0,0,0"/>
-                  <TextBox x:Name="DomainName" MaxLength="253" ToolTip="For example: corp.test"
-                       AutomationProperties.Name="New lab domain DNS name"/>
-                </DockPanel>
-              </StackPanel>
-            </Expander>
             <TextBox x:Name="Overview" IsReadOnly="True" TextWrapping="Wrap" Padding="10"
                      AutomationProperties.Name="Server network and role overview"/>
           </StackPanel>

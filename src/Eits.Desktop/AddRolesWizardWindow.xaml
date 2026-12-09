@@ -1,0 +1,180 @@
+<Window x:Class="Eits.Desktop.AddRolesWizardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Add Roles and Features Wizard" Width="820" Height="560" MinWidth="380" MinHeight="380"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResize"
+        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}"
+        KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="WizardKey" SizeChanged="WizardSizeChanged"
+        AutomationProperties.Name="Add Roles and Features Wizard">
+  <Window.Resources>
+    <Style x:Key="StepLink" TargetType="Button">
+      <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+        <Border x:Name="Row" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}" Padding="9,4">
+          <ContentPresenter HorizontalAlignment="Left" RecognizesAccessKey="False"/>
+        </Border>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Trigger>
+        </ControlTemplate.Triggers>
+      </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style TargetType="RadioButton"><Setter Property="Foreground" Value="{StaticResource Text}"/><Setter Property="Margin" Value="0,5"/></Style>
+    <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}"><Setter Property="Margin" Value="0,6,0,3"/></Style>
+  </Window.Resources>
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+
+    <!-- Header: page heading and destination server, as in Windows Server. -->
+    <Grid x:Name="HeaderGrid" Margin="18,14,18,8">
+      <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+      <StackPanel>
+        <TextBlock x:Name="PageHeading" FontSize="22" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
+        <TextBlock x:Name="StepCounter" Style="{StaticResource Caption}" Visibility="Collapsed" Margin="0,2,0,0"/>
+      </StackPanel>
+      <StackPanel x:Name="DestinationPanel" Grid.Column="1" HorizontalAlignment="Right" Margin="12,2,0,0">
+        <TextBlock Text="DESTINATION SERVER" Style="{StaticResource Caption}" HorizontalAlignment="Right"/>
+        <TextBlock x:Name="DestinationServer" HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                   AutomationProperties.Name="Destination server"/>
+      </StackPanel>
+    </Grid>
+
+    <Grid Grid.Row="1" Margin="0,4,0,0">
+      <Grid.ColumnDefinitions><ColumnDefinition x:Name="StepColumn" Width="190"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+      <ScrollViewer x:Name="StepScroller" VerticalScrollBarVisibility="Auto" KeyboardNavigation.TabIndex="2" Focusable="False">
+        <StackPanel x:Name="StepList" Margin="8,0,6,8" AutomationProperties.Name="Wizard pages"/>
+      </ScrollViewer>
+      <ScrollViewer x:Name="PageScroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    KeyboardNavigation.TabIndex="0" Focusable="False">
+        <Grid Margin="8,0,18,10">
+          <!-- Before You Begin -->
+          <StackPanel x:Name="BeforeYouBeginPage" AutomationProperties.Name="Before you begin">
+            <TextBlock TextWrapping="Wrap" Text="This wizard helps you install roles on the simulated server. You determine which roles to install based on what the lab needs, such as sharing documents or hosting a domain."/>
+            <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Text="Before you continue, verify that:"/>
+            <TextBlock TextWrapping="Wrap" Margin="12,4,0,0" Text="• The server has a static IPv4 address."/>
+            <TextBlock TextWrapping="Wrap" Margin="12,2,0,0" Text="• You are signed in with an account that may make the change."/>
+            <TextBlock TextWrapping="Wrap" Margin="0,12,0,0" Style="{StaticResource Caption}"
+                       Text="Simulation only. Nothing is installed on this PC. Cancel closes the wizard and leaves the lab as it was."/>
+          </StackPanel>
+          <!-- Installation Type -->
+          <StackPanel x:Name="InstallationTypePage" Visibility="Collapsed" AutomationProperties.Name="Select installation type">
+            <TextBlock TextWrapping="Wrap" Text="Select the installation type."/>
+            <RadioButton x:Name="RoleBasedInstall" IsChecked="True" Margin="0,10,0,2">
+              <TextBlock Text="Role-based or feature-based installation" FontWeight="SemiBold"/>
+            </RadioButton>
+            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="20,0,0,6" Text="Configure a single server by adding roles."/>
+            <RadioButton IsEnabled="False" ToolTip="Not simulated in EITS." ToolTipService.ShowOnDisabled="True">
+              <TextBlock Text="Remote Desktop Services installation" Foreground="{StaticResource Muted}"/>
+            </RadioButton>
+          </StackPanel>
+          <!-- Server Selection -->
+          <StackPanel x:Name="ServerSelectionPage" Visibility="Collapsed" AutomationProperties.Name="Select destination server">
+            <TextBlock TextWrapping="Wrap" Text="Select a server on which to install roles."/>
+            <RadioButton x:Name="ServerPoolChoice" IsChecked="True" Content="Select a server from the server pool" Margin="0,10,0,2"/>
+            <RadioButton IsEnabled="False" ToolTip="Not simulated in EITS." ToolTipService.ShowOnDisabled="True">
+              <TextBlock Text="Select a virtual hard disk" Foreground="{StaticResource Muted}"/>
+            </RadioButton>
+            <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="10,7" Margin="0,8,0,0">
+              <TextBlock x:Name="ServerPoolRow" TextWrapping="Wrap" AutomationProperties.Name="Server pool"/>
+            </Border>
+            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0" Text="The pool contains only this simulated server."/>
+          </StackPanel>
+          <!-- Server Roles -->
+          <Grid x:Name="ServerRolesPage" Visibility="Collapsed" AutomationProperties.Name="Select server roles">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition x:Name="RoleDescriptionColumn" Width="*"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <TextBlock Grid.ColumnSpan="2" TextWrapping="Wrap" Margin="0,0,0,8" Text="Select one or more roles to install on the selected server. Greyed roles are real Windows Server roles that EITS does not simulate."/>
+            <StackPanel Grid.Row="1">
+              <TextBlock Text="Roles" FontWeight="SemiBold" Margin="0,0,0,4"/>
+              <Border BorderBrush="{StaticResource Stroke}" BorderThickness="1" Background="{StaticResource Panel}" Padding="8,2">
+                <StackPanel x:Name="RoleList" AutomationProperties.Name="Roles"/>
+              </Border>
+            </StackPanel>
+            <StackPanel x:Name="RoleDescriptionPanel" Grid.Row="1" Grid.Column="1" Margin="14,0,0,0">
+              <TextBlock Text="Description" FontWeight="SemiBold" Margin="0,0,0,4"/>
+              <TextBlock x:Name="RoleDescription" TextWrapping="Wrap" AutomationProperties.Name="Role description" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+          </Grid>
+          <!-- Features -->
+          <StackPanel x:Name="FeaturesPage" Visibility="Collapsed" AutomationProperties.Name="Select features">
+            <TextBlock TextWrapping="Wrap" Text="Select one or more features to install on the selected server."/>
+            <TextBlock Text="Features" FontWeight="SemiBold" Margin="0,10,0,4"/>
+            <Border BorderBrush="{StaticResource Stroke}" BorderThickness="1" Background="{StaticResource Panel}" Padding="8,2">
+              <StackPanel>
+                <CheckBox IsChecked="True" IsEnabled="False" Content=".NET Framework 4.8 Features (Installed)"/>
+                <CheckBox IsEnabled="False" Content="Group Policy Management"/>
+                <CheckBox IsEnabled="False" Content="Remote Server Administration Tools"/>
+                <CheckBox IsChecked="True" IsEnabled="False" Content="Windows PowerShell (Installed)"/>
+              </StackPanel>
+            </Border>
+            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,8,0,0"
+                       Text="EITS does not simulate optional features. The lab management tools for each role are already on this server."/>
+          </StackPanel>
+          <!-- DNS Server -->
+          <StackPanel x:Name="DnsServerPage" Visibility="Collapsed" AutomationProperties.Name="DNS Server">
+            <TextBlock TextWrapping="Wrap" Text="Domain Name System (DNS) provides a standard method for associating names with numeric Internet addresses."/>
+            <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Text="Things to note:"/>
+            <TextBlock TextWrapping="Wrap" Margin="12,4,0,0" Text="• DNS Server is easier to manage on the same server as Active Directory Domain Services."/>
+            <TextBlock TextWrapping="Wrap" Margin="12,2,0,0" Text="• After installation, add host records in DNS Manager."/>
+          </StackPanel>
+          <!-- DHCP Server: hosts the scope inputs that Server Manager used to open from Add roles. -->
+          <StackPanel x:Name="DhcpServerPage" Visibility="Collapsed" AutomationProperties.Name="DHCP Server">
+            <TextBlock TextWrapping="Wrap" Text="Dynamic Host Configuration Protocol (DHCP) allows servers to assign IP addresses to computers on the network."/>
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,6,0,4"
+                       Text="EITS asks for the first IPv4 scope here so the role is active when it is installed. Remote clients need a helper on the receiving router interface."/>
+            <TextBlock Text="First IPv4" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="WizardScopeStart" MaxLength="15" AutomationProperties.Name="First DHCP IPv4"/>
+            <TextBlock Text="Last IPv4" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="WizardScopeEnd" MaxLength="15" AutomationProperties.Name="Last DHCP IPv4"/>
+            <TextBlock Text="IPv4 prefix or mask" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="WizardScopePrefix" MaxLength="15" AutomationProperties.Name="DHCP IPv4 prefix or mask"/>
+            <TextBlock Text="Default gateway (optional)" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="WizardScopeGateway" MaxLength="15" AutomationProperties.Name="DHCP default gateway"/>
+            <TextBlock Text="DNS server (optional)" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="WizardScopeDns" MaxLength="15" AutomationProperties.Name="DHCP DNS server"/>
+          </StackPanel>
+          <!-- AD DS: hosts the domain name input of the old Promote server control. -->
+          <StackPanel x:Name="AdDsPage" Visibility="Collapsed" AutomationProperties.Name="Active Directory Domain Services">
+            <TextBlock TextWrapping="Wrap" Text="Active Directory Domain Services (AD DS) stores information about users, computers and other devices on the network."/>
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,6,0,4"
+                       Text="In Windows Server you would promote the server after installation (Promote this server to a domain controller → Add a new forest). EITS promotes it to a new lab domain during installation and enables DNS."/>
+            <TextBlock Text="Root domain name" Style="{StaticResource FieldLabel}"/>
+            <TextBox x:Name="WizardDomainName" MaxLength="253" ToolTip="For example: corp.test" AutomationProperties.Name="New lab domain DNS name"/>
+          </StackPanel>
+          <!-- Confirmation -->
+          <StackPanel x:Name="ConfirmationPage" Visibility="Collapsed" AutomationProperties.Name="Confirm installation selections">
+            <TextBlock TextWrapping="Wrap" Text="To install the following roles on the selected server, click Install."/>
+            <TextBox x:Name="ConfirmationList" IsReadOnly="True" TextWrapping="Wrap" Margin="0,10,0,0" Padding="8"
+                     AutomationProperties.Name="Roles to install"/>
+          </StackPanel>
+          <!-- Results -->
+          <StackPanel x:Name="ResultsPage" Visibility="Collapsed" AutomationProperties.Name="Installation progress">
+            <TextBlock x:Name="ResultsSummary" TextWrapping="Wrap" FontWeight="SemiBold"/>
+            <TextBox x:Name="ResultsList" IsReadOnly="True" TextWrapping="Wrap" Margin="0,10,0,0" Padding="8"
+                     AutomationProperties.Name="Installation results"/>
+          </StackPanel>
+        </Grid>
+      </ScrollViewer>
+    </Grid>
+
+    <Border Grid.Row="2" BorderBrush="{StaticResource Stroke}" BorderThickness="0,1,0,0" Padding="18,10" KeyboardNavigation.TabIndex="1">
+      <DockPanel>
+        <TextBlock x:Name="WizardProblem" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{StaticResource Accent}" Margin="0,0,0,6"
+                   Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" AutomationProperties.Name="Wizard message"/>
+        <WrapPanel HorizontalAlignment="Right">
+          <Button x:Name="PreviousButton" Content="&lt; _Previous" Click="PreviousClick" Margin="0,0,6,0" AutomationProperties.Name="Previous"/>
+          <Button x:Name="NextButton" Content="_Next &gt;" Click="NextClick" Margin="0,0,6,0" AutomationProperties.Name="Next"/>
+          <Button x:Name="InstallButton" Content="_Install" Click="InstallClick" Style="{StaticResource Primary}" Margin="0,0,6,0" AutomationProperties.Name="Install"/>
+          <Button x:Name="CancelButton" Content="Cancel" Click="CancelClick" AutomationProperties.Name="Cancel"/>
+        </WrapPanel>
+      </DockPanel>
+    </Border>
+  </Grid>
+</Window>

@@ -40,6 +40,12 @@ var tests = new (string Name,Action Test)[] {
     ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
     ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
     ("PC sign-in tiles: local tiles on every PC, Other user only when joined",PcSignInTiles),
+    ("Add Roles and Features: Cancel on any page leaves the lab unchanged",AddRolesWizardCancelChangesNothing),
+    ("Add Roles and Features installs only the selected roles through the existing role paths",AddRolesWizardInstallsSelectedRoles),
+    ("Add Roles and Features installs DNS and DHCP on a fresh server with no scope",AddRolesWizardFreshDnsAndDhcp),
+    ("Add Roles and Features blocks a multi-role install when the DHCP scope is invalid and changes nothing",AddRolesWizardBlocksInvalidScope),
+    ("Add Roles and Features keeps the server rights checks and a refusal installs nothing",AddRolesWizardKeepsRights),
+    ("Add Roles and Features replaces the dashboard Add roles panel and names every wizard control",AddRolesWizardMarkup),
     ("a local sign-in ends the domain session",LocalSignInEndsDomainSession),
     ("a server sign-in name selects local or domain",ServerLogonChoosesLocalOrDomain),
     ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
@@ -1996,6 +2002,158 @@ static (LabState Lab,Device Dc,Device Pc,WindowsServices Svc) RightsLab()
     svc.AddMember(dc,WindowsRights.DnsAdmins,"dns1");
     pc.Domain="corp.test";
     return (lab,dc,pc,svc);
+}
+static void AddRolesWizardCancelChangesNothing()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";srv.Network.Prefix4=24;
+    var before=Persistence.Encode(lab);var events=lab.Events.Count;
+    void Same(){Eq(before,Persistence.Encode(lab));Eq(events,lab.Events.Count);}
+    var wizard=new AddRolesWizard(lab,srv);
+    Eq(AddRolesPage.BeforeYouBegin,wizard.Page);
+    T(!wizard.CanGoBack&&wizard.CanGoNext&&!wizard.CanInstall);
+    Same();
+    Eq(null,wizard.Next());Eq(AddRolesPage.InstallationType,wizard.Page);Same();
+    Eq(null,wizard.Next());Eq(AddRolesPage.ServerSelection,wizard.Page);Same();
+    Eq(null,wizard.Next());Eq(AddRolesPage.ServerRoles,wizard.Page);
+    T(wizard.Next() is not null,"Server Roles must ask for a role.");Eq(AddRolesPage.ServerRoles,wizard.Page);
+    T(!wizard.CanSelect(SimulatedRole.FileAndStorage)&&wizard.IsInstalled(SimulatedRole.FileAndStorage));
+    T(AddRolesWizard.Roles.Where(r=>r.Role is null).All(r=>!wizard.CanSelect(r.Role)));
+    foreach(var role in new[]{SimulatedRole.ActiveDirectory,SimulatedRole.Dns,SimulatedRole.Dhcp})wizard.Select(role,true);
+    Same();
+    Eq(null,wizard.Next());Eq(AddRolesPage.Features,wizard.Page);Same();
+    Eq(null,wizard.Next());Eq(AddRolesPage.DnsServer,wizard.Page);Same();
+    Eq(null,wizard.Next());Eq(AddRolesPage.DhcpServer,wizard.Page);
+    wizard.ScopeStart="10.1.0.100";wizard.ScopeEnd="10.1.0.150";
+    wizard.ScopePrefix="99";T(wizard.Next() is not null);Eq(AddRolesPage.DhcpServer,wizard.Page);
+    wizard.ScopePrefix="24";wizard.ScopeGateway="10.1.0.1";wizard.ScopeDns="10.1.0.10";
+    Eq(null,wizard.Next());Eq(AddRolesPage.AdDs,wizard.Page);
+    T(wizard.Next() is not null);wizard.DomainName="corp.test";Same();
+    Eq(null,wizard.Next());Eq(AddRolesPage.Confirmation,wizard.Page);
+    T(wizard.CanInstall&&!wizard.CanGoNext);
+    Eq(3,wizard.Summary().Count());T(wizard.Summary().First().Contains("corp.test",StringComparison.Ordinal));
+    wizard.Previous();Eq(AddRolesPage.AdDs,wizard.Page);
+    wizard.GoTo(AddRolesPage.ServerRoles);Eq(AddRolesPage.ServerRoles,wizard.Page);
+    wizard.Select(SimulatedRole.Dhcp,false);
+    T(!wizard.Pages.Contains(AddRolesPage.DhcpServer));
+    // Cancel is discarding the draft: nothing above reached the lab.
+    Same();
+    T(srv.Server.Directory is null&&!srv.Server.DnsEnabled&&srv.Server.Scope is null&&!srv.Server.DhcpScopes.Any());
+    // A second wizard on the same lab starts clean.
+    Eq(0,new AddRolesWizard(lab,srv).SelectedRoles.Count());
+}
+static void AddRolesWizardInstallsSelectedRoles()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";srv.Network.Prefix4=24;
+    var svc=new WindowsServices(lab);
+    var wizard=new AddRolesWizard(lab,srv);
+    while(wizard.Page!=AddRolesPage.ServerRoles)Eq(null,wizard.Next());
+    wizard.Select(SimulatedRole.Dns,true);wizard.Select(SimulatedRole.Dhcp,true);
+    while(wizard.Page!=AddRolesPage.DhcpServer)Eq(null,wizard.Next());
+    wizard.ScopeStart="10.1.0.100";wizard.ScopeEnd="10.1.0.150";wizard.ScopePrefix="255.255.255.0";
+    Eq(null,wizard.Next());Eq(AddRolesPage.Confirmation,wizard.Page);
+    var results=wizard.Install(svc);
+    Eq(AddRolesPage.Results,wizard.Page);
+    Eq(2,results.Count);T(results.All(r=>r.Succeeded));
+    T(srv.Server.DnsEnabled);T(srv.Server.Directory is null,"AD DS was not selected.");
+    var scope=srv.Server.DhcpScopes.Single();Eq("10.1.0.100",scope.Start);Eq(24,scope.Prefix);
+    T(!wizard.CanGoBack&&!wizard.CanInstall);
+    var after=Persistence.Encode(lab);
+    Eq(2,wizard.Install(svc).Count);Eq(after,Persistence.Encode(lab));
+    // AD DS through the wizard is the same promotion as the console's domain new.
+    var again=new AddRolesWizard(lab,srv);
+    T(again.IsInstalled(SimulatedRole.Dns)&&!again.CanSelect(SimulatedRole.Dns)&&!again.CanSelect(SimulatedRole.Dhcp));
+    while(again.Page!=AddRolesPage.ServerRoles)Eq(null,again.Next());
+    again.Select(SimulatedRole.ActiveDirectory,true);
+    while(again.Page!=AddRolesPage.AdDs)Eq(null,again.Next());
+    again.DomainName=" corp.test ";Eq(null,again.Next());
+    T(again.Install(svc).Single().Succeeded);
+    Eq("corp.test",srv.Server.Directory!.Name);
+    T(srv.Server.Records.Any(r=>r.Name==$"{srv.Name}.corp.test"));
+}
+static void AddRolesWizardFreshDnsAndDhcp()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.8.0.10";srv.Network.Prefix4=24;
+    T(srv.Server.Scope is null&&!srv.Server.DnsEnabled&&srv.Server.Directory is null&&!srv.Server.DhcpScopes.Any());
+    var wizard=new AddRolesWizard(lab,srv);
+    while(wizard.Page!=AddRolesPage.ServerRoles)Eq(null,wizard.Next());
+    wizard.Select(SimulatedRole.Dns,true);wizard.Select(SimulatedRole.Dhcp,true);
+    T(!wizard.Pages.Contains(AddRolesPage.AdDs));
+    while(wizard.Page!=AddRolesPage.DhcpServer)Eq(null,wizard.Next());
+    wizard.ScopeStart="10.8.0.50";wizard.ScopeEnd="10.8.0.80";wizard.ScopePrefix="24";
+    Eq(null,wizard.Next());Eq(AddRolesPage.Confirmation,wizard.Page);
+    var results=wizard.Install(new WindowsServices(lab));
+    Eq(2,results.Count);T(results.All(r=>r.Succeeded));
+    T(srv.Server.DnsEnabled&&srv.Server.Directory is null);
+    var scope=srv.Server.DhcpScopes.Single();Eq("10.8.0.50",scope.Start);Eq("10.8.0.80",scope.End);Eq(24,scope.Prefix);
+}
+static void AddRolesWizardBlocksInvalidScope()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";srv.Network.Prefix4=24;
+    var before=Persistence.Encode(lab);var events=lab.Events.Count;
+    var wizard=new AddRolesWizard(lab,srv);
+    while(wizard.Page!=AddRolesPage.ServerRoles)Eq(null,wizard.Next());
+    wizard.Select(SimulatedRole.ActiveDirectory,true);
+    wizard.Select(SimulatedRole.Dns,true);
+    wizard.Select(SimulatedRole.Dhcp,true);
+    while(wizard.Page!=AddRolesPage.DhcpServer)Eq(null,wizard.Next());
+    // The DHCP page only checks that the fields are filled. AddScope rejects a reversed range.
+    wizard.ScopeStart="10.1.0.200";wizard.ScopeEnd="10.1.0.100";wizard.ScopePrefix="24";
+    Eq(null,wizard.Next());
+    wizard.DomainName="corp.test";Eq(null,wizard.Next());
+    Eq(AddRolesPage.Confirmation,wizard.Page);
+    var results=wizard.Install(new WindowsServices(lab));
+    Eq(0,results.Count);Eq(AddRolesPage.Confirmation,wizard.Page);T(!wizard.Installed);
+    T(wizard.BlockedReason is {} reason && reason.Contains("Installation did not start.",StringComparison.Ordinal)
+        && reason.Contains("Invalid DHCP scope",StringComparison.Ordinal) && reason.Contains("Nothing was changed.",StringComparison.Ordinal));
+    Eq(before,Persistence.Encode(lab));Eq(events,lab.Events.Count);
+    T(srv.Server.Directory is null&&!srv.Server.DnsEnabled&&srv.Server.Scope is null&&!srv.Server.DhcpScopes.Any());
+}
+static void AddRolesWizardKeepsRights()
+{
+    var (lab,dc,_,svc)=RightsLab();
+    dc.SignedIn="std1";
+    var before=Persistence.Encode(lab);
+    var wizard=new AddRolesWizard(lab,dc);
+    T(wizard.IsInstalled(SimulatedRole.ActiveDirectory)&&!wizard.CanSelect(SimulatedRole.ActiveDirectory));
+    while(wizard.Page!=AddRolesPage.ServerRoles)Eq(null,wizard.Next());
+    wizard.Select(SimulatedRole.Dhcp,true);
+    while(wizard.Page!=AddRolesPage.DhcpServer)Eq(null,wizard.Next());
+    wizard.ScopeStart="10.1.0.100";wizard.ScopeEnd="10.1.0.150";wizard.ScopePrefix="24";
+    Eq(null,wizard.Next());
+    var results=wizard.Install(svc);
+    Eq(0,results.Count);Eq(AddRolesPage.Confirmation,wizard.Page);T(!wizard.Installed);
+    T(wizard.BlockedReason is {} reason && reason.Contains("Installation did not start.",StringComparison.Ordinal)
+        && reason.Contains(WindowsRights.DirectoryRefusal,StringComparison.Ordinal));
+    Eq(before,Persistence.Encode(lab));
+    // An offline server cannot get past Server Selection.
+    var lab2=new LabState();var off=lab2.Add(DeviceKind.Server,0,0);off.Online=false;
+    var offline=new AddRolesWizard(lab2,off);
+    offline.Next();offline.Next();
+    Eq(AddRolesPage.ServerSelection,offline.Page);T(offline.Next() is not null);Eq(AddRolesPage.ServerSelection,offline.Page);
+}
+static void AddRolesWizardMarkup()
+{
+    XNamespace ui="http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    XNamespace x="http://schemas.microsoft.com/winfx/2006/xaml";
+    var server=XDocument.Load(Path.Combine(DesktopDir(),"ServerWindow.xaml"));
+    T(!server.Descendants(ui+"Expander").Any(e=>(string?)e.Attribute("Header")=="Add roles"),"The old Add roles panel is still on the dashboard.");
+    T(!server.Descendants().Any(e=>(string?)e.Attribute(x+"Name") is "PromoteDomain" or "DomainName"),"The old Promote server control is still on the dashboard.");
+    T(server.Descendants(ui+"Button").Any(b=>(string?)b.Attribute(x+"Name")=="AddRolesFeatures"&&(string?)b.Attribute("Click")=="AddRolesFeaturesClick"));
+    var wizard=XDocument.Load(Path.Combine(DesktopDir(),"AddRolesWizardWindow.xaml")).Root!;
+    Eq("Add Roles and Features Wizard",(string?)wizard.Attribute("Title"));
+    T(double.Parse((string)wizard.Attribute("MinWidth")!,System.Globalization.CultureInfo.InvariantCulture)<=400,"The wizard must open in a narrow window.");
+    Eq("Cycle",(string?)wizard.Attribute("KeyboardNavigation.TabNavigation"));
+    T((string?)wizard.Attribute("PreviewKeyDown") is {Length:>0},"The wizard needs Enter and Esc handling.");
+    var buttons=wizard.Descendants(ui+"Button").Select(b=>(string?)b.Attribute("AutomationProperties.Name")).ToHashSet();
+    foreach(var name in new[]{"Previous","Next","Install","Cancel"})T(buttons.Contains(name),"Missing wizard button "+name);
+    foreach(var box in wizard.Descendants(ui+"TextBox"))
+        T((string?)box.Attribute("AutomationProperties.Name") is {Length:>0},"Unnamed wizard field "+(string?)box.Attribute(x+"Name"));
+    var panels=wizard.Descendants().Select(e=>(string?)e.Attribute(x+"Name")).Where(n=>n?.EndsWith("Page",StringComparison.Ordinal)==true).ToHashSet();
+    foreach(var page in Enum.GetValues<AddRolesPage>())T(panels.Contains(page+"Page"),"Missing wizard page "+page);
 }
 static string RecordList(Device dc)=>string.Join("|",dc.Server.Records.Select(r=>$"{r.Name} {r.Address}"));
 static string UserList(Device dc)=>string.Join("|",dc.Server.Directory!.Users.Select(u=>u.Name));
@@ -7503,7 +7661,7 @@ static void WorkspaceThemeContrast()
     T(ColorContrast.Ratio(theme["Text"],"#FFFFFF")<1.5);
     T(ColorContrast.Ratio(theme["Muted"],"#FFFFFF")<ColorContrast.MinimumText);
     // Read each window's own Background and Foreground. A missing Background fails here, before the ratio check.
-    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow"})
+    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow","AddRolesWizardWindow"})
     {
         var (background,foreground)=WindowChrome(window,theme);
         Eq(theme["WorkspaceBlue"],background);

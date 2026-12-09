@@ -32,7 +32,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 ## Server Manager tabs
 | Tab | Use it to |
 | --- | --- |
-| **Dashboard** | See the local server's network settings and role tiles (**Active Directory**, **DNS Server**, **DHCP Server**, **File and Storage Services**). **Add roles** opens DNS or DHCP configuration, or promotes the server to a new lab domain (**Promote server**). |
+| **Dashboard** | See the local server's network settings and role tiles (**Active Directory**, **DNS Server**, **DHCP Server**, **File and Storage Services**). **Manage: Add Roles and Features** opens the Add Roles and Features Wizard (see below). |
 | **DNS** | Shows this server's IPv4 address, **Enable DNS**, the record list, and **New Host**. Enter a DNS name and choose **A** for IPv4 or **AAAA** for IPv6. **Cancel** discards the draft. Local administrators, **Domain Admins**, and **Dns Admins** can add records; refused or invalid changes leave the list unchanged. The simulated server console still supports `dns add` with either address family. |
 | **DHCP** | List scopes; select one to edit or click **New scope**. Fields: **First IPv4**, **Last IPv4**, **IPv4 prefix or mask**, **Default gateway (optional)**, **DNS server (optional)**; **Apply scope**. |
 | **File Shares** | **New share…** creates a share with empty permission lists. In **Permissions…**, choose an existing share and set Read allow/deny for a user or group separately with **Set Share permission** and **Set NTFS permission**. |
@@ -41,7 +41,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 | **Events** | This lab's event log. |
 
 ## Active Directory Domain Services
-- **Promote:** Dashboard → **Add roles** → domain name such as `corp.test` → **Promote server**, or inspector **Promote to domain controller**, or `domain new corp.test`. Promotion also enables DNS and creates records for the domain and `<server>.<domain>`. Each server hosts at most one domain; domain names must be unique in the lab. New domains start with OUs `Computers` and `Users`. The unsigned server console acts as the local administrator, which is how a lab is built. After someone signs in on that server, directory changes, shares, share ACLs and DHCP scopes need **Domain Admins**. DNS record changes need **Domain Admins** or **Dns Admins**. A refused change leaves the lab as it was. The unsigned console can still do all of these.
+- **Promote:** Dashboard → **Add Roles and Features** → **Server Roles** → **Active Directory Domain Services** → **AD DS** page: root domain name such as `corp.test` → **Install**, or inspector **Promote to domain controller**, or `domain new corp.test`. Promotion also enables DNS and creates records for the domain and `<server>.<domain>`. Each server hosts at most one domain; domain names must be unique in the lab. New domains start with OUs `Computers` and `Users`. The unsigned server console acts as the local administrator, which is how a lab is built. After someone signs in on that server, directory changes, shares, share ACLs and DHCP scopes need **Domain Admins**. DNS record changes need **Domain Admins** or **Dns Admins**. A refused change leaves the lab as it was. The unsigned console can still do all of these.
 - **Start → Active Directory** (domain controllers only) opens **Active Directory Users and Computers**, after the UAC prompt: **New organizational unit**, **New user**, **New group**, **Add to group…**, **Reset password…**, **Move to Deleted Objects…**, **Restore** / **Restore to…**, and a user profile (**Display name**, **Description**, **Office**, **Email**, **Save profile**). OUs are flat (no nesting).
 - Lab passwords must be 6–128 characters. They are stored hashed. Use invented passwords only.
 - Clients join with **Server / PC → Join simulated domain**, the console `join <domain> [ou]`, or the PC terminal. Joining needs the client's DNS server to be the domain controller.
@@ -67,13 +67,24 @@ The Drive lab still reads only mapped-drive policies, because a `DriveMap` value
 
 Policies apply by the OU of the signed-in user or the computer. `gpresult /r` on the client lists them. A mapped drive still needs Share and NTFS permissions to open.
 
+## Add Roles and Features Wizard
+Server Manager **Dashboard → Manage: Add Roles and Features** opens a separate wizard window, as in Windows Server. Its pages are **Before You Begin**, **Installation Type**, **Server Selection**, **Server Roles**, **Features**, a page for each role you select (**DNS Server**, **DHCP Server**, **AD DS**), **Confirmation** and **Results**. Use **< Previous** and **Next >**, or click an earlier page in the list on the left.
+
+- **Server Roles:** only the simulated roles can be selected: **Active Directory Domain Services**, **DHCP Server** and **DNS Server**. Roles that are already on the server show **(Installed)** and cannot be cleared. **File and Storage Services** is always installed. The other Windows Server roles are shown greyed for realism.
+- **Features:** read-only; EITS does not simulate optional features.
+- **DHCP Server** asks for the first IPv4 scope (**First IPv4**, **Last IPv4**, **IPv4 prefix or mask**, optional gateway and DNS server), the same fields as the DHCP tab.
+- **AD DS** asks for the root domain name. Unlike Windows Server, where you promote the server after installing the role, EITS promotes it during **Install**.
+- **Install** (on **Confirmation**) is the only step that changes the lab. It uses the same checks as the DNS and DHCP tabs and the console. If a role is refused or invalid, the **Results** page says why and the roles after it are not installed; a refusal also shows **Access is denied** in Server Manager.
+- **Cancel** or **Esc** on any page closes the wizard and leaves the lab as it was. **Enter** moves to the next page, or installs on **Confirmation**. In a narrow window, the page list folds into a *Step n of m* line under the heading.
+- DNS records are still added in the **DNS** tab (**New Host**), and further DHCP scopes in the **DHCP** tab.
+
 ## Web and mail roles
 See [Network services](network-services.md).
 
 ## Compared with real Windows Server 2022
 | EITS | Real Windows Server 2022 |
 | --- | --- |
-| Server Manager → Add roles → Promote server | Server Manager → **Add Roles and Features** (AD DS) → **Promote this server to a domain controller** |
+| Server Manager → Add Roles and Features → AD DS page → Install (promotes in one step) | Server Manager → **Add Roles and Features** (AD DS), then the notification flag → **Promote this server to a domain controller** |
 | Active Directory window | **Active Directory Users and Computers** (`dsa.msc`), **Active Directory Administrative Center** |
 | DNS tab / DNS Manager | **DNS Manager** (`dnsmgmt.msc`) |
 | DHCP tab / DHCP Manager | **DHCP** console (`dhcpmgmt.msc`), with authorization in AD |
