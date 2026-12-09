@@ -34,7 +34,7 @@ Enter a lab IP or DNS name (`http://10.77.30.10/`, `http://portal.corp.test/`) a
 Enter the mail server (IP or lab DNS name), **To**, **Subject**, **Message**, then **Send lab mail**; **Refresh inbox** shows newest first. A server administrator must assign this PC a mailbox first.
 
 ## Control Panel
-**Network settings → Simulated DNS server → Apply.** A local `administrator` or a **Domain Admins** member can change it. **Dns Admins** manage the DNS server, not this PC's adapter, so that sign-in is refused and the address stays as it was. A standard account is refused the same way.
+**Control Panel → Network settings** shows **IPv4**, prefix and gateway (read-only; change those on the topology) and **Simulated DNS server**. **Apply** is enabled for a local `administrator` or a **Domain Admins** member. Standard accounts and **Dns Admins** can view the settings but cannot change the adapter’s DNS.
 
 ## Compared with real Windows 11
 | EITS | Real Windows 11 |
