@@ -245,7 +245,12 @@ public partial class ServerWindow : Window
         StartDirectory.IsEnabled=server.Online && createDirectory is not null;
         StartGroupPolicy.IsEnabled=server.Online && createGroupPolicy is not null;
         PromoteDomain.IsEnabled=DomainName.IsEnabled=server.Online&&roles.Directory is null;
-        DnsStatus.Text=roles.DnsEnabled?$"DNS configured · {roles.Records.Count} record(s)":"DNS not configured";
+        var dnsRight=server.SignedIn.Length==0?"The lab console is in its default administrator session.":
+            WindowsRights.CanChangeServerDns(lab,server)?"This sign-in can edit DNS.":
+            "This sign-in cannot edit DNS. A refused change is not saved.";
+        var dnsAddress=server.Network.IPv4.Length>0?$"{server.Network.IPv4}/{server.Network.Prefix4}":"not set";
+        DnsStatus.Text=(roles.DnsEnabled?$"DNS configured · {roles.Records.Count} record(s)":"DNS not configured")+
+            Environment.NewLine+$"IPv4: {dnsAddress}. {dnsRight}";
         DnsRecords.Text=roles.Records.Count==0?"No DNS records.":string.Join(Environment.NewLine,
             roles.Records.Select(r=>$"{r.Name}   →   {r.Address}"));
         DhcpStatus.Text=scope is null?"No IPv4 scope configured":
@@ -564,20 +569,27 @@ public partial class ServerWindow : Window
             throw new InvalidOperationException("Server Manager did not promote the simulated domain controller.");
         services.AddUser(server,"std1","Users","Standard-1!");
         var records=server.Server.Records.Count;
-        server.SignedIn="std1";
-        RecordName.Text="denied.corp.test";RecordAddress.Text="10.77.30.50";
-        Click(AddRecord);
-        if(server.Server.Records.Count!=records||Feedback.Text!=WindowsRights.ServerDnsRefusal
-            ||AccessDenied.Visibility!=Visibility.Visible||AccessDeniedTitle.Text!=WindowsRights.AccessDeniedTitle
-            ||AccessDeniedDetail.Text!=WindowsRights.ServerDnsRefusal)
-            throw new InvalidOperationException("A standard sign-in added a DNS record or hid the refusal.");
-        Click(AccessDeniedClose);
-        if(AccessDenied.Visibility!=Visibility.Collapsed||server.Server.Records.Count!=records)
-            throw new InvalidOperationException("Closing Access denied changed the DNS records.");
-        Command.Text="dns add denied-console.corp.test 10.77.30.51";Click(RunButton);
-        if(server.Server.Records.Count!=records||!Transcript.Text.Contains(WindowsRights.ServerDnsRefusal,StringComparison.Ordinal))
-            throw new InvalidOperationException("The server console did not refuse the same DNS change.");
-        server.SignedIn="";
+        var signedIn=server.SignedIn;
+        try
+        {
+            server.SignedIn="std1";Refresh();
+            if(!DnsStatus.Text.Contains(server.Network.IPv4,StringComparison.Ordinal)||
+               !DnsStatus.Text.Contains("cannot edit DNS",StringComparison.Ordinal))
+                throw new InvalidOperationException("Server DNS did not show the IPv4 address and the current permission.");
+            RecordName.Text="denied.corp.test";RecordAddress.Text="10.77.30.50";
+            Click(AddRecord);
+            if(server.Server.Records.Count!=records||Feedback.Text!=WindowsRights.ServerDnsRefusal
+               ||AccessDenied.Visibility!=Visibility.Visible||AccessDeniedTitle.Text!=WindowsRights.AccessDeniedTitle
+               ||AccessDeniedDetail.Text!=WindowsRights.ServerDnsRefusal)
+                throw new InvalidOperationException("A standard sign-in added a DNS record or hid the refusal.");
+            Click(AccessDeniedClose);
+            if(AccessDenied.Visibility!=Visibility.Collapsed||server.Server.Records.Count!=records)
+                throw new InvalidOperationException("Closing Access denied changed the DNS records.");
+            Command.Text="dns add denied-console.corp.test 10.77.30.51";Click(RunButton);
+            if(server.Server.Records.Count!=records||!Transcript.Text.Contains(WindowsRights.ServerDnsRefusal,StringComparison.Ordinal))
+                throw new InvalidOperationException("The server console did not refuse the same DNS change.");
+        }
+        finally{server.SignedIn=signedIn;Refresh();}
     }
 
     internal void SmokeManagementLinks()
