@@ -1,0 +1,1 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>WinExe</OutputType><AssemblyName>EITS</AssemblyName><Product>Enterprise IT Simulator</Product></PropertyGroup></Project>

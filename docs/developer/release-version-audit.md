@@ -1,6 +1,6 @@
 # Release version audit
 
-**Status:** an audit for [#74](https://github.com/deroyyoung/EITS/issues/74). It is docs only and changes no version. It inventories every place the app, installer and documentation get a version from on `main` at `47b6ad2`, lists the mismatches, and proposes one source of truth. The guard in item 9 of the same queue will check this proposal; the version bump and packaging changes are later work.
+**Status:** an audit for [#74](https://github.com/deroyyoung/EITS/issues/74). It is docs only and changes no version. It inventories every place the app, installer and documentation get a version from on `main` at `47b6ad2`, lists the mismatches, and proposes one source of truth. [`scripts/check-release-version.py`](../../scripts/check-release-version.py) checks it (fixtures and usage in [`tests/release-version`](../../tests/release-version/README.md)); the version bump and packaging changes are later work.
 
 Method:
 - Searched the repository for version strings.
