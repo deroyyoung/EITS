@@ -3577,6 +3577,34 @@ static void SeededFaultPreview()
         var key=SeededFaults.WriteLearnerCopy(source,fresh,5,true);
         T(key==SeededFaults.Generate(src,5,true).Key&&File.ReadAllText(fresh)==Persistence.Encode(SeededFaults.Generate(src,5,true).Learner));
         T(File.ReadAllBytes(source).SequenceEqual(bytes));
+
+        // Race: a competing writer creates the destination after the early check, while the copy is being written. The final
+        // rename refuses it, the competitor's file is untouched, and no temporary file is left. Deterministic: the seam runs
+        // between writing the temporary file and the rename.
+        string[] Temps()=>Directory.GetFiles(dir,"*.tmp");
+        var raced=Path.Combine(dir,"raced.eits.json");
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,raced,5,true,()=>{T(Temps().Length==1);File.WriteAllText(raced,"competing writer");}))
+            =="That file already exists. Choose a new name: a generated copy never overwrites a saved lab.");
+        Eq("competing writer",File.ReadAllText(raced));Eq(0,Temps().Length);
+        // The same race with a folder created at the destination.
+        var folder=Path.Combine(dir,"folder.eits.json");
+        T(Rejected(()=>SeededFaults.WriteLearnerCopy(source,folder,5,true,()=>Directory.CreateDirectory(folder)))!=null);
+        T(Directory.Exists(folder)&&Directory.GetFileSystemEntries(folder).Length==0);Eq(0,Temps().Length);
+        // A failure before the rename (here a crash in the seam) publishes nothing and still cleans up.
+        var crashed=Path.Combine(dir,"crashed.eits.json");
+        try{SeededFaults.WriteLearnerCopy(source,crashed,5,true,()=>throw new IOException("disk full"));T(false,"expected IOException");}
+        catch(IOException e){Eq("disk full",e.Message);}
+        T(!File.Exists(crashed));Eq(0,Temps().Length);
+        // Persistence.WriteNew directly: refuses an existing file or folder, keeps other files' temporaries, writes a new file.
+        var other=Path.Combine(dir,"someone-else.tmp");File.WriteAllText(other,"not ours");
+        T(Rejected(()=>Persistence.WriteNew(saved,src))=="That file already exists. Choose a new name.");
+        Eq("saved learner work",File.ReadAllText(saved));
+        T(Rejected(()=>Persistence.WriteNew(folder,src,"taken"))=="taken");
+        var made=Path.Combine(dir,"new.eits.json");Persistence.WriteNew(made,src);
+        Eq(original,File.ReadAllText(made));
+        T(Temps().SequenceEqual([other])&&File.ReadAllText(other)=="not ours");
+        // Plain Save still replaces its own file (the desktop's Save), so only generated copies take the no-overwrite path.
+        Persistence.Write(made,src);Eq(original,File.ReadAllText(made));
     }
     finally{Directory.Delete(dir,true);}
 }

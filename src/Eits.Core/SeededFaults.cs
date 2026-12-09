@@ -68,16 +68,22 @@ public static class SeededFaults
     }
 
     /// <summary>Reads a healthy lab, generates a learner copy and writes it to a new file. Returns the instructor key.</summary>
-    public static SeededFault WriteLearnerCopy(string sourcePath, string destinationPath, int seed, bool guided)
+    public static SeededFault WriteLearnerCopy(string sourcePath, string destinationPath, int seed, bool guided) =>
+        WriteLearnerCopy(sourcePath, destinationPath, seed, guided, null);
+
+    const string Exists = "That file already exists. Choose a new name: a generated copy never overwrites a saved lab.";
+
+    internal static SeededFault WriteLearnerCopy(string sourcePath, string destinationPath, int seed, bool guided, Action? beforeCommit)
     {
         var source = Path.GetFullPath(sourcePath);
         var destination = Path.GetFullPath(destinationPath);
         if (string.Equals(source, destination, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Choose a new file: a generated copy never replaces its source lab.");
+        // Early check for a friendly message only; the no-overwrite guarantee is the final rename in Persistence.WriteNew.
         if (File.Exists(destination) || Directory.Exists(destination))
-            throw new InvalidOperationException("That file already exists. Choose a new name: a generated copy never overwrites a saved lab.");
+            throw new InvalidOperationException(Exists);
         var result = Generate(Persistence.Read(source), seed, guided);
-        Persistence.Write(destination, result.Learner);
+        Persistence.WriteNew(destination, result.Learner, Exists, beforeCommit);
         return result.Key;
     }
 
