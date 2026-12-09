@@ -14,6 +14,32 @@ Select the source device, type a destination IP or device name after **From sele
 - Common failures: `has no usable IPv4 address or route` (no address or gateway), `has no route to …` (missing route, often on the return path), `ARP for … got no reply` (wrong VLAN, cable down, wrong address), `<firewall> blocked <protocol>` (rule needed), `Routing loop at …`.
 EITS traces explain the simulator's decisions; they are not packet captures like Wireshark.
 
+## tracert
+`tracert [-d] [-h maximum_hops] <IP|device>` in the Console or a PC terminal lists the routers on the way, one line per hop, like Windows `tracert`. Real Windows sends ICMP echo requests with a time-to-live (TTL) of 1, 2, 3 and so on. Each router where the TTL runs out answers with ICMP *time exceeded*, and the destination answers with an *echo reply* ([Microsoft `tracert` reference](https://learn.microsoft.com/windows-server/administration/windows-commands/tracert), [RFC 792](https://www.rfc-editor.org/rfc/rfc792)). EITS follows the same rules on the lab topology:
+
+```
+Tracing route to SRV01 [10.10.3.10]
+over a maximum of 30 hops:
+
+  1    <1 ms    <1 ms    <1 ms  10.10.1.1
+  2    <1 ms    <1 ms    <1 ms  10.10.2.2
+  3    <1 ms    <1 ms    <1 ms  10.10.3.10
+
+Trace complete.
+```
+
+- **Hop address:** each router answers from the interface the probe arrived on.
+- **TTL limit:** a probe stops where its TTL runs out, so `tracert -h 1` teaches nothing past the first router, neither ARP entries nor port security addresses. Paths up to the hop limit (up to 255) are traced; `ping` still gives up after 24 routed hops.
+- **Answers must get back:** a hop shows an address only if its answer can route back to the source. Otherwise it shows `Request timed out.`, even though the probe went on. For example, a router missing the return route shows a timeout but still forwards.
+- **Through static NAT:** routers past the NAT router see the translated source and answer the global address. The NAT router translates their answers back, so a mapped host sees every hop. An unmapped host gets answers only up to the NAT router, then timeouts.
+- **Routing loops stay bounded:** a loop prints the routers taking turns until the hop limit, and a note names the loop. A loop on the return path shows timeouts from the first hop whose answer can't get back.
+- **Unreachable reports:** a router with no route to the destination reports `Destination net unreachable`. A router that gets no ARP reply for the destination reports `Destination host unreachable`. Either report ends the trace. If the PC cannot reach its own gateway, its own address reports `Destination host unreachable`.
+- **Silent drops:** a firewall that denies the probe, or a device that does not route, drops it without answering. Every later hop times out up to the hop limit (`-h`, default 30). The same happens when the destination's echo reply cannot get back.
+- **Routing loops:** the routers in the loop take turns answering until the hop limit.
+- **EITS notes:** after the trace, notes name the device and interface behind each hop and explain any timeouts or reports.
+
+**Simplifications:** round-trip times are not simulated, so every answer shows `<1 ms`. Each hop shows one result for all three probes. Names are never reverse-resolved, so `-d` changes nothing and hops always show addresses. Routers always send time exceeded and unreachable messages; there is no rate limiting or `no ip unreachables`. Unreachable reports are shown without times.
+
 ## Address Plan
 **Address Plan** (above the canvas) opens a read-only IPv4 review.
 - **Subnets:** each configured prefix, dotted mask, usable range, VLAN hints, gateways, DHCP pools and adapters.

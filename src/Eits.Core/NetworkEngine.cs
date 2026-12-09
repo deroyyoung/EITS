@@ -202,14 +202,17 @@ public sealed class NetworkEngine(LabState lab)
         return reply==relay.Device ? (peer,"",trace) :
             (null,"DHCP reply failed: "+(reply is null?replyError:"reply reached a different device."),trace);
     }
-    (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp)
+    /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
+    /// <param name="hopLimit">The packet's TTL: how many layer 3 hops it may take. It stops where the TTL runs out, so nothing past that point learns from it.</param>
+    /// <param name="arrivalSources">Collects the packet's source address as each hop received it; NAT may have translated it on the way.</param>
+    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null)
     {
         var current = start;
         var visited = new HashSet<Guid>();
         Interface? ingress = null;
         bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
         string resolution = v6 ? "Neighbor Discovery" : "ARP";
-        for (int hop = 0; hop < 24; hop++)
+        for (int hop = 0; hop < hopLimit; hop++)
         {
             if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id,origin,target);
             var selection = Select(current, target, v6);
@@ -237,6 +240,8 @@ public sealed class NetworkEngine(LabState lab)
             trace.Add($"{resolution} {route.next}: {string.Join(" → ", next.Path.Select(h=>h.Label))}");
             current = next.Interface.Device;
             ingress = next.Interface;
+            arrivals?.Add(next.Interface);
+            arrivalSources?.Add(origin);
             foreach (var stage in next.Path)
                 steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label));
             // Static NAT, outside to inside: a packet for a static global is readdressed to the inside host before routing.
@@ -265,7 +270,7 @@ public sealed class NetworkEngine(LabState lab)
     }
     static bool MatchRule(string pattern, IPAddress address) => pattern == "*" ||
         (IpMath.Cidr(pattern, out var net, out var bits) && IpMath.Matches(address, net, bits));
-    (Interface output, IPAddress next)? Select(Device source, IPAddress target, bool v6)
+    internal (Interface output, IPAddress next)? Select(Device source, IPAddress target, bool v6)
     {
         var interfaces = Interfaces(source).Where(i => IpMath.Parse(i.Address.Ip(v6), out var ip) && ip.AddressFamily == target.AddressFamily).ToArray();
         var candidates = new List<(Interface output, IPAddress next, int bits, bool connected, int distance)>();
