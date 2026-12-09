@@ -1,7 +1,8 @@
-name: Windows installer smoke
+name: Hosted PC domain account picker verification
 
 on:
-  workflow_dispatch:
+  push:
+    branches: ['qa/pc-signin-picker-uia']
 
 permissions:
   contents: read
@@ -15,6 +16,12 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
+          ref: 49a82edec69ff80d07bd237078b3c03d403a5294
+      - name: Verify exact candidate
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne '49a82edec69ff80d07bd237078b3c03d403a5294') { throw 'Source commit mismatch.' }
+          Write-Host "Verified $actual"
       - name: Set up .NET 8
         uses: actions/setup-dotnet@baa11fbfe1d6520db94683bd5c7a3818018e4309 # v5.1.0
         with:
@@ -47,7 +54,13 @@ jobs:
         run: |
           $setup = Get-Item -LiteralPath './artifacts/EITS-Setup-0.1.0-x64.exe' -ErrorAction Stop
           $before = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
-          ./scripts/Verify-Windows.ps1 -SetupPath $setup.FullName
+          $qaScript = Join-Path $env:RUNNER_TEMP 'Eits-Verify-Picker.ps1'
+          $script = Get-Content -LiteralPath './scripts/Verify-Windows.ps1' -Raw
+          $script.Replace('-ArgumentList ''--smoke'' -PassThru', '-ArgumentList ''--smoke'' -PassThru -RedirectStandardError (Join-Path $env:RUNNER_TEMP ''eits-picker-stderr.txt'')') | Set-Content -LiteralPath $qaScript
+          try { & $qaScript -SetupPath $setup.FullName } finally {
+            $stderr = Join-Path $env:RUNNER_TEMP 'eits-picker-stderr.txt'
+            if (Test-Path $stderr) { Get-Content -LiteralPath $stderr }
+          }
           $after = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash
           if ($before -ne $after) { throw 'Installer changed during verification.' }
           '{0}  {1}' -f $after.ToLowerInvariant(), $setup.Name |
