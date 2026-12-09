@@ -42,14 +42,14 @@ public static class StudyCatalog
         new("Packet traces and Wireshark","capture ping tracert network troubleshooting","Partial: EITS traces simulated decisions, not real packets",
             "A simulator trace explains modeled forwarding, delivery or failure. Wireshark observes actual packet data and provides capture and display filters. The tools answer different questions; EITS does not provide a Wireshark capture or access your adapters.",
             new("Wireshark User’s Guide","https://www.wireshark.org/docs/wsug_html_chunked/")),
-        new("OSPF","dynamic routing area link state shortest path","Study only: not modeled in this release",
-            "OSPF routers exchange information about links and calculate a shortest-path tree. Study the distinction between becoming neighbors, exchanging topology information, and selecting the route used for forwarding.",
+        new("OSPF","dynamic routing area link state shortest path","Supported: simulated single-area IPv4 OSPFv2",
+            "OSPF routers use link costs to choose routes. In EITS, use show ip ospf neighbor and show ip route to compare neighbors and routes before and after a link failure. EITS reconverges immediately; protocol timers and multiple areas are not modeled.",
             new("IETF RFC 2328: OSPFv2",Rfc+"2328/")),
         new("BGP","dynamic routing AS autonomous system policy","Study only: not modeled in this release",
             "BGP exchanges reachability among autonomous systems. Routing policy matters: the chosen path is not simply a shortest physical path. Study how the AS path helps detect loops.",
             new("IETF RFC 4271: BGP-4",Rfc+"4271/")),
-        new("NAT","translation PAT address port","Study only: not modeled in this release",
-            "Network Address Translation changes address information at a boundary. With port translation, multiple internal conversations can share an external address. NAT is not the same thing as firewall policy.",
+        new("NAT","translation PAT address port","Supported: simulated static one-to-one IPv4 NAT; no PAT",
+            "Network Address Translation changes address information at a boundary. In EITS, mark inside and outside router interfaces, configure a static mapping, and check show ip nat translations. A mapping is not a firewall rule; PAT and dynamic pools are not modeled.",
             new("IETF RFC 3022: Traditional NAT",Rfc+"3022/"))
     ];
     static readonly StudyTopic[] Tutorials =
@@ -99,6 +99,26 @@ public static class StudyCatalog
             15. Click Save if you want to keep this attempt (the first save asks for a folder and name). To start the lab again, save your work first, or choose No to stay in your lab, then choose Labs → Routing.
 
             Stuck? Read the exact FAIL line: it names the device that could not continue. Packet trace replays a ping hop by hop. Typing help in Console lists every command.
+            """),
+        new("Small-office routing: repair a link and verify static NAT","tutorial 12 small office OSPF failover static NAT tracert manual scoring","Tutorial · works offline · free build · manual scoring",
+            """
+            Use New to build this exercise. It is not a built-in lab, and Grade does not score it. Record the evidence in each step and use the manual checklist below.
+
+            1. Add three routers, a Windows Server, a switch and two PCs. Connect in order so the port names below match: RTR01–RTR02, RTR01–RTR03, RTR02–RTR03, RTR01–SRV01, RTR03–SW01, PC01–SW01, PC02–SW01.
+            2. On each router CLI, use enable, configure terminal, interface Gi0/x, then ip address ADDRESS MASK; use exit after each interface. Use 255.255.255.252 for /30 and 255.255.255.0 for /24.
+               RTR01: Gi0/0 10.0.12.1/30, Gi0/1 10.0.13.1/30, Gi0/2 203.0.113.1/24.
+               RTR02: Gi0/0 10.0.12.2/30, Gi0/1 10.0.23.1/30.
+               RTR03: Gi0/0 10.0.13.2/30, Gi0/1 10.0.23.2/30, Gi0/2 10.3.30.1/24.
+               In Configure, give PC01 10.3.30.10/24 and PC02 10.3.30.11/24, both with gateway 10.3.30.1. Give SRV01 203.0.113.50/24 with no gateway. Click Apply device configuration on each.
+            3. In configuration mode on each router, enter router ospf 1, router-id (1.1.1.1, 2.2.2.2 or 3.3.3.3 for RTR01, RTR02 or RTR03), and network 10.0.0.0 0.255.255.255 area 0. On RTR01 also enter network 203.0.113.0 0.0.0.255 area 0. On RTR01 and RTR03 enter passive-interface Gi0/2. Enter end on each router.
+            Expected: RTR03 show ip ospf neighbor shows two FULL neighbors; show ip route lists 203.0.113.0/24 [110/2] via 10.0.13.1. From PC01 Console, tracert 203.0.113.1 shows two hops. Ping to 203.0.113.50 fails because SRV01 cannot answer PC01's private address.
+            4. Select the RTR01–RTR03 cable, untick Cable connected, and click Apply cable & ports. On RTR03 run show ip interface brief, show ip ospf neighbor and show ip route. On PC01 repeat tracert 203.0.113.1. Write down the failed link and the evidence, then reconnect it.
+            Expected: RTR03 Gi0/0 shows down/down, RTR02 is the only FULL neighbor, the route becomes [110/3] via 10.0.23.1, and RTR02 is hop 2 in a three-hop trace. After repair, both neighbors, the cost of 2 and the original two-hop trace return.
+            5. In RTR01 configuration mode, set ip nat inside on Gi0/0 and Gi0/1 and ip nat outside on Gi0/2. Exit each interface before selecting the next. Enter ip nat inside source static 10.3.30.10 203.0.113.10 in global configuration mode, then end. Run show ip nat translations.
+            Expected: 203.0.113.10 maps to 10.3.30.10. PC01 tracert 203.0.113.50 reaches SRV01 at hop 3; PC02 tracert -h 4 203.0.113.50 times out starting at hop 3 because the server has no route to 10.3.30.11. From SRV01, tracert 203.0.113.10 reaches PC01 via the mapping. Trace complete alone does not mean the destination answered.
+            6. Optional: disconnect the direct link again and check that PC01 reaches SRV01 in four hops through RTR02. Reconnect before saving. Or save the repaired lab and open it again, then confirm the three-hop trace.
+
+            Manual checklist (20 points; pass at 16 with all starred checks): topology and addresses (2); three adjacencies and passive interfaces (2); recorded baseline (1); *correct failed link and interfaces (3); failure evidence in trace, neighbor table and route table (2); *neighbor, route and hop recovery (3); NAT entry, interface roles and no SRV01 gateway (2); mapped PC reaches SRV01 (1); *unmapped PC fails and you explain why (2); *inbound trace reaches PC01 (1); optional detour or persistence check (1).
             """),
         new("Build and ping two PCs","new topology computer cable IPv4 address configure packets","Tutorial · works offline",
             """
@@ -165,17 +185,18 @@ public static class StudyCatalog
             """),
         new("Give Sales a mapped S: drive","drive lab share NTFS SalesStaff policy domain File Explorer","Tutorial · works offline",
             """
-            1. Click Drive lab, then Grade.
+            1. Choose Labs → Mapped drive (Sales), then click Grade.
             Expected: 0 / 5.
-            2. Double-click SRV01. Open Start → File Shares, type Sales as the share name, and click Create share.
-            3. Under READ PERMISSIONS, type SalesStaff, leave Allow Read ticked, click Set Share permission, then Set NTFS permission.
+            2. Double-click SRV01. Choose Send Ctrl+Alt+Del → Administrator, use the fictional password Practice123!, and click Sign in. Open Start → File Shares, click New share…, enter Sales, and click Create.
+            3. Click Permissions…, select Sales, enter SalesStaff under User or group, and leave Allow Read ticked. Click Set Share permission, then Set NTFS permission and Close.
             Expected: SalesStaff Read is allowed on both the Share and NTFS lists.
             4. Open the Drive Policy tab. Enter Policy name SalesDrive, Target organizational unit (OU) Sales, Drive letter S:, Simulated share path \\SRV01\Sales. Click Save drive policy.
-            5. Double-click PC01, change the account type to Domain account, and sign in as sales1 with Demo-Drive-1.
+            5. Close the server window. Double-click PC01, change the account type to Domain account, and sign in as sales1 with Demo-Drive-1.
             6. Open File Explorer, expand Mapped network drives, select S: and click Open selected drive.
             Expected: S:  Read access granted to \\SRV01\Sales.
             7. Close the PC window and click Grade.
             Expected: 5 / 5 objectives met.
+            Optional: Sign out, sign in as accounting1 with Demo-Drive-1, and check File Explorer again. The S: drive is not listed. Sign back in as sales1 before grading again.
             """),
         new("Build the Sales onboarding domain","sales lab promote OU user group DHCP join DriveMap share","Tutorial · works offline",
             """
@@ -188,7 +209,7 @@ public static class StudyCatalog
             Expected: DHCP scope enabled.
             5. Select PC01, run ipconfig /renew, then join corp.test, then signin sales1 with the password you set.
             Expected: DHCP lease: 10.77.10.100, Joined corp.test, and Signed in as sales1.
-            6. Link a policy named SalesDrive to OU Sales that maps drive S. Either run gpo link SalesDrive Sales DriveMap S, or in Drive Policy / Group Policy Management map S: to \\SRV01\Sales under that same policy name and OU. Both satisfy Grade.
+            6. Link SalesDrive to the Sales OU. For an S: drive in File Explorer, save S: → \\SRV01\Sales in Drive Policy / Group Policy Management. The older console command gpo link SalesDrive Sales DriveMap S also passes Grade and appears in gpresult, but does not create a File Explorer drive because it specifies no share path.
             7. On PC01 run gpresult /r.
             Expected: SalesDrive  Sales  DriveMap=S, or SalesDrive  Sales  MappedDrive=S: \\SRV01\Sales.
             8. On SRV01 create the Sales share and allow SalesStaff Read on both Share and NTFS lists (share add, acl). On PC01 run net use \\SRV01\Sales, then Grade.

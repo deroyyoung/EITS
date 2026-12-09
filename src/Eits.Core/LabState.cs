@@ -18,6 +18,17 @@ public record Addressing
     public string Dns { get; set; } = "";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DhcpHelper { get; set; }
+    /// <summary>Router only: the named IPv4 access list applied to traffic arriving on this interface.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AclIn { get; set; }
+    /// <summary>Router only: the named IPv4 access list applied to traffic the router forwards out of this interface.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AclOut { get; set; }
+    /// <summary>Router only: VRRP groups on this interface; null when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<VrrpGroup>? Vrrp { get; set; }
+    /// <summary>A copy that does not share the VRRP group list.</summary>
+    public Addressing Copy() => this with { Vrrp = Vrrp?.ToList() };
     internal static bool ValidDhcpHelper(string? value)=>value is null ||
         IpMath.Parse(value,out var ip) && ip.AddressFamily==AddressFamily.InterNetwork &&
         ip.GetAddressBytes()[0] is >0 and <224 && !IPAddress.IsLoopback(ip);
@@ -49,7 +60,16 @@ public sealed class Device
     /// <summary>Router static 1:1 NAT entries (ip nat inside source static); null when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<NatStatic>? NatStatics { get; set; }
+    /// <summary>Switch global <c>ip dhcp snooping</c>: true when on; null when off.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? DhcpSnooping { get; set; }
+    /// <summary>VLANs listed with <c>ip dhcp snooping vlan</c>; null when none. Snooping acts only when it is also on globally.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<int>? SnoopingVlans { get; set; }
     public List<FirewallRule> Rules { get; set; } = [];
+    /// <summary>Router named IPv4 access lists; null when none are defined.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<AccessList>? AccessLists { get; set; }
     /// <summary>Router NTP servers and master stratum; null when NTP is not configured.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NtpSettings? Ntp { get; set; }
@@ -116,6 +136,9 @@ public sealed class Port
     public OspfInterface? Ospf { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public NatRole? Nat { get; set; }
+    /// <summary>Switch port <c>ip dhcp snooping trust</c>: true when trusted; null means untrusted.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? SnoopingTrust { get; set; }
 }
 public sealed class Link
 {
@@ -145,7 +168,20 @@ public sealed class LabState
     public List<Link> Links { get; set; } = [];
     public List<LabEvent> Events { get; set; } = [];
     /// <summary>The lab reference time when the lab was last saved; see <see cref="LabClock"/>.</summary>
-    public DateTimeOffset LabTime { get => Clock.Saved; set => Clock.Reset(value); }
+    [JsonIgnore] public DateTimeOffset LabTime { get => Clock.Saved; set => Clock.Reset(value); }
+    /// <summary>
+    /// LabTime as written to the file. It is written only when something in the lab depends on it: a router with NTP,
+    /// Syslog or SNMP settings (running or startup) or collected Syslog messages. A lab without these features saves
+    /// exactly as before, and opens at <see cref="LabClock.Epoch"/>.
+    /// </summary>
+    [JsonInclude, JsonPropertyName("LabTime"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal DateTimeOffset? SavedLabTime
+    {
+        get => UsesLabTime ? Clock.Saved : null;
+        set => Clock.Reset(value ?? throw new InvalidDataException("Lab time must be a date and time."));
+    }
+    bool UsesLabTime => Syslog is { Count: > 0 } || Devices.Any(d => d.Ntp is not null || d.Logging is not null || d.Snmp is not null
+        || d.StartupConfig is { } c && (c.Ntp is not null || c.Logging is not null || c.Snmp is not null));
     [JsonIgnore] public LabClock Clock { get; } = new();
     /// <summary>How far each router's own clock (from clock set) is from the lab time; runtime only, like an unsaved clock.</summary>
     [JsonIgnore] internal Dictionary<Guid, (TimeSpan Offset, int Boot)> ClockOffsets { get; } = [];
@@ -162,6 +198,12 @@ public sealed class LabState
     [JsonIgnore] internal ArpCache LearnedArp { get; } = new();
     /// <summary>Port-security runtime state (learned MACs, violation counts, err-disabled ports); never saved.</summary>
     [JsonIgnore] internal Dictionary<(Guid Switch, Guid Cable), PortSecurity.State> SecureStates { get; } = [];
+    /// <summary>Runtime ACL match counters, keyed by router, list name (upper case) and sequence number.</summary>
+    [JsonIgnore] internal Dictionary<(Guid Router, string List, int Sequence), long> AclMatches { get; } = [];
+    /// <summary>DHCP snooping bindings learned from acknowledged leases; never saved, like a switch without a binding database.</summary>
+    [JsonIgnore] internal List<DhcpSnooping.Binding> SnoopingBindings { get; } = [];
+    /// <summary>Runtime VRRP masters per group and virtual address (one per segment), so a master keeps its role without preemption.</summary>
+    [JsonIgnore] internal Dictionary<(int Group, string Address), HashSet<(Guid Router, Guid Cable, int? Vlan)>> VrrpMasters { get; } = [];
     [JsonIgnore] public int Revision { get; private set; }
     public Device? Find(string name) => Devices.FirstOrDefault(d => d.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
     public Device Get(Guid id) => Devices.First(d => d.Id == id);

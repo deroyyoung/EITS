@@ -52,8 +52,11 @@ public partial class MainWindow : Window
     static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix or mask","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
     static readonly string[] Addresses = ["","24","","","64","",""];
 
+    readonly bool smokeMode;
+
     public MainWindow(bool isolatedSettings=false)
     {
+        smokeMode=isolatedSettings;
         InitializeComponent();
         // CenterScreen centers 1440×900 and does not shrink it, so a smaller work area (or 125%/150%)
         // opens the window partly off-screen and clips the tour. Fit before the HWND is created.
@@ -97,7 +100,8 @@ public partial class MainWindow : Window
         var firstRun=AppSettings.Load(settingsPath).ShouldShowTour;
         Replace(Exercises.OpenAtLaunch(firstRun),null);
         Status.Text=firstRun?StartHere.FirstRunStatus:StartHere.ReturningStatus;
-        Closing += (_,e)=> {if (!CanReplace()) e.Cancel=true;};
+        // An isolated smoke run owns a disposable lab; shutdown must never wait for user input.
+        Closing += (_,e)=> {if (!smokeMode && !CanReplace()) e.Cancel=true;};
         RegisterShortcuts();
         UpdateToolState();
     }
@@ -145,8 +149,12 @@ public partial class MainWindow : Window
         var confirmed=!unsaved||(confirmDiscard??ConfirmDiscard)();
         return StartHere.AllowReplace(unsaved,confirmed);
     }
-    bool ConfirmDiscard()=>MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
-        "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+    bool ConfirmDiscard()
+    {
+        if(smokeMode)throw new InvalidOperationException("Smoke unexpectedly tried to discard an unsaved lab without an explicit test response.");
+        return MessageBox.Show(this,"Discard your unsaved changes? Choose No to keep working or save first.",
+            "Unsaved lab",MessageBoxButton.YesNo,MessageBoxImage.Warning,MessageBoxResult.No)==MessageBoxResult.Yes;
+    }
     void NewClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(new(),null); }
     void FirstStepsClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(StartHere.Open(),null); }
     void SalesClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Office),null); }
@@ -970,8 +978,9 @@ public partial class MainWindow : Window
         if(!Status.Text.Contains("valid PNG file",StringComparison.Ordinal))
             throw new InvalidOperationException("A malformed PNG did not report an import error.");
         Guard(()=>Persistence.Decode("{\"SchemaVersion\":9}"),showDialog:false);
-        if(!Status.Text.Contains("Unsupported lab version",StringComparison.Ordinal))
-            throw new InvalidOperationException("An invalid lab did not report a load error.");
+        if(!Status.Text.Contains("newer version of EITS (lab schema 9)",StringComparison.Ordinal) ||
+           !Status.Text.Contains("the file was not changed",StringComparison.Ordinal))
+            throw new InvalidOperationException("A future lab did not report the version and safe refusal.");
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");
         Workbench.SelectedItem=ConsoleTab;
@@ -1102,7 +1111,11 @@ public partial class MainWindow : Window
         try { documentation.Smoke("CIDR default gateway","IPv4 subnets and CIDR",true); }
         finally { documentation.Close(); }
         var tutorials=new StudyWindow(StudySection.Tutorials);
-        try { tutorials.Smoke("save reopen","Save a lab and reopen it",false); }
+        try
+        {
+            tutorials.Smoke("save reopen","Save a lab and reopen it",false);
+            tutorials.Smoke("OSPF NAT tracert","Small-office routing: repair a link and verify static NAT",false);
+        }
         finally { tutorials.Close(); }
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);
@@ -1113,12 +1126,52 @@ public partial class MainWindow : Window
         SmokeTour();
         SmokeStartHere();
     }
+    void SmokeNarrowCanvasToolbar()
+    {
+        var saved=(Width,Height,MinWidth,MinHeight,WindowState);
+        try
+        {
+            WindowState=WindowState.Normal;
+            MinWidth=Math.Min(MinWidth,730);
+            Width=730;
+            MinHeight=Math.Min(MinHeight,470);
+            Height=470;
+            UpdateLayout();
+            if(Viewport.ActualHeight<100)
+                throw new InvalidOperationException($"Canvas viewport is only {Viewport.ActualHeight:0} DIP on a short window.");
+
+            var hostBounds=new Rect(0,0,CanvasHost.ActualWidth,CanvasHost.ActualHeight);
+            var buttons=new[]{SelectToolButton,CableModeButton,DeleteButton,AddressPlanButton,TraceButton};
+            foreach(var button in buttons)
+            {
+                var bounds=button.TransformToAncestor(CanvasHost).TransformBounds(new Rect(button.RenderSize));
+                if(bounds.IsEmpty||bounds.Width<=0||bounds.Height<=0||
+                   bounds.Left<-0.5||bounds.Top<-0.5||bounds.Right>hostBounds.Right+0.5||
+                   bounds.Bottom>hostBounds.Bottom+0.5||bounds.Bottom>Viewport.TranslatePoint(new Point(),CanvasHost).Y+0.5)
+                    throw new InvalidOperationException($"Canvas toolbar clipped {button.Name} at a narrow width: {bounds} in {hostBounds}.");
+            }
+            if(TraceButton.TranslatePoint(new Point(),CanvasToolbar).Y<=SelectToolButton.TranslatePoint(new Point(),CanvasToolbar).Y)
+                throw new InvalidOperationException("The canvas toolbar did not wrap at a narrow width.");
+
+            // The VM’s short 150% desktop was wider than the four-row toolbar stress case above.
+            Width=850;
+            UpdateLayout();
+            if(Viewport.ActualHeight<128)
+                throw new InvalidOperationException($"Canvas viewport is only {Viewport.ActualHeight:0} DIP at the wider short layout.");
+        }
+        finally
+        {
+            Width=saved.Width;Height=saved.Height;MinWidth=saved.MinWidth;MinHeight=saved.MinHeight;WindowState=saved.WindowState;
+            UpdateLayout();
+        }
+    }
     void SmokeStartHere()
     {
         if(GradeButton.Visibility!=Visibility.Visible)
             throw new InvalidOperationException("Grade is not visible above the canvas.");
         if(!CanvasToolbar.IsAncestorOf(AddressPlanButton)||AddressPlanButton.Visibility!=Visibility.Visible)
             throw new InvalidOperationException("Address Plan is not on the canvas toolbar.");
+        SmokeNarrowCanvasToolbar();
         if(Board.ContextMenu?.Items.OfType<MenuItem>().Any(i=>i.Header is string header&&header.Contains("Address Plan",StringComparison.Ordinal))!=true)
             throw new InvalidOperationException("Address Plan is not on the canvas menu.");
         if(!HelpMenu.Items.Contains(StartHereMenuItem)||!DevicesPanelRail.IsAncestorOf(StartHereButton))

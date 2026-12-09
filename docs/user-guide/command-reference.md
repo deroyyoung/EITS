@@ -16,7 +16,7 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `getmac` | Simulated adapter MAC addresses |
 | `snmpget -v2c -c <community> <router> <oid>` / `snmpwalk -v2c -c <community> <router> [oid]` | Read-only SNMP query to a lab router (see [Routers](routers.md#snmp-read-only)) |
 | `arp -a` | Learned IPv4 neighbours |
-| `nslookup <name>` / `Resolve-DnsName <name>` | Query the device's configured DNS server |
+| `nslookup <name> [server]` / `Resolve-DnsName <name> [-Server <address>]` | Query the device's configured DNS server, or the named one. [Reading the result](troubleshooting-tools.md#reading-nslookup) |
 | `whoami` | Signed-in user |
 | `gpresult /r` (or `gpresult`) | Policies applied to the signed-in user/computer |
 | `net use \\SERVER\SHARE [read|write]` | Simulated share access check |

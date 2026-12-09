@@ -1,8 +1,8 @@
 # Building, testing and packaging
 
 ## Prerequisites
-- **.NET 8 SDK** 8.0.428 or a later .NET 8 servicing SDK (CI pins 8.0.428).
-- The core library and tests run on Windows, Linux or macOS. The WPF desktop app (`net8.0-windows`, `EnableWindowsTargeting`) **compiles** on Linux but only **runs** on Windows.
+- [**Microsoft .NET 10 LTS SDK**](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Install the exact SDK in [`global.json`](../../global.json); local builds and Windows CI use the same pin.
+- The core library and tests run on Windows, Linux or macOS. The WPF desktop app (`net10.0-windows`, `EnableWindowsTargeting`) **compiles** on Linux but only **runs** on Windows.
 - For packaging: Bash, Python 3 and NSIS 3 (`makensis`), or PowerShell on Windows.
 
 ## Get the source
@@ -28,7 +28,7 @@ The test runner is a plain console program (`tests/Eits.Tests/Program.cs`) that 
 ```bash
 scripts/package.sh
 ```
-Runs the tests, publishes a self-contained `win-x64` build to `artifacts/win-x64`, writes the uninstall manifest with `scripts/make-uninstall-manifest.py`, and compiles `installer/EITS.nsi` into `artifacts/EITS-Setup-0.1.0-x64.exe`. Set `MAKENSIS` to override the NSIS path.
+Runs the tests, publishes a self-contained `win-x64` build to `artifacts/win-x64`, writes the uninstall manifest with `scripts/make-uninstall-manifest.py`, and compiles `installer/EITS.nsi` into `artifacts/EITS-Setup-0.1.0-x64.exe`. Set `MAKENSIS` to override the NSIS path. To list files an older build shipped that this build no longer does (they survive an in-place upgrade), run `python3 scripts/compare-publish-manifests.py OLD NEW` on the two publish folders or uninstall manifests; see [tests/manifest-diff](../../tests/manifest-diff/README.md).
 
 The installer is per-user (`RequestExecutionLevel user`), installs to `%LOCALAPPDATA%\Programs\EITS`, creates **Start → Enterprise IT Simulator** shortcuts (app and uninstall), and registers an uninstall entry under `HKCU`. It is unsigned.
 

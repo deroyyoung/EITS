@@ -174,17 +174,56 @@
           </Grid>
         </ContentControl>
       </TabItem>
-      <TabItem x:Name="SettingsTab" Header="Control Panel">
-        <ContentControl Style="{StaticResource DesktopAppFrame}" Tag="Control Panel">
-          <StackPanel Margin="20">
-            <TextBlock Text="Network settings" FontSize="20" FontWeight="SemiBold"/>
-            <TextBlock x:Name="SettingsAddress" TextWrapping="Wrap" Margin="0,8,0,4"/>
-            <TextBlock x:Name="SettingsRights" TextWrapping="Wrap" Margin="0,0,0,8"/>
-            <TextBlock Text="Simulated DNS server"/>
-            <TextBox x:Name="SettingsDns" MaxLength="45" AutomationProperties.Name="Simulated DNS server" Width="250" HorizontalAlignment="Left" Margin="0,4"/>
-            <Button x:Name="ApplyDns" Click="ApplyDnsClick" Content="Apply" HorizontalAlignment="Left"/>
-            <TextBlock x:Name="SettingsFeedback" TextWrapping="Wrap" Margin="0,8"/>
-          </StackPanel>
+      <TabItem x:Name="SettingsTab" Header="Network Connections">
+        <ContentControl Style="{StaticResource DesktopAppFrame}" Tag="Network Connections">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid Margin="16" PreviewKeyDown="NetworkSettingsKey">
+              <StackPanel x:Name="NetworkConnections">
+                <TextBlock Text="Network Connections" FontSize="20" FontWeight="SemiBold"/>
+                <TextBlock Text="Control Panel &gt; Network and Internet &gt; Network Connections" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                <Button x:Name="Ethernet0" HorizontalContentAlignment="Left" Click="EthernetPropertiesClick" AutomationProperties.Name="Ethernet0 Properties">
+                  <StackPanel>
+                    <TextBlock Text="Ethernet0" FontWeight="SemiBold"/>
+                    <TextBlock Text="EITS virtual Ethernet" Foreground="{StaticResource Muted}"/>
+                  </StackPanel>
+                </Button>
+              </StackPanel>
+              <Border x:Name="EthernetProperties" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel>
+                  <TextBlock Text="Ethernet0 Properties" FontSize="18" FontWeight="SemiBold"/>
+                  <TextBlock Text="This connection uses the following items:" TextWrapping="Wrap" Margin="0,10,0,6" Foreground="{StaticResource Muted}"/>
+                  <TextBlock Text="Internet Protocol Version 4 (TCP/IPv4)" Padding="8" TextWrapping="Wrap" Background="{StaticResource Raised}"/>
+                  <DockPanel Margin="0,14,0,0">
+                    <Button x:Name="Ipv4Properties" Content="Properties" Click="Ipv4PropertiesClick" DockPanel.Dock="Right" AutomationProperties.Name="IPv4 properties"/>
+                    <Button Content="Cancel" Click="CloseEthernetClick" HorizontalAlignment="Left"/>
+                  </DockPanel>
+                </StackPanel>
+              </Border>
+              <Border x:Name="Ipv4Dialog" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16" MaxWidth="440" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel>
+                  <TextBlock Text="Internet Protocol Version 4 (TCP/IPv4) Properties" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                  <TextBlock Text="The address, mask, and gateway come from DHCP or the topology and are read-only here." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{StaticResource Muted}"/>
+                  <TextBlock Text="IPv4 address"/>
+                  <TextBox x:Name="SettingsAddress" IsReadOnly="True" AutomationProperties.Name="IPv4 address" Margin="0,2,0,6" Foreground="{StaticResource Muted}"/>
+                  <TextBlock Text="Subnet mask"/>
+                  <TextBox x:Name="SettingsMask" IsReadOnly="True" AutomationProperties.Name="Subnet mask" Margin="0,2,0,6" Foreground="{StaticResource Muted}"/>
+                  <TextBlock Text="Default gateway"/>
+                  <TextBox x:Name="SettingsGateway" IsReadOnly="True" AutomationProperties.Name="Default gateway" Margin="0,2,0,8" Foreground="{StaticResource Muted}"/>
+                  <TextBlock Text="Use the following DNS server address" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                  <TextBlock Text="Preferred DNS server" Margin="0,6,0,0"/>
+                  <TextBox x:Name="SettingsDns" MaxLength="45" AutomationProperties.Name="Preferred DNS server" Margin="0,2,0,6"/>
+                  <TextBlock x:Name="SettingsRights" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{StaticResource Muted}"/>
+                  <DockPanel>
+                    <Button x:Name="ApplyDns" Click="ApplyDnsClick" Content="OK" DockPanel.Dock="Right" AutomationProperties.Name="Save DNS server"/>
+                    <Button x:Name="CancelIpv4" Content="Cancel" Click="CancelIpv4Click" HorizontalAlignment="Left"/>
+                  </DockPanel>
+                  <Button x:Name="RequestDnsApproval" Content="Request administrator approval…" HorizontalAlignment="Left" Margin="0,8,0,0"
+                          Click="RequestDnsApprovalClick" AutomationProperties.HelpText="Ask this simulated PC's local administrator to approve only this DNS change."/>
+                  <TextBlock x:Name="SettingsFeedback" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
+              </Border>
+            </Grid>
+          </ScrollViewer>
         </ContentControl>
       </TabItem>
       </TabControl>
@@ -215,8 +254,10 @@
                 <ComboBoxItem Content="Local account"/><ComboBoxItem x:Name="DomainOption" Content="Domain account"/>
               </ComboBox>
               <TextBlock x:Name="LoginHint" TextWrapping="Wrap" Margin="0,8"/>
-              <TextBox x:Name="DriveUser" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
-              <PasswordBox x:Name="DrivePassword" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
+              <TextBlock x:Name="PcLoginUserLabel" Text="Lab username" Margin="0,0,0,3"/>
+              <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
+              <TextBlock x:Name="PcLoginPasswordLabel" Text="Lab password" Margin="0,0,0,3"/>
+              <PasswordBox x:Name="DrivePassword" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginPasswordLabel}" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
                  Background="{StaticResource Raised}" Foreground="{StaticResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
               <Button x:Name="DriveSignIn" Content="Sign in" Click="DriveSignInClick" Style="{StaticResource Primary}" HorizontalAlignment="Stretch"/>
               <TextBlock x:Name="LoginFeedback" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -233,6 +274,44 @@
         <Button x:Name="OpenMail" Click="OpenMailClick" ToolTip="Email" AutomationProperties.Name="Email" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#C5B3FF" StrokeThickness="2" Data="{StaticResource MailGlyph}"/></Button>
         <Button x:Name="OpenDrives" Click="OpenDrivesClick" ToolTip="File Explorer" AutomationProperties.Name="File Explorer" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#FFCE78" StrokeThickness="2" Data="{StaticResource FolderGlyph}"/></Button>
       </StackPanel>
+    </Border>
+    <Border x:Name="PcDnsApproval" Grid.RowSpan="3" Visibility="Collapsed" Background="#B0172438"
+            PreviewKeyDown="DnsApprovalKey" KeyboardNavigation.TabNavigation="Cycle"
+            AutomationProperties.Name="Simulated User Account Control">
+      <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="16">
+        <Border x:Name="PcDnsApprovalCard" Background="#F5F8FD" BorderBrush="#93ABC9" BorderThickness="1"
+                Padding="18" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <Border.Resources>
+            <!-- The app’s default TextBlock style is light-on-dark; override it on this light card. -->
+            <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#152942"/></Style>
+          </Border.Resources>
+          <StackPanel>
+            <TextBlock x:Name="DnsApprovalTitle" Text="User Account Control" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock Text="Allow this DNS change on the simulated PC?" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,4"/>
+            <TextBlock x:Name="PendingDnsSummary" TextWrapping="Wrap" Margin="0,0,0,4"/>
+            <TextBlock Text="Use this lab PC’s local administrator account. This changes neither your sign-in nor your real computer."
+                       TextWrapping="Wrap" Margin="0,0,0,10"/>
+            <TextBlock Text="Administrator account"/>
+            <TextBox x:Name="PcDnsAdminUser" MaxLength="120" AutomationProperties.Name="Simulated administrator account"
+                     Background="White" Foreground="#152942" CaretBrush="#152942" BorderBrush="#58769B" Margin="0,2,0,6"/>
+            <TextBlock Text="Administrator password"/>
+            <PasswordBox x:Name="PcDnsAdminPassword" MaxLength="120" AutomationProperties.Name="Simulated administrator password"
+                         Background="White" Foreground="#152942" CaretBrush="#152942" BorderBrush="#58769B" Margin="0,2,0,6"/>
+            <TextBlock x:Name="DnsApprovalError" Foreground="#A12425" TextWrapping="Wrap" Margin="0,0,0,6"
+                       AutomationProperties.LiveSetting="Polite"/>
+            <WrapPanel HorizontalAlignment="Right">
+              <Button x:Name="DnsApprovalYes" Click="ConfirmDnsApprovalClick"
+                      AutomationProperties.Name="Approve this DNS change" Background="#1D508C">
+                <TextBlock Text="Yes" Foreground="White"/>
+              </Button>
+              <Button x:Name="DnsApprovalNo" Click="CancelDnsApprovalClick"
+                      AutomationProperties.Name="Cancel this DNS change" Background="#E8EEF7" BorderBrush="#58769B">
+                <TextBlock Text="No" Foreground="#152942"/>
+              </Button>
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
     </Border>
   </Grid>
 </Window>

@@ -45,18 +45,21 @@ public sealed class SwitchConsole
     public string Help => mode switch
     {
         Mode.User => "enable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | " +
-             "show port-security | show port-security address | show port-security interface <Gi1/0/n> | ?",
+             "show port-security | show port-security address | show port-security interface <Gi1/0/n> | show ip dhcp snooping | show ip dhcp snooping binding | ?",
         Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | " +
-             "show port-security | show port-security address | show port-security interface <Gi1/0/n> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
-        Mode.Configuration => "interface <Gi1/0/n> | interface port-channel <1-64> | spanning-tree priority <0-61440> | no spanning-tree priority | exit | end | ?",
+             "show port-security | show port-security address | show port-security interface <Gi1/0/n> | show ip dhcp snooping | show ip dhcp snooping binding | " +
+             "show running-config | show startup-config | copy running-config startup-config | reload | ?",
+        Mode.Configuration => "interface <Gi1/0/n> | interface port-channel <1-64> | spanning-tree priority <0-61440> | no spanning-tree priority | " +
+             "ip dhcp snooping | no ip dhcp snooping | ip dhcp snooping vlan <list> | no ip dhcp snooping vlan <list> | exit | end | ?",
         _ when channel is not null => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
              "switchport trunk allowed vlan add|remove <list> | spanning-tree cost <1-200000000> | spanning-tree port-priority <0-240> | " +
-             "no spanning-tree cost | no spanning-tree port-priority | shutdown | no shutdown | exit | end | ? (applies to every member port)",
+             "no spanning-tree cost | no spanning-tree port-priority | ip dhcp snooping trust | no ip dhcp snooping trust | shutdown | no shutdown | exit | end | ? (applies to every member port)",
         _ => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
              "switchport trunk allowed vlan add|remove <list> | spanning-tree cost <1-200000000> | spanning-tree port-priority <0-240> | " +
              "no spanning-tree cost | no spanning-tree port-priority | channel-group <1-64> mode active|passive|on | no channel-group | " +
              "switchport port-security | switchport port-security maximum <1-64> | switchport port-security violation protect|restrict|shutdown | " +
-             "switchport port-security mac-address <H.H.H> | no switchport port-security [maximum|violation|mac-address <H.H.H>] | shutdown | no shutdown | exit | end | ?"
+             "switchport port-security mac-address <H.H.H> | no switchport port-security [maximum|violation|mac-address <H.H.H>] | " +
+             "ip dhcp snooping trust | no ip dhcp snooping trust | shutdown | no shutdown | exit | end | ?"
     };
 
     bool Connected(PortBinding p) => lab.Links.Contains(p.Cable);
@@ -255,6 +258,7 @@ public sealed class SwitchConsole
     {
         var lines = new List<string> { $"hostname {device.Name}", "!" };
         if (device.BridgePriority is { } bridge) { lines.Add($"spanning-tree priority {bridge}"); lines.Add("!"); }
+        StartupConfiguration.AddSnooping(lines, device.DhcpSnooping, device.SnoopingVlans);
         foreach (var p in Ports())
         {
             var local = ports.Single(b => b.Alias == p.Alias).Cable.At(device.Id);
@@ -266,6 +270,7 @@ public sealed class SwitchConsole
             if (local.StpPriority is { } priority) lines.Add($" spanning-tree port-priority {priority}");
             if (local.ChannelGroup is int group) lines.Add($" channel-group {group} mode {local.ChannelMode.ToString()!.ToLowerInvariant()}");
             StartupConfiguration.AddSecurity(lines, local.SecurePort, local.SecureMaximum, local.SecureViolation, local.SecureMacs);
+            if (local.SnoopingTrust == true) lines.Add(" ip dhcp snooping trust");
             if (!p.Enabled) lines.Add(" shutdown");
             lines.Add("!");
         }
@@ -475,6 +480,84 @@ public sealed class SwitchConsole
             $"Security Violation Count   : {s.Violations}");
     }
 
+    string SetSnooping(bool on)
+    {
+        RequireOnline();
+        if (on)
+        {
+            if (device.DhcpSnooping == true) return "DHCP snooping is already on.";
+            device.DhcpSnooping = true;
+            lab.Log(device.Name, "DHCP snooping enabled.");
+            return device.SnoopingVlans is { } vlans
+                ? $"DHCP snooping on for VLAN {Format(vlans)}. Trust the ports that face DHCP servers and relays with ip dhcp snooping trust."
+                : "DHCP snooping on, but no VLANs are listed yet, so nothing is checked. Add them with ip dhcp snooping vlan <list>.";
+        }
+        if (device.DhcpSnooping != true) throw new InvalidOperationException("DHCP snooping is not on.");
+        device.DhcpSnooping = null;
+        new DhcpSnooping(lab).Clear(device);
+        lab.Log(device.Name, "DHCP snooping disabled.");
+        return "DHCP snooping off. The binding table was cleared; VLAN and trust settings are kept.";
+    }
+    string SnoopingVlans(string list, bool add)
+    {
+        RequireOnline();
+        var change = ParseList(list);
+        var current = device.SnoopingVlans?.ToHashSet() ?? [];
+        if (!add && !change.Any(current.Contains)) throw new InvalidOperationException("None of those VLANs are listed for DHCP snooping.");
+        var next = (add ? current.Union(change) : current.Except(change)).Order().ToList();
+        if (next.Count > DhcpSnooping.MaxVlans) throw new InvalidOperationException($"DHCP snooping can list at most {DhcpSnooping.MaxVlans} VLANs in this lab.");
+        device.SnoopingVlans = next.Count == 0 ? null : next;
+        lab.Log(device.Name, $"DHCP snooping VLANs: {(next.Count == 0 ? "none" : Format(next))}.");
+        var listed = next.Count == 0 ? "No VLANs are listed for DHCP snooping." : $"DHCP snooping VLANs: {Format(next)}.";
+        return device.DhcpSnooping == true || next.Count == 0 ? listed : listed + " Turn it on with ip dhcp snooping.";
+    }
+    string SnoopingTrust(bool trust)
+    {
+        var targets = Targets();
+        foreach (var port in targets)
+        {
+            RequireOnline();
+            if (!Connected(port)) throw new InvalidOperationException("This port is no longer connected.");
+            var local = port.Cable.At(device.Id);
+            if ((local.SnoopingTrust == true) == trust) continue;
+            local.SnoopingTrust = trust ? true : null;
+            lab.Log(device.Name, $"{port.Alias}: DHCP snooping {(trust ? "trusted" : "untrusted")}.");
+        }
+        return trust ? "Trusted: DHCP servers and relays may answer through this port." :
+            "Untrusted (the default): DHCP replies arriving here are dropped on snooped VLANs.";
+    }
+    string ShowSnooping()
+    {
+        var vlans = device.SnoopingVlans;
+        var trusted = ports.Where(p => Connected(p) && p.Cable.At(device.Id).SnoopingTrust == true).Select(p => p.Alias).ToArray();
+        var lines = new List<string>
+        {
+            $"Switch DHCP snooping is {(device.DhcpSnooping == true ? "enabled" : "disabled")}",
+            "DHCP snooping is configured on following VLANs:",
+            vlans is { Count: > 0 } ? Format(vlans) : "none",
+            $"DHCP snooping is operational on following VLANs:",
+            device.DhcpSnooping == true && vlans is { Count: > 0 } ? Format(vlans) : "none",
+            "Insertion of option 82 is not simulated",
+            "",
+            $"{"Interface",-27}Trusted",
+            $"{new string('-', 23),-27}-------",
+        };
+        lines.AddRange(trusted.Length == 0 ? ["No trusted ports. Every port is untrusted."] : trusted.Select(a => $"{a,-27}yes"));
+        return string.Join("\n", lines);
+    }
+    string ShowBindings()
+    {
+        var rows = new DhcpSnooping(lab).Bindings(device);
+        var lines = new List<string>
+        {
+            $"{"MacAddress",-20}{"IpAddress",-17}{"Lease(sec)",-12}{"Type",-15}{"VLAN",-6}Interface",
+            $"{new string('-', 18),-20}{new string('-', 15),-17}{new string('-', 10),-12}{new string('-', 13),-15}{"----",-6}--------------------",
+        };
+        lines.AddRange(rows.Select(r => $"{r.Mac,-20}{r.Address,-17}{"infinite",-12}{"dhcp-snooping",-15}{r.Vlan,-6}{r.Port}"));
+        lines.Add($"Total number of bindings: {rows.Count}");
+        return string.Join("\n", lines);
+    }
+
     public Reply Execute(string line)
     {
         try
@@ -587,6 +670,14 @@ public sealed class SwitchConsole
                 case ["no", "switchport", "port-security", "violation"] when mode == Mode.Interface: result = SecureViolation(null); break;
                 case ["switchport", "port-security", "mac-address", var mac] when mode == Mode.Interface: result = SecureMac(mac, true); break;
                 case ["no", "switchport", "port-security", "mac-address", var mac] when mode == Mode.Interface: result = SecureMac(mac, false); break;
+                case ["show", "ip", "dhcp", "snooping"] when mode is Mode.User or Mode.Privileged: result = ShowSnooping(); break;
+                case ["show", "ip", "dhcp", "snooping", "binding"] when mode is Mode.User or Mode.Privileged: result = ShowBindings(); break;
+                case ["ip", "dhcp", "snooping"] when mode == Mode.Configuration: result = SetSnooping(true); break;
+                case ["no", "ip", "dhcp", "snooping"] when mode == Mode.Configuration: result = SetSnooping(false); break;
+                case ["ip", "dhcp", "snooping", "vlan", var list] when mode == Mode.Configuration: result = SnoopingVlans(list, true); break;
+                case ["no", "ip", "dhcp", "snooping", "vlan", var list] when mode == Mode.Configuration: result = SnoopingVlans(list, false); break;
+                case ["ip", "dhcp", "snooping", "trust"] when mode == Mode.Interface: result = SnoopingTrust(true); break;
+                case ["no", "ip", "dhcp", "snooping", "trust"] when mode == Mode.Interface: result = SnoopingTrust(false); break;
                 default: throw new InvalidOperationException("Unsupported command in this mode. Type ? for help.");
             }
             return new(true, result);
