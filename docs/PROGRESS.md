@@ -34,12 +34,17 @@
 - [x] Native smoke assertions cover icon loading and next-step replay; the combined build passed native Windows smoke (run 46435098434).
 
 
+## Unreleased: lab file compatibility
+- [x] Ten legacy lab files written by five earlier builds, from the MVP (2026-11-30) to the last build before OSPF and NAT, are kept as test fixtures. Each opens, keeps every setting with its value when saved (today the save is byte-identical; later schema additions only add defaulted settings), survives a file save and reopen, and grades as it did in its own build. The switching lab still runs EtherChannel, spanning tree, port security, router-on-a-stick, DHCP relay and DNS, and accepts OSPF.
+- [x] A newer lab schema, or a setting this build does not know, is refused with an update message instead of being loaded with that setting silently dropped. The file is not changed.
+
 ## Unreleased: DNS/DHCP troubleshooting lab
 - [x] Same-switch client, DHCP/DNS server, and printer with separate lease, IP reachability, and DNS objectives.
 - [x] Acceptance test exercises the console repair, partial credit, read-only grading, and save/reopen.
 - [x] Windows startup smoke exercises the real toolbar and Console button handlers and checks rendered grades at every repair stage.
 - [x] Expanded Windows installer smoke passed (run 46496915428): 26 tests, the DNS/DHCP walkthrough, verified installer download.
 - [x] User reported drag, cabling, and save/reopen passed on their Windows setup at 150% display scale; other configurations have not been verified.
+- [x] DNS diagnostics (first part of #42): `nslookup` distinguishes an answer, an authoritative non-existent name, no client DNS setting, a wrong address, a server that is off or not running DNS, two servers on one address, and an unreachable server. `nslookup <name> <server>` and `Resolve-DnsName -Server` query a named server. Lookups never change the lab. Zones, forwarders, PTR and a client cache with TTL on lab time (needs the lab clock, #110) remain.
 
 
 ## Unreleased: per-router workspace
@@ -81,6 +86,8 @@
 ## Unreleased: router route table
 - [x] Shared IPv4/IPv6 table for connected, static, and default routes with next-hop eligibility.
 - [x] Added acceptance tests and compiled WPF smoke for route removal after interface shutdown.
+- [x] Router interface access lists (first part of #51): named extended IPv4 lists (`ip access-list extended`, sequenced `permit|deny ip <source> <destination>`, first match, implicit deny) applied `in` or `out` on interfaces and VLAN subinterfaces with `ip access-group`. Inbound lists also filter traffic to the router; outbound lists skip router-originated traffic; an undefined applied list permits all. Denials name the router, interface, direction, list and line in pings and traces. Adds `show access-lists` with console-only match counters, `show ip interface <port>` and `clear access-list counters`. Saved in labs and startup-config. Address matching only: protocol and port entries wait for transport #41. A native Windows check is pending.
+- [x] VRRP gateway redundancy (first part of #50): `vrrp <group> ip|priority|preempt` on router interfaces and VLAN subinterfaces. Priority election with address owner 255, preemption, instant failover. The master answers ARP with the virtual MAC, so hosts keep their gateway and ARP entry. When every router in a group is down, the failure says so. Adds `show vrrp [brief]`. Saved in labs and startup-config. No timers, tracking, authentication or HSRP. A native Windows check is pending.
 - [ ] Native Windows runtime and visual checks.
 
 ## Unreleased: offline help desk tickets
@@ -116,7 +123,8 @@
 - [x] Rapid Spanning Tree (#36): root bridge election with bridge/port priorities and port costs; root, designated, alternate and disabled port roles; discarding ports enforced in simulated frame forwarding; immediate reconvergence on link, port or switch failure; `show spanning-tree` and `spanning-tree priority|cost|port-priority` in the switch CLI, saved in labs and startup-config. One common tree for all VLANs; no timers or BPDU wire format. Native Windows check of the switch workspace output is pending.
 - [x] Acceptance tests cover views, forwarding changes after access, trunk and shutdown edits, save/reopen, and rejection of malformed VLANs, ports, modes and powered-off switches. WPF startup smoke drives the Ports, CLI and VLAN tabs through the inspector launch.
 - [x] LACP/EtherChannel (#40): up to 8 parallel cables between two switches. `channel-group <1-64> mode active|passive|on` bundles them into a port-channel. LACP and static modes are checked at both ends, member VLAN settings must match, and mismatched or misdirected members are suspended. Frames pick one bundled member per sender by source MAC and move to a survivor when a member fails. All members down takes the port-channel down. Adds `show etherchannel summary|detail` and `interface port-channel <n>` editing for all members. Groups are saved in labs and startup-config. Spanning tree treats a bundled port-channel as one port (`Po<n>`) with a bandwidth-based default cost; members that cannot bundle are disabled. A native Windows check of the switch workspace is pending.
-- [x] Port security (first part of #54): `switchport port-security` on access ports with `maximum`, `violation protect|restrict|shutdown` and static `mac-address` entries. Addresses are learned only from committed console traffic, so graders stay read-only. Violations drop, count or err-disable the port, and `shutdown` then `no shutdown` recovers it. Adds `show port-security [address|interface]`. Settings are saved in labs and startup-config; learned addresses and counters are runtime only. Trunks and port-channel members are rejected. DHCP snooping is not included. A native Windows check is pending.
+- [x] Port security (first part of #54): `switchport port-security` on access ports with `maximum`, `violation protect|restrict|shutdown` and static `mac-address` entries. Addresses are learned only from committed console traffic, so graders stay read-only. Violations drop, count or err-disable the port, and `shutdown` then `no shutdown` recovers it. Adds `show port-security [address|interface]`. Settings are saved in labs and startup-config; learned addresses and counters are runtime only. Trunks and port-channel members are rejected. A native Windows check is pending.
+- [x] DHCP snooping (second part of #54): `ip dhcp snooping`, `ip dhcp snooping vlan <list>` and per-port `ip dhcp snooping trust`. Server and relay replies entering an untrusted port on a snooped VLAN are dropped, on the client side and on the server side of a relay, and the drop is named in the renew trace. Successful leases are learned into `show ip dhcp snooping binding`; stale entries are pruned. Settings are saved in labs and startup-config; bindings are runtime only. No option 82, rate limits, IP Source Guard or Dynamic ARP Inspection. A native Windows check is pending.
 - [ ] Separate startup configuration with save and reload; MAC address table learned from simulated frames per VLAN.
 - [ ] Native Windows runtime and visual checks.
 

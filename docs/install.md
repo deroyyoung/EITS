@@ -35,5 +35,8 @@ There is no account to create and nothing to sign in to. Nothing is sent over th
 ## Uninstall
 Use **Settings → Apps → Installed apps → Enterprise IT Simulator → Uninstall**, or **Start → Enterprise IT Simulator → Uninstall**. Lab files you saved (`*.eits.json`, by default in your Documents folder) are not removed.
 
+## If an upgrade fails
+See [If an upgrade fails](upgrade-recovery.md): save your labs first, uninstall, set aside any leftover app folder without deleting it, and install again.
+
 ## Build it yourself
 See [developer/building.md](developer/building.md).

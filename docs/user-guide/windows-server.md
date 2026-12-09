@@ -47,7 +47,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 - Clients join with **Server / PC → Join simulated domain**, the console `join <domain> [ou]`, or the PC terminal. Joining needs the client's DNS server to be the domain controller.
 
 ## DNS
-A/AAAA records only. Clients use the DNS server in their own settings (static or from DHCP). `nslookup` and `Resolve-DnsName` query it. DNS traffic must be routed and allowed by any firewall.
+A/AAAA records only. Clients use the DNS server in their own settings (static or from DHCP). `nslookup` and `Resolve-DnsName` query it, or a named server (`nslookup <name> <server address>`). A name the server has no record for gives `Non-existent domain`; see [Reading nslookup](troubleshooting-tools.md#reading-nslookup) for every result. DNS traffic must be routed and allowed by any firewall.
 
 ## DHCP
 - One IPv4 scope per subnet; several scopes per server are allowed. Editing a scope replaces it and clears only that scope's leases, so renew the clients.

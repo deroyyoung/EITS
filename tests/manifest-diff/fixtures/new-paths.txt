@@ -1,0 +1,7 @@
+# Get-ChildItem -Recurse -File | Resolve-Path -Relative
+.\EITS.exe
+.\eits.DLL
+.\mscordaccore_amd64_amd64_10.0.0.dll
+.\de\PresentationCore.resources.dll
+.\labs\Starter.eits.json
+.\System.Private.CoreLib.dll
