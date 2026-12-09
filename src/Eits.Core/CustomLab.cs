@@ -16,8 +16,11 @@ public static class LabBuilder
     public static bool Valid(CustomLab? c) => c is null ||
         TextOk(c.Title,96,false) && TextOk(c.Ticket,2000,true) && c.Goals is { Count:>0 and <=MaxGoals } &&
         c.Goals.All(g=>g is not null && Enum.IsDefined(g.Kind) && g.Source!=Guid.Empty && g.Target!=Guid.Empty && g.Source!=g.Target && NameOk(g)) &&
-        c.Goals.Distinct().Count()==c.Goals.Count && c.Hints is {Count:<=MaxHints} && c.Hints.All(h=>TextOk(h,240,false));
+        NoDuplicateGoals(c.Goals) && c.Hints is {Count:<=MaxHints} && c.Hints.All(h=>TextOk(h,240,false));
     public const int MaxDnsName=253;
+    // DNS lookups match names without case (OrdinalIgnoreCase), so two goals that differ only by name case are one check.
+    static bool NoDuplicateGoals(List<LabGoal> goals) => goals.GroupBy(g=>(g.Kind,g.Source,g.Target))
+        .All(same=>same.Select(g=>g.Name??"").Distinct(StringComparer.OrdinalIgnoreCase).Count()==same.Count());
     static bool NameOk(LabGoal g) => g.Kind==GoalKind.ResolveName
         ? g.Name is { Length: > 0 and <= MaxDnsName } name && name.All(c=>!char.IsControl(c)&&!char.IsWhiteSpace(c)) && Uri.CheckHostName(name)==UriHostNameType.Dns
         : g.Name is null;
