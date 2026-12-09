@@ -1,0 +1,193 @@
+{
+  "SchemaVersion": 1,
+  "Name": "Portal DNS outage",
+  "Exercise": "dns-outage-01a",
+  "Devices": [
+    {
+      "Id": "7076d932-c456-4e66-9f97-698422ebd222",
+      "Name": "PC01",
+      "Kind": "Computer",
+      "X": 65,
+      "Y": 160,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.44.10.10",
+        "Prefix4": 24,
+        "Gateway4": "10.44.10.1",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": "10.44.20.99"
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "97e18c79-0953-459e-8435-0ccb36e99ccb",
+      "Name": "FW01",
+      "Kind": "Firewall",
+      "X": 310,
+      "Y": 160,
+      "Online": true,
+      "Network": {
+        "IPv4": "",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [
+        {
+          "Source": "10.44.10.10/32",
+          "Destination": "10.44.20.10/32",
+          "Protocol": "Http",
+          "Allow": true
+        },
+        {
+          "Source": "10.44.20.10/32",
+          "Destination": "10.44.10.10/32",
+          "Protocol": "Http",
+          "Allow": true
+        },
+        {
+          "Source": "10.44.10.10/32",
+          "Destination": "10.44.20.10/32",
+          "Protocol": "Dns",
+          "Allow": true
+        },
+        {
+          "Source": "10.44.20.10/32",
+          "Destination": "10.44.10.10/32",
+          "Protocol": "Dns",
+          "Allow": true
+        }
+      ],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "a748e50c-e0b7-4425-ade4-3d1afbe912d5",
+      "Name": "SRV01",
+      "Kind": "Server",
+      "X": 560,
+      "Y": 160,
+      "Online": true,
+      "Network": {
+        "IPv4": "10.44.20.10",
+        "Prefix4": 24,
+        "Gateway4": "10.44.20.1",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": true,
+        "Records": [
+          {
+            "Name": "portal.example.test",
+            "Address": "10.44.20.10"
+          }
+        ],
+        "Scope": null,
+        "Shares": [],
+        "WebHome": {
+          "Title": "Staff portal",
+          "Body": "Internal staff resources."
+        }
+      },
+      "Domain": ""
+    }
+  ],
+  "Links": [
+    {
+      "Id": "0c84c4c5-038d-4b39-9939-a380344e1769",
+      "A": "7076d932-c456-4e66-9f97-698422ebd222",
+      "B": "97e18c79-0953-459e-8435-0ccb36e99ccb",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.44.10.1",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    },
+    {
+      "Id": "3920887d-7c01-4f3f-a7cd-d9e1223c7390",
+      "A": "97e18c79-0953-459e-8435-0ccb36e99ccb",
+      "B": "a748e50c-e0b7-4425-ade4-3d1afbe912d5",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "10.44.20.1",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    }
+  ],
+  "Events": []
+}

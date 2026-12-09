@@ -18,10 +18,10 @@ Each VLAN in use, its access ports and the trunks carrying it.
 ## CLI tab
 | Mode | Commands |
 | --- | --- |
-| `SW01>` | `enable`, `show interfaces status`, `show vlan brief`, `show interfaces trunk`, `show spanning-tree`, `show etherchannel summary`, `show etherchannel detail`, `show port-security`, `show port-security address`, `show port-security interface <port>` |
+| `SW01>` | `enable`, `show interfaces status`, `show vlan brief`, `show interfaces trunk`, `show spanning-tree`, `show etherchannel summary`, `show etherchannel detail`, `show port-security`, `show port-security address`, `show port-security interface <port>`, `show ip dhcp snooping`, `show ip dhcp snooping binding` |
 | `SW01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm` |
-| `SW01(config)#` | `interface Gi1/0/n`, `interface port-channel <n>` (or `interface Po<n>`), `spanning-tree priority <0-61440>`, `exit`, `end` |
-| `SW01(config-if)#` | `switchport mode access`, `switchport access vlan <1-4094>`, `switchport trunk allowed vlan <list>`, `switchport trunk allowed vlan add <list>`, `switchport trunk allowed vlan remove <list>`, `shutdown`, `no shutdown`, `spanning-tree cost <1-200000000>`, `spanning-tree port-priority <0-240>`, `channel-group <1-64> mode active\|passive\|on`, `no channel-group`, `switchport port-security`, `switchport port-security maximum <1-64>`, `switchport port-security violation protect\|restrict\|shutdown`, `switchport port-security mac-address <mac>`, `no switchport port-security`, `exit`, `end` |
+| `SW01(config)#` | `interface Gi1/0/n`, `interface port-channel <n>` (or `interface Po<n>`), `spanning-tree priority <0-61440>`, `ip dhcp snooping`, `no ip dhcp snooping`, `ip dhcp snooping vlan <list>`, `no ip dhcp snooping vlan <list>`, `exit`, `end` |
+| `SW01(config-if)#` | `switchport mode access`, `switchport access vlan <1-4094>`, `switchport trunk allowed vlan <list>`, `switchport trunk allowed vlan add <list>`, `switchport trunk allowed vlan remove <list>`, `shutdown`, `no shutdown`, `spanning-tree cost <1-200000000>`, `spanning-tree port-priority <0-240>`, `channel-group <1-64> mode active\|passive\|on`, `no channel-group`, `switchport port-security`, `switchport port-security maximum <1-64>`, `switchport port-security violation protect\|restrict\|shutdown`, `switchport port-security mac-address <mac>`, `no switchport port-security`, `ip dhcp snooping trust`, `no ip dhcp snooping trust`, `exit`, `end` |
 
 ```text
 enable
@@ -129,6 +129,33 @@ Simplifications:
 - Learned addresses, violation counts and the err-disabled state are runtime state. Saving and reopening the lab or `reload confirm` clears them. `sticky` learning, aging and automatic err-disable recovery are not simulated.
 - One secure address list covers the port; there are no per-VLAN or voice-VLAN limits.
 - The usual violation is more hosts behind a secured port than its maximum, for example a small switch plugged into a desk port, or a static address that doesn't match the attached host.
+
+## DHCP snooping
+
+DHCP snooping stops a rogue DHCP server from handing out addresses. A snooping switch drops DHCP server replies that arrive on an **untrusted** port. Every port is untrusted until you trust it, so trust only the ports that face your real DHCP server or the router that relays for it.
+
+```text
+configure terminal
+ip dhcp snooping vlan 1,10
+ip dhcp snooping
+interface Gi1/0/1
+ip dhcp snooping trust
+end
+show ip dhcp snooping
+show ip dhcp snooping binding
+```
+
+- Snooping is active on a VLAN only when `ip dhcp snooping` is on and the VLAN is listed with `ip dhcp snooping vlan <list>`. `no ip dhcp snooping` turns it off and clears the binding table, but keeps the VLAN list and trusted ports.
+- `ip dhcp snooping trust` on an interface (or on `interface port-channel <n>` for all its members) lets replies in through that port. Trust the whole port-channel: each sender's frames pick a bundle member from its own MAC, so a reply can arrive on a different member than the request left on. `no ip dhcp snooping trust` returns it to untrusted.
+- `ipconfig /renew` checks every snooping switch on the reply's own path from the server or relay to the client, and on the relay's far side between the server and the router. A dropped reply is named in the result, for example `SW01: DHCP snooping dropped the reply from SRV02 on untrusted port Gi1/0/2 (VLAN 1).` When the switch drops one of two servers' offers, the client leases from the other instead of reporting duplicate offers.
+- Each lease that passes a snooping switch is recorded in `show ip dhcp snooping binding` with the client's simulated MAC, address, VLAN and port. A binding is removed when the client no longer holds that address, the cable is removed, the port stops carrying that VLAN or the VLAN stops being snooped.
+
+Snooping settings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before.
+
+Simplifications, compared with Cisco IOS DHCP snooping:
+
+- The binding table is runtime state. Saving and reopening the lab or `reload confirm` empties it, and clients add their entries again when they renew. Leases never expire in EITS, so bindings show `infinite`. There is no binding database agent.
+- Option 82 insertion, rate limits, source-MAC verification, IP Source Guard and Dynamic ARP Inspection are not simulated. Client requests are never dropped; only server replies are checked.
 
 ## Not simulated
 No MAC address table, per-VLAN spanning tree (Rapid PVST+) or MST, or voice VLANs. The CLI never touches a real switch.
