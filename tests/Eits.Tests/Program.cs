@@ -90,6 +90,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("DHCP relay classroom lab: a wrong VLAN 10 helper, repaired to the right scope, lease and gateway, kept after reopen and reload, with wrong-fix variants",DhcpRelayClassroomLab),
     ("cable inspector edits keep port security, EtherChannel, STP and subinterfaces, and reject trunks on secured ports",CableInspectorKeepsSettings),
     ("OSPF forms neighbors, installs shortest-path routes, follows cost changes and fails over",OspfRoutes),
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
@@ -3411,6 +3412,94 @@ static string RepoFile(string relative)
         if(File.Exists(Path.Combine(dir.FullName,"EITS.sln")))return Path.Combine(dir.FullName,relative);
     throw new FileNotFoundException("EITS.sln not found above the test binary.",relative);
 }
+static void DhcpRelayClassroomLab()
+{
+    var path=RepoFile(Path.Combine("docs","labs","dhcp-relay-two-vlan.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string G(LabState lab)=>string.Concat(LabBuilder.Grade(lab,lab.CustomExercise!).Select(g=>g.Pass?"P":"-"));
+    string Run(LabState lab,string pc,string cmd)=>new LabShell(lab).Run(D(lab,pc),cmd);
+    DhcpScope Scope(LabState lab,string server,string start)=>D(lab,server).Server.DhcpScopes.Single(s=>s.Start==start);
+    string Helper(LabState lab)=>RShow(lab,D(lab,"RTR01"),"show running-config");
+    string[] Fix(params string[] extra)=>["enable","configure terminal","interface Gi0/0.10","no ip helper-address 10.10.20.20","ip helper-address 10.10.20.10","end",..extra];
+    LabState Reopen(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-relay-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+
+    // A guided learner export: two VLANs on one router-on-a-stick, one DHCP server with a scope per VLAN, and VLAN 10's helper pointing at the file server.
+    var l=Persistence.Read(path);
+    T(l.CustomExercise is {Goals.Count:3,Hints.Count:5} c&&LabBuilder.Valid(c)&&l.Events.Count==0&&l.Links.All(k=>k.Enabled));
+    T(G(l)=="--P",G(l));
+    T(D(l,"STAFF-PC01").Network.IPv4==""&&D(l,"OPS-PC01").Network.IPv4=="10.10.20.100");
+    T(Scope(l,"SRV01","10.10.10.100").Leases.Count==0&&Scope(l,"SRV01","10.10.20.100").Leases.Count==1&&!D(l,"FS01").Server.DhcpScopes.Any());
+    var plain=LabBuilder.LearnerCopy(l,l.CustomExercise!,false);
+    T(plain.CustomExercise!.Hints.Count==0&&!plain.CustomExercise.Ticket.Contains("10.10.20.20")&&!plain.CustomExercise.Ticket.Contains("FS01")&&!plain.CustomExercise.Ticket.Contains("helper"));
+
+    // Symptoms: the relay forwards to FS01, which has no scope; same-VLAN Operations clients are unaffected.
+    var fail=Run(l,"STAFF-PC01","ipconfig /renew");
+    T(fail.Contains("No DHCP offer: FS01: no matching DHCP scope for 10.10.10.1."),fail);
+    T(D(l,"STAFF-PC01").Network.IPv4==""&&Run(l,"STAFF-PC01","ipconfig /all").Contains("IPv4 Address............ : (not set)"));
+    T(Helper(l).Contains("ip helper-address 10.10.20.20")&&RShow(l,D(l,"RTR01"),"show startup-config").Contains("ip helper-address 10.10.20.20"));
+    T(Run(l,"OPS-PC01","ipconfig /renew").StartsWith("DHCP lease: 10.10.20.100"));
+
+    // Repair, saved: the lease comes from SRV01's VLAN 10 scope with VLAN 10's gateway and the DNS server.
+    RCli(l,D(l,"RTR01"),Fix("copy running-config startup-config"));
+    var ok=Run(l,"STAFF-PC01","ipconfig /renew");
+    T(ok.StartsWith("DHCP lease: 10.10.10.100")&&ok.Contains("RTR01 Gi0/0.10: relay forwards to 10.10.20.10 (giaddr 10.10.10.1).")&&ok.Contains("SRV01: offer → request → ACK 10.10.10.100/24 from scope 10.10.10.100–10.10.10.149."),ok);
+    void Healthy(LabState lab)
+    {
+        var n=D(lab,"STAFF-PC01").Network;
+        T(n.IPv4=="10.10.10.100"&&n.Prefix4==24&&n.Gateway4=="10.10.10.1"&&n.Dns=="10.10.20.10",$"{n.IPv4}/{n.Prefix4} {n.Gateway4} {n.Dns}");
+        T(Scope(lab,"SRV01","10.10.10.100").Leases.GetValueOrDefault(D(lab,"STAFF-PC01").Id)=="10.10.10.100");
+        T(Scope(lab,"SRV01","10.10.20.100").Leases.GetValueOrDefault(D(lab,"OPS-PC01").Id)=="10.10.20.100");
+        var all=Run(lab,"STAFF-PC01","ipconfig /all");
+        T(all.Contains("IPv4 Address............ : 10.10.10.100")&&all.Contains("IPv4 Default Gateway.... : 10.10.10.1")&&all.Contains("DNS Server.............. : 10.10.20.10"),all);
+        T(Run(lab,"STAFF-PC01","ping 10.10.20.10").StartsWith("PASS")&&Run(lab,"STAFF-PC01","nslookup srv01.corp.test").Contains("10.10.20.10"));
+        T(G(lab)=="PPP");
+    }
+    Healthy(l);
+    // Reopen: the lease, gateway and helper are kept, and renewing again keeps the same address.
+    var back=Reopen(l);
+    Healthy(back);
+    T(Helper(back).Contains("ip helper-address 10.10.20.10")&&!Helper(back).Contains("10.10.20.20"));
+    T(Run(back,"STAFF-PC01","ipconfig /renew").StartsWith("DHCP lease: 10.10.10.100"));
+    RCli(back,D(back,"RTR01"),"enable","reload confirm");
+    T(Run(back,"STAFF-PC01","ipconfig /renew").StartsWith("DHCP lease: 10.10.10.100"));
+    Healthy(back);
+
+    // Not saved: Grade passes because the PC keeps its lease, but startup-config still has the wrong helper and a reload breaks renewals again.
+    var unsaved=Persistence.Read(path);
+    RCli(unsaved,D(unsaved,"RTR01"),Fix());
+    Run(unsaved,"STAFF-PC01","ipconfig /renew");
+    unsaved=Reopen(unsaved);
+    T(G(unsaved)=="PPP"&&RShow(unsaved,D(unsaved,"RTR01"),"show startup-config").Contains("ip helper-address 10.10.20.20"));
+    RCli(unsaved,D(unsaved,"RTR01"),"enable","reload confirm");
+    T(Run(unsaved,"STAFF-PC01","ipconfig /renew").Contains("No DHCP offer: FS01"));
+
+    // Wrong fix: a VLAN 10 scope on FS01. Grade passes, but the lease comes from the wrong server and SRV01 has no Staff lease.
+    var rogue=Persistence.Read(path);
+    new WindowsServices(rogue).AddScope(D(rogue,"FS01"),"10.10.10.100","10.10.10.149",24,"10.10.10.1","10.10.20.10");
+    var rogueRenew=Run(rogue,"STAFF-PC01","ipconfig /renew");
+    rogue=Reopen(rogue);
+    T(G(rogue)=="PPP"&&rogueRenew.Contains("FS01: offer → request → ACK 10.10.10.100/24")&&Scope(rogue,"SRV01","10.10.10.100").Leases.Count==0,rogueRenew);
+
+    // Shortcut: a static address on STAFF-PC01. Grade passes with no lease anywhere.
+    var manual=Persistence.Read(path);
+    D(manual,"STAFF-PC01").Network=new(){IPv4="10.10.10.50",Prefix4=24,Gateway4="10.10.10.1",Dns="10.10.20.10"};
+    manual=Reopen(manual);
+    T(G(manual)=="PPP"&&Scope(manual,"SRV01","10.10.10.100").Leases.Count==0);
+
+    // Wrong place: the right helper on Gi0/0.20 leaves Staff without an offer.
+    var wrongSub=Persistence.Read(path);
+    RCli(wrongSub,D(wrongSub,"RTR01"),"enable","configure terminal","interface Gi0/0.20","ip helper-address 10.10.20.10","end");
+    T(Run(wrongSub,"STAFF-PC01","ipconfig /renew").Contains("No DHCP offer: FS01")&&G(wrongSub)=="--P");
+    // Removing the helper without adding the right one gives the plain no-offer message.
+    var removed=Persistence.Read(path);
+    RCli(removed,D(removed,"RTR01"),"enable","configure terminal","interface Gi0/0.10","no ip helper-address 10.10.20.20","end");
+    T(Run(removed,"STAFF-PC01","ipconfig /renew").Contains("No DHCP offer on this VLAN. Configure a local scope or a helper on the client-facing router interface."));
+}
+
 static void SmallOfficeStarterLab()
 {
     const string Ok="    <1 ms    <1 ms    <1 ms  ";
