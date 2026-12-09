@@ -1,8 +1,8 @@
 # Building, testing and packaging
 
 ## Prerequisites
-- **.NET 8 SDK** 8.0.428 or a later .NET 8 servicing SDK (CI pins 8.0.428).
-- The core library and tests run on Windows, Linux or macOS. The WPF desktop app (`net8.0-windows`, `EnableWindowsTargeting`) **compiles** on Linux but only **runs** on Windows.
+- [**Microsoft .NET 10 LTS SDK**](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). Install the exact SDK in [`global.json`](../../global.json); local builds and Windows CI use the same pin.
+- The core library and tests run on Windows, Linux or macOS. The WPF desktop app (`net10.0-windows`, `EnableWindowsTargeting`) **compiles** on Linux but only **runs** on Windows.
 - For packaging: Bash, Python 3 and NSIS 3 (`makensis`), or PowerShell on Windows.
 
 ## Get the source
