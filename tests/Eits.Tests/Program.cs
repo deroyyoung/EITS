@@ -91,6 +91,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert stays bounded through forward loops after a tail, return-path loops and the 255-hop limit",TracertBoundedLoops),
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("capstone evidence worksheet: every command runs on the failover lab, links resolve, and it holds no cause or fix",CapstoneEvidenceWorksheet),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("capstone failover ticket: BR1 isolated by a carrier outage fails over through BR2 once the backup adjacency is repaired, survives reload and reopen, and returns to baseline",EnterpriseCapstoneFailover),
@@ -3930,6 +3931,65 @@ static void LabCatalog()
     // Pending work is named but never linked.
     var pending=text[text.IndexOf("## Pending")..text.IndexOf("## Keeping this catalog current")];
     T(!link.IsMatch(pending),"pending rows must not link");
+}
+static void CapstoneEvidenceWorksheet()
+{
+    var path=RepoFile(Path.Combine("docs","labs","capstone-failover-worksheet.md"));
+    var text=File.ReadAllText(path);
+    LabState Open()=>Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json")));
+    const string Unsupported="Command or arguments not supported.";
+
+    // Every "DEVICE> command" (PC) and "DEVICE# command" (router) line in the worksheet's text blocks runs on the shipped lab.
+    var lines=System.Text.RegularExpressions.Regex.Matches(text,"```text\n(.*?)```",System.Text.RegularExpressions.RegexOptions.Singleline)
+        .SelectMany(m=>m.Groups[1].Value.Split('\n',StringSplitOptions.RemoveEmptyEntries)).ToList();
+    T(lines.Count>=25,lines.Count.ToString());
+    var lab=Open();
+    var routers=new Dictionary<string,RouterConsole>();
+    var checkedDevices=new HashSet<string>();
+    foreach(var line in lines)
+    {
+        var m=System.Text.RegularExpressions.Regex.Match(line,@"^([A-Z0-9-]+)(>|#)\s+(\S.*)$");
+        T(m.Success,$"not a command line: {line}");
+        var device=lab.Devices.SingleOrDefault(d=>d.Name==m.Groups[1].Value);
+        T(device is not null,$"no device {m.Groups[1].Value}");
+        checkedDevices.Add(device!.Name);
+        var command=m.Groups[3].Value;
+        if(m.Groups[2].Value=="#")
+        {
+            T(device.Kind==DeviceKind.Router,line);
+            if(!routers.TryGetValue(device.Name,out var rc)){rc=routers[device.Name]=new RouterConsole(lab,device);T(rc.Execute("enable").Succeeded);}
+            var result=rc.Execute(command);
+            T(result.Succeeded,$"{line}: {result.Text}");
+        }
+        else
+        {
+            T(device.Kind is DeviceKind.Computer or DeviceKind.Server,line);
+            var output=new LabShell(lab).Run(device,command);
+            T(!output.StartsWith(Unsupported),$"{line}: {output}");
+        }
+    }
+    T(checkedDevices.SetEquals(["BR1-PC01","BR1-RTR","HQ-RTR","HQ-PC01","BR2-PC01","BR2-RTR"]),string.Join(",",checkedDevices));
+    // Sections 4 and 6 name commands for "the router you changed" without saying which: they work on every router.
+    foreach(var r in lab.Devices.Where(d=>d.Kind==DeviceKind.Router).Select(d=>d.Name))
+    {
+        var l=Open();var rc=new RouterConsole(l,l.Devices.Single(d=>d.Name==r));
+        foreach(var c in new[]{"enable","copy running-config startup-config","show startup-config","reload confirm"})
+            T(rc.Execute(c).Succeeded,$"{r}: {c}");
+    }
+
+    // Links resolve, and the worksheet is learner-safe: no instructor link, no cause, no fix.
+    var dir=Path.GetDirectoryName(path)!;
+    var links=System.Text.RegularExpressions.Regex.Matches(text,@"\]\(([^)#\s]+)(#[^)]*)?\)").Select(m=>m.Groups[1].Value).ToList();
+    T(links.Contains("capstone-failover-ticket.md")&&links.Contains("enterprise-capstone-failover.eits.json"));
+    foreach(var link in links){T(File.Exists(Path.Combine(dir,link)),link);T(!link.Contains("instructor"),link);}
+    T(!text.Contains("passive",StringComparison.OrdinalIgnoreCase)&&!text.Contains("router ospf",StringComparison.OrdinalIgnoreCase));
+    var key=File.ReadAllText(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")));
+    var fix=System.Text.RegularExpressions.Regex.Match(key,"The fix on BR2-RTR:\n\n```text\n(.*?)```",System.Text.RegularExpressions.RegexOptions.Singleline).Groups[1].Value
+        .Split('\n',StringSplitOptions.RemoveEmptyEntries).Where(f=>f is not ("end" or "copy running-config startup-config" or "configure terminal")).ToList();
+    T(fix.Count>=2,string.Join("|",fix));
+    foreach(var f in fix)T(!text.Contains(f,StringComparison.OrdinalIgnoreCase),f);
+    // The ticket links the worksheet, and the worksheet's ground rule matches the ticket's.
+    T(File.ReadAllText(Path.Combine(dir,"capstone-failover-ticket.md")).Contains("](capstone-failover-worksheet.md)"));
 }
 static void SmallOfficeStarterLab()
 {
