@@ -43,4 +43,4 @@ Enter the mail server (IP or lab DNS name), **To**, **Subject**, **Message**, th
 | Ethernet0 → IPv4 Properties → Preferred DNS server | **Settings → Network & internet → Ethernet → DNS server assignment → Edit**, or `ncpa.cpl` → IPv4 properties |
 | `join corp.test` | **Settings → System → About → Domain or workgroup**, `Add-Computer -DomainName corp.test` |
 | Mapped network drives | File Explorer → **This PC**, drives from Group Policy Preferences, `net use` |
-| Sign in with Domain account | Sign-in screen → **Other user** → `CORP\user` |
+| Sign-in tiles → **Other user** | Sign-in screen → **Other user** → `CORP\user` |
