@@ -1,0 +1,114 @@
+{
+  "SchemaVersion": 1,
+  "Name": "QA user note inside the install folder",
+  "Exercise": "",
+  "Devices": [
+    {
+      "Id": "c1eae8e9-0856-4a04-bed5-ff314c423363",
+      "Name": "NOTE-PC01",
+      "Kind": "Computer",
+      "X": 200,
+      "Y": 200,
+      "Online": true,
+      "Network": {
+        "IPv4": "192.168.50.1",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    },
+    {
+      "Id": "c550f4c2-615b-4e15-93f1-20df90e1ece7",
+      "Name": "NOTE-PC02",
+      "Kind": "Computer",
+      "X": 420,
+      "Y": 200,
+      "Online": true,
+      "Network": {
+        "IPv4": "192.168.50.2",
+        "Prefix4": 24,
+        "Gateway4": "",
+        "IPv6": "",
+        "Prefix6": 64,
+        "Gateway6": "",
+        "Dns": ""
+      },
+      "Routes": [],
+      "Rules": [],
+      "Server": {
+        "Directory": null,
+        "DnsEnabled": false,
+        "Records": [],
+        "Scope": null,
+        "Shares": []
+      },
+      "Domain": ""
+    }
+  ],
+  "Links": [
+    {
+      "Id": "899c6a31-4398-47ce-83bf-4037a36aa993",
+      "A": "c1eae8e9-0856-4a04-bed5-ff314c423363",
+      "B": "c550f4c2-615b-4e15-93f1-20df90e1ece7",
+      "PortA": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "PortB": {
+        "Enabled": true,
+        "AccessVlan": 1,
+        "TaggedVlans": [],
+        "Network": {
+          "IPv4": "",
+          "Prefix4": 24,
+          "Gateway4": "",
+          "IPv6": "",
+          "Prefix6": 64,
+          "Gateway6": "",
+          "Dns": ""
+        }
+      },
+      "Enabled": true
+    }
+  ],
+  "Events": [
+    {
+      "Time": "2026-12-09T14:32:19.3805462+00:00",
+      "Source": "Topology",
+      "Message": "Added PC01."
+    },
+    {
+      "Time": "2026-12-09T14:32:19.380556+00:00",
+      "Source": "Topology",
+      "Message": "Added PC01."
+    },
+    {
+      "Time": "2026-12-09T14:32:19.3805625+00:00",
+      "Source": "Topology",
+      "Message": "Cabled NOTE-PC01 to NOTE-PC02."
+    }
+  ]
+}

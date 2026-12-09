@@ -103,6 +103,7 @@ var tests = new (string Name,Action Test)[] {
     ("tracert through static NAT: outside hops answer the global address and the NAT router translates back",TracertThroughNat),
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
+    ("clean-profile QA fixtures written by the .NET 8 baseline open, keep every setting, grade and behave as the baseline showed",QaCleanProfileFixtures),
     ("router ACLs isolate a guest LAN inbound, deny stateless return traffic, count console matches and permit undefined lists",RouterAclGuestIsolation),
     ("router ACLs filter forwarded traffic outbound, skip router-originated traffic, apply per VLAN subinterface and only to IPv4",RouterAclOutboundAndSubinterfaces),
     ("router ACLs save to running and startup config, survive reload and reopen, report CLI errors and reject malformed files",RouterAclConfigAndFiles),
@@ -5223,6 +5224,58 @@ static void SharedProductVersion()
         Eq(info,System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location).ProductVersion);
         Eq(fileVersion,System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location).FileVersion);
     }
+}
+static void QaCleanProfileFixtures()
+{
+    // docs/qa/clean-profile-fixtures.md: files written by the last .NET 8 main (e8866ee) with tests/qa-fixtures. The target must open
+    // them, keep every setting, show the same evidence the baseline showed, and never rewrite them. Pinned by the hash of the LF text.
+    var dir=RepoFile(Path.Combine("docs","qa","fixtures","clean-profile"));
+    string Lf(string text)=>text.Replace("\r\n","\n");
+    string Hash(string path)=>Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Lf(File.ReadAllText(path))))).ToLowerInvariant();
+    var expected=new Dictionary<string,string>{
+        ["qa-baseline-faulted-goals.eits.json"]="703c031153bc9af957019a83d76e5ba94faf843b928248176789e1804a42c4e9",
+        ["qa-baseline-free-build.eits.json"]="78fc39c19d5e89e87871f6ba95e64d8faf6015fffe6174a66b2526b1f587207a",
+        ["qa-user-note.eits.json"]="6576109f10296e417336861cff047e397d2911b9f75693b8b223b0ab40567c05",
+        ["settings.json"]="667c94a70ad92e3f43a213af8d59f1912c99daa88557985438594e2699ffad35"};
+    Eq(string.Join(",",expected.Keys.Order(StringComparer.Ordinal)),string.Join(",",Directory.GetFiles(dir).Select(Path.GetFileName).Order(StringComparer.Ordinal)));
+    foreach(var (file,hash) in expected)Eq(hash,Hash(Path.Combine(dir,file)));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string Ping(LabState lab,string pc,string ip)=>new LabShell(lab).Run(D(lab,pc),$"ping {ip}").Split('\n')[0];
+    LabState Open(string file)
+    {
+        var path=Path.Combine(dir,file);var original=File.ReadAllText(path);
+        var lab=Persistence.Read(path);
+        var saved=Persistence.Encode(lab);
+        Keeps(System.Text.Json.Nodes.JsonNode.Parse(original),System.Text.Json.Nodes.JsonNode.Parse(saved),"$");
+        Eq(Lf(original),Lf(File.ReadAllText(path))); // opening never rewrites the file
+        return lab;
+    }
+    // The saved free build: relayed lease, DNS, both PCs reach the server, helper in RTR01's startup-config.
+    var free=Open("qa-baseline-free-build.eits.json");
+    T(free.CustomExercise is null&&free.Exercise==""&&free.Devices.Count==5);
+    Eq("10.60.10.100",D(free,"PC01").Network.IPv4);
+    Eq("PASS  SRV01 replied from 10.60.20.10.",Ping(free,"PC01","10.60.20.10"));
+    Eq("PASS  SRV01 replied from 10.60.20.10.",Ping(free,"PC02","10.60.20.10"));
+    Eq("srv01.qa.test → 10.60.20.10",new LabShell(free).Run(D(free,"PC01"),"nslookup srv01.qa.test"));
+    T(RShow(free,D(free,"RTR01"),"show startup-config").Contains("ip helper-address 10.60.20.10"));
+    // The faulted learner copy: 1 / 3, PC02's gateway mistyped, hints kept, grading changes nothing.
+    var faulted=Open("qa-baseline-faulted-goals.eits.json");
+    var before=Persistence.Encode(faulted);
+    Eq("PASS PC01 reaches SRV01 over IPv4|TODO PC02 reaches SRV01 over IPv4|TODO SRV01 reaches PC02 over IPv4",
+        string.Join("|",LabBuilder.Grade(faulted,faulted.CustomExercise!).Select(g=>(g.Pass?"PASS ":"TODO ")+g.Label)));
+    Eq(before,Persistence.Encode(faulted));
+    Eq("FAIL  PC02: ARP for 10.60.10.254 got no reply.",Ping(faulted,"PC02","10.60.20.10"));
+    Eq(2,faulted.CustomExercise!.Hints.Count);
+    // Fixing the fault reaches 3 / 3, so the fixture is a real exercise and not a broken file.
+    D(faulted,"PC02").Network.Gateway4="10.60.10.1";
+    T(LabBuilder.Grade(faulted,faulted.CustomExercise!).All(g=>g.Pass));
+    // The user's file inside the install folder, and settings with the tour completed.
+    var note=Open("qa-user-note.eits.json");
+    Eq("PASS  NOTE-PC02 replied from 192.168.50.2.",Ping(note,"NOTE-PC01","192.168.50.2"));
+    var settings=AppSettings.Load(Path.Combine(dir,"settings.json"));
+    T(settings.TourVersionCompleted==1&&!settings.ShouldShowTour);
+    // A missing settings file is the failure the checklist looks for: the tour comes back.
+    T(AppSettings.Load(Path.Combine(dir,"missing-settings.json")).ShouldShowTour);
 }
 static void SmallOfficeStarterLab()
 {
