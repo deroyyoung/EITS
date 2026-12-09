@@ -46,10 +46,37 @@ public static class WorkstationAccounts
         if (pc.Kind != DeviceKind.Computer || !pc.Online || !lab.Devices.Contains(pc))
             throw new InvalidOperationException("Power on this simulated PC to change its DNS settings.");
         WindowsRights.RequireClientDns(lab, pc);
+        WriteDns(lab, pc, address, "Updated simulated DNS settings.");
+    }
+
+    /// <summary>Approve one lab-only DNS write for the same active desktop session. This grants no session rights.</summary>
+    public static void SetDnsWithLocalApproval(LabState lab, Device pc, Guid session, string name, string password, string address)
+    {
+        if (pc.Kind != DeviceKind.Computer || !pc.Online || !lab.Devices.Contains(pc) ||
+            !IsSignedIn(pc) || session == Guid.Empty || session != pc.DesktopSessionId)
+            throw new InvalidOperationException("This simulated PC session has changed. Reopen IPv4 properties to try again.");
+
+        name = name.Trim();
+        var slash = name.IndexOf('\\');
+        if (slash >= 0)
+        {
+            var realm = name[..slash];
+            if (realm != "." && !realm.Equals(pc.Name,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException(WindowsServices.IncorrectSignIn);
+            name = name[(slash+1)..];
+        }
+        if (!name.Equals("administrator",StringComparison.OrdinalIgnoreCase) || password != PracticePassword)
+            throw new InvalidOperationException(WindowsServices.IncorrectSignIn);
+
+        WriteDns(lab, pc, address, "Updated simulated DNS settings with local administrator approval.");
+    }
+
+    static void WriteDns(LabState lab, Device pc, string address, string message)
+    {
         if (address.Length != 0 && !IpMath.Parse(address,out _))
             throw new InvalidOperationException("Enter a valid IP address or leave it blank.");
         pc.Network.Dns = address;
-        lab.Log(pc.Name,"Updated simulated DNS settings.");
+        lab.Log(pc.Name,message);
     }
 }
 

@@ -8,9 +8,23 @@ if ($process.ExitCode -ne 0) { throw "Installer exit code: $($process.ExitCode)"
 try {
     $exe = Join-Path $Root 'EITS.exe'
     if (-not (Test-Path $exe)) { throw 'Missing installed executable' }
-    $smoke = Start-Process -FilePath $exe -ArgumentList '--smoke' -PassThru
-    if (-not $smoke.WaitForExit(30000)) { $smoke.Kill(); throw 'WPF startup smoke test timed out' }
-    if ($smoke.ExitCode -ne 0) { throw "WPF smoke test exit code: $($smoke.ExitCode)" }
+    $stderr = [System.IO.Path]::GetTempFileName()
+    try {
+        $smoke = Start-Process -FilePath $exe -ArgumentList '--smoke' -RedirectStandardError $stderr -PassThru
+        $timedOut = -not $smoke.WaitForExit(30000)
+        if ($timedOut -and -not $smoke.HasExited) {
+            try { $smoke.Kill() } catch { if (-not $smoke.HasExited) { throw } }
+        }
+        $null = $smoke.WaitForExit(5000)
+        if ($timedOut -or $smoke.ExitCode -ne 0) {
+            $diagnostics = Get-Content -LiteralPath $stderr -Raw
+            if ($diagnostics) { Write-Output $diagnostics }
+            if ($timedOut) { throw 'WPF startup smoke test timed out' }
+            throw "WPF smoke test exit code: $($smoke.ExitCode)"
+        }
+    } finally {
+        Remove-Item -LiteralPath $stderr -Force -ErrorAction SilentlyContinue
+    }
 } finally {
     $uninstall = Join-Path $Root 'Uninstall.exe'
     if (Test-Path $uninstall) {

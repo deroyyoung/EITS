@@ -87,7 +87,8 @@ public partial class PcWindow : Window
         OpenTerminal.IsEnabled=Terminal.IsEnabled=OpenBrowser.IsEnabled=Browser.IsEnabled=OpenMail.IsEnabled=MailTab.IsEnabled=Ready;
         Taskbar.Visibility=Ready?Visibility.Visible:Visibility.Collapsed;
         LockScreen.Visibility=Ready?Visibility.Collapsed:Visibility.Visible;
-        Apps.IsEnabled=Ready;
+        Apps.IsEnabled=Ready&&pendingDnsApproval is null;
+        Taskbar.IsEnabled=Apps.IsEnabled;
         SettingsTab.IsEnabled=Ready;
         RefreshDriveSession();
         static string Present(string value)=>value.Length>0?value:"Not configured";
@@ -249,15 +250,32 @@ public partial class PcWindow : Window
            !NetworkStatus.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
             throw new InvalidOperationException("PC Terminal did not update the live PC lease and desktop status.");
         Click(OpenSettings);
-        if(Apps.SelectedItem!=SettingsTab||!SettingsAddress.Text.Contains(pc.Network.IPv4,StringComparison.Ordinal))
-            throw new InvalidOperationException("Control Panel did not show this PC's IPv4 address.");
+        if(Apps.SelectedItem!=SettingsTab||NetworkConnections.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Control Panel did not open Network Connections.");
+        Click(Ethernet0);
+        if(EthernetProperties.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Ethernet0 did not open its properties.");
+        Click(Ipv4Properties);
+        var expectedGateway=pc.Network.Gateway4.Length==0?"not set":pc.Network.Gateway4;
+        if(Ipv4Dialog.Visibility!=Visibility.Visible||SettingsAddress.Text!=pc.Network.IPv4||
+            SettingsMask.Text!=IpMath.IPv4Mask(pc.Network.Prefix4)||SettingsGateway.Text!=expectedGateway||
+            !SettingsAddress.IsReadOnly||!SettingsMask.IsReadOnly||!SettingsGateway.IsReadOnly)
+            throw new InvalidOperationException("IPv4 properties did not show the PC's read-only DHCP settings.");
         var dns=pc.Network.Dns;
+        SettingsDns.Text="10.8.8.8";
+        Click(CancelIpv4);
+        if(pc.Network.Dns!=dns||Ipv4Dialog.Visibility!=Visibility.Collapsed||
+            EthernetProperties.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Cancel did not discard the DNS draft and return to Ethernet properties.");
+        Click(Ipv4Properties);
+        if(SettingsDns.Text!=dns)throw new InvalidOperationException("IPv4 properties reopened with a cancelled DNS draft.");
         SettingsDns.Text="10.9.9.9";
         if(ApplyDns.IsEnabled)
             throw new InvalidOperationException("A standard account could click DNS Apply.");
         Click(ApplyDns); // Exercise the handler directly as well as the disabled UI.
         if(pc.Network.Dns!=dns||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
             throw new InvalidOperationException("A standard account changed DNS or hid the refusal.");
+        SmokeDnsApproval(dns);
         Click(OpenTerminal);
         Execute("ping 10.77.30.20");
         if(!Transcript.Text.Contains("PASS  PRN01 replied from 10.77.30.20.",StringComparison.Ordinal))
@@ -296,28 +314,53 @@ public partial class PcWindow : Window
         if(!Transcript.Text.Contains("Created in File Explorer.",StringComparison.Ordinal))
             throw new InvalidOperationException("Terminal did not read the file created in File Explorer.");
         OpenSettingsClick(this,new RoutedEventArgs());
+        Click(Ethernet0); Click(Ipv4Properties);
         if(ApplyDns.IsEnabled)throw new InvalidOperationException("A standard local account could change DNS.");
+
+        WorkstationAccounts.SignOut(pc);
+        WorkstationAccounts.SignInLocal(pc,"administrator",WorkstationAccounts.PracticePassword);
+        RefreshStatus();
+        Click(OpenSettings); Click(Ethernet0); Click(Ipv4Properties);
+        const string changedDns="10.9.9.53";
+        SettingsDns.Text=changedDns;
+        if(!ApplyDns.IsEnabled)throw new InvalidOperationException("The local administrator could not select DNS OK.");
+        Click(ApplyDns);
+        if(pc.Network.Dns!=changedDns || !NetworkStatus.Text.Contains(changedDns,StringComparison.Ordinal))
+            throw new InvalidOperationException("Local administrator DNS did not save and refresh the desktop.");
+        SettingsDns.Text="not-an-ip";
+        Click(ApplyDns);
+        if(pc.Network.Dns!=changedDns || !SettingsFeedback.Text.Contains("valid IP address",StringComparison.Ordinal))
+            throw new InvalidOperationException("An invalid DNS address changed the current configuration.");
+        WorkstationAccounts.SetDns(lab,pc,dns);
+        WorkstationAccounts.SignInLocal(pc,"student",WorkstationAccounts.PracticePassword);
+        RefreshStatus();
     }
 
     // Apply in Settings follows Core's client DNS rights for domain sign-ins, not only the local role.
     internal void SmokeDnsRights(string domainAdmin,string standard,string delegated,string address)
     {
-        foreach(var (user,allowed) in new[]{(standard,false),(delegated,false),(domainAdmin,true)})
+        var signedIn=pc.SignedIn;
+        try
         {
-            pc.SignedIn=user;RefreshDriveSession();OpenSettingsClick(this,new RoutedEventArgs());
-            if(ApplyDns.IsEnabled!=allowed)
-                throw new InvalidOperationException($"DNS Apply was {(ApplyDns.IsEnabled?"enabled":"disabled")} for {user}; expected {(allowed?"enabled":"disabled")}.");
-            var previous=pc.Network.Dns;
-            SettingsDns.Text=address;ApplyDns.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if(!allowed)
+            foreach(var (user,allowed) in new[]{(standard,false),(delegated,false),(domainAdmin,true)})
             {
-                if(pc.Network.Dns!=previous||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
-                    throw new InvalidOperationException($"DNS Apply failed to refuse {user}.");
+                pc.SignedIn=user;RefreshStatus();OpenSettingsClick(this,new RoutedEventArgs());
+                Ethernet0.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Ipv4Properties.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(Ipv4Dialog.Visibility!=Visibility.Visible||ApplyDns.IsEnabled!=allowed)
+                    throw new InvalidOperationException($"DNS Apply was {(ApplyDns.IsEnabled?"enabled":"disabled")} for {user}; expected {(allowed?"enabled":"disabled")}.");
+                var previous=pc.Network.Dns;
+                SettingsDns.Text=address;ApplyDns.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if(!allowed)
+                {
+                    if(pc.Network.Dns!=previous||!SettingsFeedback.Text.Contains("administrator",StringComparison.Ordinal))
+                        throw new InvalidOperationException($"DNS Apply failed to refuse {user}.");
+                }
+                else if(pc.Network.Dns!=address)
+                    throw new InvalidOperationException($"DNS Apply did not save for Domain Admin {user}: {SettingsFeedback.Text}");
             }
-            else if(pc.Network.Dns!=address)
-                throw new InvalidOperationException($"DNS Apply did not save for Domain Admin {user}: {SettingsFeedback.Text}");
         }
-        pc.SignedIn="";RefreshDriveSession();
+        finally { pc.SignedIn=signedIn;RefreshStatus(); }
     }
 
     internal void SmokeBrowser(string target)
