@@ -44,6 +44,7 @@ See the [tutorial index](tutorials/README.md). Every guided lab has a walkthroug
 - [VLSM planner design](developer/vlsm-planner.md)
 - [Release notes conventions](developer/release-notes.md)
 - [Installer upgrade acceptance checklist](qa/installer-upgrade-acceptance.md)
+- [Clean-profile QA fixtures](qa/clean-profile-fixtures.md)
 - [Development tracker](PROGRESS.md)
 
 ## About these docs
