@@ -47,8 +47,9 @@ public partial class PcWindow
     }
     void EthernetPropertiesClick(object sender,RoutedEventArgs e)
     {
-        NetworkConnections.Visibility=Ipv4Dialog.Visibility=Visibility.Collapsed;
+        Ipv4Dialog.Visibility=Visibility.Collapsed;
         EthernetProperties.Visibility=Visibility.Visible;
+        EthernetNote.Text="";
         FocusNetworkControl(Ipv4Properties);
     }
     void Ipv4PropertiesClick(object sender,RoutedEventArgs e)
@@ -56,9 +57,20 @@ public partial class PcWindow
         RefreshDriveSession();
         SettingsDns.Text=pc.Network.Dns;
         SettingsFeedback.Text="";
-        EthernetProperties.Visibility=Visibility.Collapsed;
         Ipv4Dialog.Visibility=Visibility.Visible;
         FocusNetworkControl(SettingsDns);
+    }
+    void ConnectionNotSimulatedClick(object sender,RoutedEventArgs e)
+    {
+        var what=(sender as FrameworkElement)?.Tag as string ?? "That item";
+        ConnectionsNote.Text=what+" is not simulated.";
+    }
+    void AdapterNotSimulatedClick(object sender,RoutedEventArgs e)
+    {
+        var what=(sender as FrameworkElement)?.Tag as string ?? "That item";
+        var note=what+" is not simulated.";
+        if(Ipv4Dialog.Visibility==Visibility.Visible)SettingsFeedback.Text=note;
+        else EthernetNote.Text=note;
     }
     void CloseEthernetClick(object sender,RoutedEventArgs e)=>ShowNetworkConnections();
     void CancelIpv4Click(object sender,RoutedEventArgs e)

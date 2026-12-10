@@ -259,7 +259,8 @@ public partial class PcWindow : Window
         var expectedGateway=pc.Network.Gateway4.Length==0?"not set":pc.Network.Gateway4;
         if(Ipv4Dialog.Visibility!=Visibility.Visible||SettingsAddress.Text!=pc.Network.IPv4||
             SettingsMask.Text!=IpMath.IPv4Mask(pc.Network.Prefix4)||SettingsGateway.Text!=expectedGateway||
-            !SettingsAddress.IsReadOnly||!SettingsMask.IsReadOnly||!SettingsGateway.IsReadOnly)
+            !SettingsAddress.IsReadOnly||!SettingsMask.IsReadOnly||!SettingsGateway.IsReadOnly||
+            Ipv4Automatic.IsChecked!=true||Ipv4Static.IsChecked==true)
             throw new InvalidOperationException("IPv4 properties did not show the PC's read-only DHCP settings.");
         var dns=pc.Network.Dns;
         SettingsDns.Text="10.8.8.8";
