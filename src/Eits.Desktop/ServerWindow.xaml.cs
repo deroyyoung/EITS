@@ -122,6 +122,8 @@ public partial class ServerWindow : Window
         var admin=WindowsRights.TierOf(lab,server)==SessionTier.Administrator;
         UacConsent.Visibility=admin?Visibility.Visible:Visibility.Collapsed;
         UacCredentials.Visibility=admin?Visibility.Collapsed:Visibility.Visible;
+        UacDetails.Visibility=Visibility.Collapsed;
+        UacDomain.Text="Domain: "+(server.Server.Directory?.Name ?? "this simulated server");
         UacPrompt.Visibility=Visibility.Visible;
     }
     void UacYesClick(object sender,RoutedEventArgs e)
@@ -134,6 +136,8 @@ public partial class ServerWindow : Window
         toolConsent.Grant(server);
         open?.Invoke();
     }
+    void UacDetailsClick(object sender,RoutedEventArgs e)=>
+        UacDetails.Visibility=UacDetails.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
     void UacNoClick(object sender,RoutedEventArgs e)
     {
         pendingPrivileged=null;
@@ -492,6 +496,8 @@ public partial class ServerWindow : Window
         Pick(StartManager);
         if(UacPrompt.Visibility!=Visibility.Visible||UacCredentials.Visibility!=Visibility.Visible||UacConsent.Visibility!=Visibility.Collapsed)
             Fail("After a standard sign-in, Server Manager did not ask for administrator credentials.");
+        if(!UacNotice.Text.StartsWith("Simulation only",StringComparison.Ordinal)||!UacNotice.Text.Contains("real computer",StringComparison.Ordinal))
+            Fail("The credential prompt did not say it is a lab-only simulation.");
         UacUser.Text=standardUser;UacPassword.Password=standardPassword;Click(UacSubmit);
         if(UacError.Text!=WindowsServices.IncorrectSignIn||UacPassword.Password.Length!=0||UacPrompt.Visibility!=Visibility.Visible
             ||server.DesktopSessionId!=session||server.SignedIn!=signedIn)
