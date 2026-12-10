@@ -57,8 +57,25 @@ public partial class PcWindow
         RefreshDriveSession();
         SettingsDns.Text=pc.Network.Dns;
         SettingsFeedback.Text="";
+        ShowIpv4Source();
         Ipv4Dialog.Visibility=Visibility.Visible;
         FocusNetworkControl(SettingsDns);
+    }
+    void ShowIpv4Source()
+    {
+        var source=WindowsServices.Ipv4Source(lab,pc);
+        Ipv4Automatic.IsChecked=source==Ipv4AddressSource.Dhcp;
+        Ipv4Static.IsChecked=source==Ipv4AddressSource.Static;
+        var recorded=source!=Ipv4AddressSource.Unknown;
+        Ipv4AddressLabel.Text=recorded?"IP address":"IP address (read-only)";
+        Ipv4MaskLabel.Text=recorded?"Subnet mask":"Subnet mask (read-only)";
+        Ipv4GatewayLabel.Text=recorded?"Default gateway":"Default gateway (read-only)";
+        Ipv4SourceNote.Text=source switch
+        {
+            Ipv4AddressSource.Dhcp=>"This address matches a DHCP lease. The address, mask, and gateway stay read-only.",
+            Ipv4AddressSource.Static=>"This address was set on the device. The address, mask, and gateway stay read-only.",
+            _=>"Read-only. This lab does not record whether the address came from DHCP or was set on the device."
+        };
     }
     void ConnectionNotSimulatedClick(object sender,RoutedEventArgs e)
     {

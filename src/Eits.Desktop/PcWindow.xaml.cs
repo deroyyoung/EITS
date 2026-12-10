@@ -260,8 +260,28 @@ public partial class PcWindow : Window
         if(Ipv4Dialog.Visibility!=Visibility.Visible||SettingsAddress.Text!=pc.Network.IPv4||
             SettingsMask.Text!=IpMath.IPv4Mask(pc.Network.Prefix4)||SettingsGateway.Text!=expectedGateway||
             !SettingsAddress.IsReadOnly||!SettingsMask.IsReadOnly||!SettingsGateway.IsReadOnly||
+            WindowsServices.Ipv4Source(lab,pc)!=Ipv4AddressSource.Dhcp||
             Ipv4Automatic.IsChecked!=true||Ipv4Static.IsChecked==true)
-            throw new InvalidOperationException("IPv4 properties did not show the PC's read-only DHCP settings.");
+            throw new InvalidOperationException("IPv4 properties did not select automatic addressing for the DHCP lease.");
+        var leasedAddress=pc.Network.IPv4;var leasedPrefix=pc.Network.Prefix4;var leasedGateway=pc.Network.Gateway4;
+        pc.Network.IPv4="192.0.2.10";pc.Network.Prefix4=24;pc.Network.Gateway4="192.0.2.1";
+        Click(CancelIpv4);Click(Ipv4Properties);
+        if(WindowsServices.Ipv4Source(lab,pc)!=Ipv4AddressSource.Static||Ipv4Static.IsChecked!=true||Ipv4Automatic.IsChecked==true||
+            SettingsAddress.Text!="192.0.2.10"||SettingsMask.Text!=IpMath.IPv4Mask(24)||SettingsGateway.Text!="192.0.2.1"||
+            !SettingsAddress.IsReadOnly||!SettingsMask.IsReadOnly||!SettingsGateway.IsReadOnly)
+            throw new InvalidOperationException("IPv4 properties did not keep a static address read-only.");
+        pc.Network.IPv4="";
+        Click(CancelIpv4);Click(Ipv4Properties);
+        if(WindowsServices.Ipv4Source(lab,pc)!=Ipv4AddressSource.Unknown||Ipv4Automatic.IsChecked==true||Ipv4Static.IsChecked==true||
+            !Ipv4AddressLabel.Text.Contains("read-only",StringComparison.OrdinalIgnoreCase)||
+            !Ipv4MaskLabel.Text.Contains("read-only",StringComparison.OrdinalIgnoreCase)||
+            !Ipv4GatewayLabel.Text.Contains("read-only",StringComparison.OrdinalIgnoreCase)||
+            !SettingsAddress.IsReadOnly)
+            throw new InvalidOperationException("An unrecorded address source selected a radio or dropped the read-only label.");
+        pc.Network.IPv4=leasedAddress;pc.Network.Prefix4=leasedPrefix;pc.Network.Gateway4=leasedGateway;
+        Click(CancelIpv4);Click(Ipv4Properties);
+        if(WindowsServices.Ipv4Source(lab,pc)!=Ipv4AddressSource.Dhcp||Ipv4Automatic.IsChecked!=true||Ipv4Static.IsChecked==true)
+            throw new InvalidOperationException("Restoring the DHCP lease did not select automatic addressing.");
         var dns=pc.Network.Dns;
         SettingsDns.Text="10.8.8.8";
         Click(CancelIpv4);

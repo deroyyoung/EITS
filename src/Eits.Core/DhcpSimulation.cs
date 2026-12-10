@@ -6,6 +6,9 @@ namespace Eits.Core;
 
 public sealed record DhcpLeaseResult(string Address,bool Relayed,IReadOnlyList<string> Trace);
 
+/// <summary>How the adapter address was recorded. A matching DHCP lease is DHCP. An address with no matching lease was set on the device. An empty address is not recorded either way.</summary>
+public enum Ipv4AddressSource { Unknown, Dhcp, Static }
+
 public sealed partial class WindowsServices
 {
     const int MaxScopes=32;
@@ -130,6 +133,16 @@ public sealed partial class WindowsServices
     }
 
     public string Renew(Device client)=>AcquireLease(client).Address;
+
+    /// <summary>DHCP when a scope lease holds this device's current IPv4. Static when an address is set and no lease matches it. Unknown when the address is blank.</summary>
+    public static Ipv4AddressSource Ipv4Source(LabState lab, Device device)
+    {
+        var address=device.Network.IPv4;
+        if(address.Length==0)return Ipv4AddressSource.Unknown;
+        foreach(var scope in lab.Devices.Where(d=>d.Kind==DeviceKind.Server).SelectMany(d=>d.Server.DhcpScopes))
+            if(scope.Leases.TryGetValue(device.Id,out var leased)&&leased==address)return Ipv4AddressSource.Dhcp;
+        return Ipv4AddressSource.Static;
+    }
 
     public DhcpLeaseResult AcquireLease(Device client)
     {

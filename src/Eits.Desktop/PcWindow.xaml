@@ -264,14 +264,15 @@
                       <TextBlock Text="General" FontWeight="SemiBold" Margin="0,0,16,0"/>
                       <Button Content="Alternate Configuration" Click="AdapterNotSimulatedClick" Tag="Alternate Configuration" AutomationProperties.Name="Alternate Configuration is not simulated"/>
                     </StackPanel>
-                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,6" Text="Lab simulation. The address, mask, and gateway come from DHCP or the topology and stay read-only. DNS still uses the current approval rule."/>
-                    <RadioButton x:Name="Ipv4Automatic" GroupName="SimIp" IsChecked="True" IsHitTestVisible="False" IsTabStop="False" Content="Obtain an IP address automatically"/>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,6" Text="Lab simulation. The address, mask, and gateway stay read-only. DNS still uses the current approval rule."/>
+                    <RadioButton x:Name="Ipv4Automatic" GroupName="SimIp" IsChecked="False" IsHitTestVisible="False" IsTabStop="False" Content="Obtain an IP address automatically"/>
                     <RadioButton x:Name="Ipv4Static" GroupName="SimIp" IsChecked="False" IsHitTestVisible="False" IsTabStop="False" Content="Use the following IP address"/>
-                    <TextBlock Text="IP address" Margin="18,2,0,0"/>
+                    <TextBlock x:Name="Ipv4SourceNote" TextWrapping="Wrap" Margin="0,2,0,4" Foreground="#5A5A5A"/>
+                    <TextBlock x:Name="Ipv4AddressLabel" Text="IP address (read-only)" Margin="18,2,0,0"/>
                     <TextBox x:Name="SettingsAddress" IsReadOnly="True" Background="#E8E8E8" Foreground="#5A5A5A" AutomationProperties.Name="IPv4 address" Margin="18,2,0,4"/>
-                    <TextBlock Text="Subnet mask" Margin="18,0,0,0"/>
+                    <TextBlock x:Name="Ipv4MaskLabel" Text="Subnet mask (read-only)" Margin="18,0,0,0"/>
                     <TextBox x:Name="SettingsMask" IsReadOnly="True" Background="#E8E8E8" Foreground="#5A5A5A" AutomationProperties.Name="Subnet mask" Margin="18,2,0,4"/>
-                    <TextBlock Text="Default gateway" Margin="18,0,0,0"/>
+                    <TextBlock x:Name="Ipv4GatewayLabel" Text="Default gateway (read-only)" Margin="18,0,0,0"/>
                     <TextBox x:Name="SettingsGateway" IsReadOnly="True" Background="#E8E8E8" Foreground="#5A5A5A" AutomationProperties.Name="Default gateway" Margin="18,2,0,8"/>
                     <RadioButton GroupName="SimDns" IsChecked="False" IsHitTestVisible="False" IsTabStop="False" Content="Obtain DNS server address automatically"/>
                     <RadioButton x:Name="Ipv4ManualDns" GroupName="SimDns" IsChecked="True" IsHitTestVisible="False" IsTabStop="False" Content="Use the following DNS server addresses"/>
