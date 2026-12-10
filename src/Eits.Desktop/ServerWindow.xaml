@@ -47,28 +47,113 @@
       </Grid>
       <TabControl x:Name="WorkspaceTabs" Visibility="Collapsed" AutomationProperties.Name="Server Manager tools">
       <TabItem x:Name="OverviewTab" Header="Dash_board">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel Margin="12">
-            <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                <TextBlock Text="Manage" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <Button x:Name="AddRolesFeatures" Content="Add _Roles and Features" Click="AddRolesFeaturesClick"
-                        AutomationProperties.Name="Manage: Add Roles and Features"
-                        ToolTip="Open the Add Roles and Features Wizard for this simulated server"/>
+        <DockPanel Margin="8">
+          <TextBlock x:Name="DashboardBreadcrumb" DockPanel.Dock="Top" FontSize="16" TextWrapping="Wrap" Margin="4,2,4,8"
+                     AutomationProperties.Name="Server Manager breadcrumb"/>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="188"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="0,0,1,0" Padding="6,4">
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="DashboardNav" AutomationProperties.Name="Server Manager navigation">
+                  <Button x:Name="NavDashboard" Content="Dashboard" Click="ShowDashboardClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="Dashboard"/>
+                  <Button x:Name="NavLocalServer" Content="Local Server" Click="ShowLocalServerClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="Local Server"/>
+                  <Button x:Name="NavAllServers" Content="All Servers" Click="ShowAllServersClick" HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" AutomationProperties.Name="All Servers"/>
+                  <TextBlock Text="ROLES" Style="{StaticResource Caption}" Margin="8,12,0,4"/>
+                  <StackPanel x:Name="DashboardRoleNav"/>
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Margin="12,0,4,0">
+              <StackPanel>
+                <StackPanel x:Name="DashboardPage" AutomationProperties.Name="Dashboard">
+                  <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="12" Margin="0,0,0,10">
+                    <StackPanel>
+                      <TextBlock Text="QUICK START" Style="{StaticResource Caption}"/>
+                      <TextBlock Text="Tasks for this simulated server." TextWrapping="Wrap" Margin="0,4,0,8"/>
+                      <WrapPanel>
+                        <Button x:Name="ConfigureLocalServer" Content="Configure this local server" Click="ShowLocalServerClick" Margin="0,0,8,6" AutomationProperties.Name="Configure this local server"/>
+                        <Button x:Name="AddRolesFeatures" Content="Add _Roles and Features" Click="AddRolesFeaturesClick" Margin="0,0,8,6"
+                                AutomationProperties.Name="Manage: Add Roles and Features"
+                                ToolTip="Open the Add Roles and Features Wizard for this simulated server"/>
+                        <Button x:Name="AddOtherServers" Content="Add other servers to manage" Click="NotSimulatedQuickStartClick" Margin="0,0,8,6" Tag="Add other servers to manage" AutomationProperties.Name="Add other servers to manage"/>
+                        <Button x:Name="CreateServerGroup" Content="Create a server group" Click="NotSimulatedQuickStartClick" Margin="0,0,8,6" Tag="Create a server group" AutomationProperties.Name="Create a server group"/>
+                      </WrapPanel>
+                    </StackPanel>
+                  </Border>
+                  <Border Background="{StaticResource Raised}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="12">
+                    <StackPanel>
+                      <TextBlock Text="ROLES AND SERVER GROUPS" Style="{StaticResource Caption}"/>
+                      <TextBlock TextWrapping="Wrap" Margin="0,4,0,8" Foreground="{StaticResource Muted}"
+                                 Text="Events, services, Best Practices Analyzer and performance are not simulated. Nothing here is a health score."/>
+                      <TextBlock Text="Role" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                      <Border x:Name="DirectoryRoleHost" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="8" Margin="0,0,0,6">
+                        <DockPanel>
+                          <TextBlock x:Name="DirectoryRole" DockPanel.Dock="Right" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="8,0,0,0"/>
+                          <StackPanel>
+                            <TextBlock Text="Active Directory Domain Services" FontWeight="SemiBold"/>
+                            <TextBlock Text="Events, services, BPA, performance: not simulated" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                      <Border x:Name="DnsRoleHost" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="8" Margin="0,0,0,6">
+                        <DockPanel>
+                          <TextBlock x:Name="DnsRole" DockPanel.Dock="Right" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="8,0,0,0"/>
+                          <StackPanel>
+                            <TextBlock Text="DNS Server" FontWeight="SemiBold"/>
+                            <TextBlock Text="Events, services, BPA, performance: not simulated" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                      <Border x:Name="DhcpRoleHost" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="8" Margin="0,0,0,6">
+                        <DockPanel>
+                          <TextBlock x:Name="DhcpRole" DockPanel.Dock="Right" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="8,0,0,0"/>
+                          <StackPanel>
+                            <TextBlock Text="DHCP Server" FontWeight="SemiBold"/>
+                            <TextBlock Text="Events, services, BPA, performance: not simulated" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                      <Border x:Name="SharesRoleHost" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="8" Margin="0,0,0,10">
+                        <DockPanel>
+                          <TextBlock x:Name="SharesRole" DockPanel.Dock="Right" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="8,0,0,0"/>
+                          <StackPanel>
+                            <TextBlock Text="File and Storage Services" FontWeight="SemiBold"/>
+                            <TextBlock Text="Events, services, BPA, performance: not simulated" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                          </StackPanel>
+                        </DockPanel>
+                      </Border>
+                      <TextBlock Text="Server group" FontWeight="SemiBold" Margin="0,4,0,4"/>
+                      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="8">
+                        <StackPanel>
+                          <TextBlock x:Name="ServerGroupTitle" FontWeight="SemiBold" Text="All Servers"/>
+                          <TextBlock x:Name="ServerGroupDetail" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"
+                                     AutomationProperties.Name="Server group"/>
+                        </StackPanel>
+                      </Border>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+                <StackPanel x:Name="LocalServerPage" Visibility="Collapsed" AutomationProperties.Name="Local Server">
+                  <TextBlock Text="Local server properties" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                  <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"
+                             Text="Windows Update, Remote Management, NIC Teaming and Customer Experience Improvement Program are not simulated."/>
+                  <TextBox x:Name="Overview" IsReadOnly="True" TextWrapping="Wrap" Padding="10"
+                           AutomationProperties.Name="Server network and role overview"/>
+                </StackPanel>
+                <StackPanel x:Name="AllServersPage" Visibility="Collapsed" AutomationProperties.Name="All Servers">
+                  <TextBlock Text="Servers in this lab" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                  <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,8"
+                             Text="EITS manages only this simulated server. Manageability, events and performance counters are not simulated."/>
+                  <TextBox x:Name="AllServersList" IsReadOnly="True" TextWrapping="Wrap" Padding="10"
+                           AutomationProperties.Name="Servers in this lab"/>
+                </StackPanel>
               </StackPanel>
-              <TextBlock Text="Server Manager" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
-            </DockPanel>
-            <TextBlock Text="LOCAL SERVER  /  INSTALLED SIMULATED ROLES AND SERVICES" Style="{StaticResource Caption}" Margin="0,2,0,10" TextWrapping="Wrap"/>
-            <WrapPanel>
-              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="Active Directory" FontWeight="SemiBold"/><TextBlock x:Name="DirectoryRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
-              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="DNS Server" FontWeight="SemiBold"/><TextBlock x:Name="DnsRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
-              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="DHCP Server" FontWeight="SemiBold"/><TextBlock x:Name="DhcpRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
-              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="File and Storage Services" FontWeight="SemiBold"/><TextBlock x:Name="SharesRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
-            </WrapPanel>
-            <TextBox x:Name="Overview" IsReadOnly="True" TextWrapping="Wrap" Padding="10"
-                     AutomationProperties.Name="Server network and role overview"/>
-          </StackPanel>
-        </ScrollViewer>
+            </ScrollViewer>
+          </Grid>
+        </DockPanel>
       </TabItem>
       <TabItem x:Name="DnsTab" Header="_DNS">
         <Grid Margin="12">

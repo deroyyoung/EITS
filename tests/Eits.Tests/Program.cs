@@ -40,6 +40,7 @@ var tests = new (string Name,Action Test)[] {
     ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
     ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
     ("PC sign-in tiles: local tiles on every PC, Other user only when joined",PcSignInTiles),
+    ("Server Manager dashboard lists installed roles and does not invent health data",ServerManagerDashboardTiles),
     ("Add Roles and Features: Cancel on any page leaves the lab unchanged",AddRolesWizardCancelChangesNothing),
     ("Add Roles and Features installs only the selected roles through the existing role paths",AddRolesWizardInstallsSelectedRoles),
     ("Add Roles and Features installs DNS and DHCP on a fresh server with no scope",AddRolesWizardFreshDnsAndDhcp),
@@ -2077,6 +2078,26 @@ static (LabState Lab,Device Dc,Device Pc,WindowsServices Svc) RightsLab()
     svc.AddMember(dc,WindowsRights.DnsAdmins,"dns1");
     pc.Domain="corp.test";
     return (lab,dc,pc,svc);
+}
+static void ServerManagerDashboardTiles()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";srv.Network.Prefix4=24;
+    Eq("Server Manager  ›  Dashboard",ServerManagerDashboard.Breadcrumb(ServerManagerPage.Dashboard));
+    Eq("Server Manager  ›  Local Server",ServerManagerDashboard.Breadcrumb(ServerManagerPage.LocalServer));
+    Eq("Dashboard|Local Server|All Servers|File and Storage Services",string.Join("|",ServerManagerDashboard.Navigation(srv).Select(n=>n.Title)));
+    T(ServerManagerDashboard.QuickStart.Contains("Configure this local server")&&ServerManagerDashboard.QuickStart.Contains("Add roles and features"));
+    T(ServerManagerDashboard.NotSimulatedQuickStart.Contains("Add other servers to manage")&&ServerManagerDashboard.NotSimulatedQuickStart.Contains("Create a server group"));
+    Eq(ServerManagerDashboard.NotSimulated,"Not simulated");
+    Eq(ServerManagerDashboard.ServerGroup,"All Servers");
+    var svc=new WindowsServices(lab);
+    svc.DnsEnable(srv);
+    svc.AddScope(srv,"10.1.0.50","10.1.0.80",24,"","");
+    svc.CreateDomain(srv,"corp.test");
+    Eq("Active Directory Domain Services|DNS Server|DHCP Server|File and Storage Services",
+        string.Join("|",ServerManagerDashboard.Roles(srv).Select(r=>r.Name)));
+    T(ServerManagerDashboard.Navigation(srv).Count(n=>n.RoleKey is not null)==4);
+    T(!ServerManagerDashboard.Roles(srv).Any(r=>r.Name.Contains("event",StringComparison.OrdinalIgnoreCase)));
 }
 static void AddRolesWizardCancelChangesNothing()
 {

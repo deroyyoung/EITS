@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Eits.Core;
@@ -10,6 +11,7 @@ public partial class ServerWindow : Window
 {
     readonly LabState lab;
     readonly Device server;
+    ServerManagerPage dashboardPage = ServerManagerPage.Dashboard;
     Func<Window>? createDirectory,createGroupPolicy;
     readonly LabShell shell;
     readonly WindowsServices services;
@@ -106,9 +108,41 @@ public partial class ServerWindow : Window
         DesktopSurface.Visibility=Visibility.Collapsed;
         WorkspaceTabs.Visibility=Visibility.Visible;
         WorkspaceTabs.SelectedItem=tab;
+        if(tab==OverviewTab)ShowManagerPage(ServerManagerPage.Dashboard);
         if(tab==EventTab)RefreshServerEvents();
         if(tab==ConsoleTab && server.Online)Command.Focus();
         else tab.Focus();
+    }
+    void ShowDashboardClick(object sender,RoutedEventArgs e)=>ShowManagerPage(ServerManagerPage.Dashboard);
+    void ShowLocalServerClick(object sender,RoutedEventArgs e)=>ShowManagerPage(ServerManagerPage.LocalServer);
+    void ShowAllServersClick(object sender,RoutedEventArgs e)=>ShowManagerPage(ServerManagerPage.AllServers);
+    void ShowManagerPage(ServerManagerPage page)
+    {
+        dashboardPage=page;
+        DashboardPage.Visibility=page==ServerManagerPage.Dashboard?Visibility.Visible:Visibility.Collapsed;
+        LocalServerPage.Visibility=page==ServerManagerPage.LocalServer?Visibility.Visible:Visibility.Collapsed;
+        AllServersPage.Visibility=page==ServerManagerPage.AllServers?Visibility.Visible:Visibility.Collapsed;
+        DashboardBreadcrumb.Text=ServerManagerDashboard.Breadcrumb(page);
+        MarkNav(NavDashboard,page==ServerManagerPage.Dashboard);
+        MarkNav(NavLocalServer,page==ServerManagerPage.LocalServer);
+        MarkNav(NavAllServers,page==ServerManagerPage.AllServers);
+    }
+    static void MarkNav(Button button,bool current)=>button.FontWeight=current?FontWeights.SemiBold:FontWeights.Normal;
+    void NotSimulatedQuickStartClick(object sender,RoutedEventArgs e)
+    {
+        var task=(sender as FrameworkElement)?.Tag as string ?? "That task";
+        Feedback.Text=$"{task} is not simulated. EITS manages only this server and does not call a cloud service. Nothing was changed.";
+    }
+    void RoleNavClick(object sender,RoutedEventArgs e)
+    {
+        if(sender is not Button {Tag:string key})return;
+        switch(key)
+        {
+            case "dns":OpenTool(DnsTab);break;
+            case "dhcp":OpenTool(DhcpTab);break;
+            case "files":OpenTool(FileSharesTab);break;
+            case "ad":OpenDirectoryClick(sender,e);break;
+        }
     }
     void RequireConsent(string program, Action open)
     {
@@ -261,6 +295,26 @@ public partial class ServerWindow : Window
         DnsRole.Text=Role(roles.DnsEnabled?$"{roles.Records.Count} record(s)":null);
         DhcpRole.Text=Role(scope is null?null:$"{scopes.Length} scope(s) · {leases} lease(s)");
         SharesRole.Text=Role(roles.Shares.Count>0?$"{roles.Shares.Count} share(s)":null);
+        DirectoryRoleHost.Visibility=ServerManagerDashboard.IsInstalled(server,"ad")?Visibility.Visible:Visibility.Collapsed;
+        DnsRoleHost.Visibility=ServerManagerDashboard.IsInstalled(server,"dns")?Visibility.Visible:Visibility.Collapsed;
+        DhcpRoleHost.Visibility=ServerManagerDashboard.IsInstalled(server,"dhcp")?Visibility.Visible:Visibility.Collapsed;
+        ServerGroupTitle.Text=ServerManagerDashboard.ServerGroup;
+        ServerGroupDetail.Text=$"{server.Name} · {(server.Online?"Online":"Offline")} · Manageability: {ServerManagerDashboard.NotSimulated}";
+        AllServersList.Text=$"{server.Name}{Environment.NewLine}{(server.Online?"Online":"Offline")}{Environment.NewLine}Manageability, events and performance: {ServerManagerDashboard.NotSimulated}";
+        DashboardBreadcrumb.Text=ServerManagerDashboard.Breadcrumb(dashboardPage);
+        DashboardRoleNav.Children.Clear();
+        foreach(var role in ServerManagerDashboard.Roles(server))
+        {
+            var link=new Button
+            {
+                Content=role.Name, Tag=role.RoleKey,
+                HorizontalAlignment=HorizontalAlignment.Stretch, HorizontalContentAlignment=HorizontalAlignment.Left,
+                Margin=new Thickness(0,1,0,1),
+            };
+            AutomationProperties.SetName(link,role.Name);
+            link.Click+=RoleNavClick;
+            DashboardRoleNav.Children.Add(link);
+        }
         PowerMenu.Header=server.Online?"Shut _down simulated server":"_Power on simulated server";
         StartDirectory.IsEnabled=server.Online && createDirectory is not null;
         StartGroupPolicy.IsEnabled=server.Online && createGroupPolicy is not null;
@@ -564,6 +618,7 @@ public partial class ServerWindow : Window
         if(StartMenu.IsOpen || WorkspaceTabs.SelectedItem!=OverviewTab || WorkspaceTabs.Visibility!=Visibility.Visible
             ||server.DesktopSessionId!=session)
             throw new InvalidOperationException("Start did not open the Server Manager dashboard.");
+        SmokeDashboardChrome();
         StartDns.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         if(WorkspaceTabs.SelectedItem!=DnsTab)
             throw new InvalidOperationException("Start did not open DNS Manager.");
@@ -730,6 +785,33 @@ public partial class ServerWindow : Window
                 throw new InvalidOperationException("DNS and DHCP did not install on a server that had no scope.");
         }
         finally{desk.Close();}
+    }
+
+    void SmokeDashboardChrome()
+    {
+        static void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(DashboardBreadcrumb.Text!=ServerManagerDashboard.Breadcrumb(ServerManagerPage.Dashboard)
+           ||DashboardPage.Visibility!=Visibility.Visible)
+            throw new InvalidOperationException("Server Manager did not open on the Dashboard breadcrumb.");
+        var roles=DashboardRoleNav.Children.OfType<Button>().Select(b=>b.Content as string).ToArray();
+        if(roles.Length!=1||roles[0]!="File and Storage Services")
+            throw new InvalidOperationException("A server with no extra roles showed more than File and Storage Services.");
+        var before=Persistence.Encode(lab);
+        Click(AddOtherServers);
+        Click(CreateServerGroup);
+        if(Persistence.Encode(lab)!=before||!Feedback.Text.Contains("Not simulated",StringComparison.Ordinal)
+           ||!Feedback.Text.Contains("Nothing was changed",StringComparison.Ordinal))
+            throw new InvalidOperationException("A Quick Start item that is not simulated changed the lab.");
+        Click(NavLocalServer);
+        if(DashboardBreadcrumb.Text!=ServerManagerDashboard.Breadcrumb(ServerManagerPage.LocalServer)
+           ||LocalServerPage.Visibility!=Visibility.Visible||!Overview.Text.Contains(server.Network.IPv4,StringComparison.Ordinal))
+            throw new InvalidOperationException("Local Server did not show this server's properties.");
+        Click(NavAllServers);
+        if(!AllServersList.Text.Contains(server.Name,StringComparison.Ordinal)||!AllServersList.Text.Contains(ServerManagerDashboard.NotSimulated,StringComparison.Ordinal))
+            throw new InvalidOperationException("All Servers invented servers or a health score.");
+        Click(NavDashboard);
+        if(DashboardPage.Visibility!=Visibility.Visible||!DashboardBreadcrumb.Text.Contains("Dashboard",StringComparison.Ordinal))
+            throw new InvalidOperationException("Dashboard navigation did not return to the dashboard.");
     }
 
     internal void RunAddRolesWizard(Action<AddRolesWizardWindow> drive)

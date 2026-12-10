@@ -32,7 +32,7 @@ Configure the server's IP address (inspector **Configure**) before adding roles.
 ## Server Manager tabs
 | Tab | Use it to |
 | --- | --- |
-| **Dashboard** | See the local server's network settings and role tiles (**Active Directory**, **DNS Server**, **DHCP Server**, **File and Storage Services**). **Manage: Add Roles and Features** opens the Add Roles and Features Wizard (see below). |
+| **Dashboard** | Breadcrumb **Server Manager › Dashboard**, with **Dashboard**, **Local Server** and **All Servers** on the left, plus each installed role. **Quick Start** includes **Configure this local server** and **Add roles and features** (the wizard below). **Add other servers to manage** and **Create a server group** are not simulated and change nothing. Role rows show the real role state; events, services, Best Practices Analyzer and performance say **Not simulated**. |
 | **DNS** | Shows this server's IPv4 address, **Enable DNS**, the record list, and **New Host**. Enter a DNS name and choose **A** for IPv4 or **AAAA** for IPv6. **Cancel** discards the draft. Local administrators, **Domain Admins**, and **Dns Admins** can add records; refused or invalid changes leave the list unchanged. The simulated server console still supports `dns add` with either address family. |
 | **DHCP** | List scopes; select one to edit or click **New scope**. Fields: **First IPv4**, **Last IPv4**, **IPv4 prefix or mask**, **Default gateway (optional)**, **DNS server (optional)**; **Apply scope**. |
 | **File Shares** | **New share…** creates a share with empty permission lists. In **Permissions…**, choose an existing share and set Read allow/deny for a user or group separately with **Set Share permission** and **Set NTFS permission**. |
