@@ -326,10 +326,28 @@ public partial class UserGuideWindow : Window
             Check(CurrentFile == chapter.File && Viewer.Document!.Blocks.Count == chapter.Blocks.Count, $"{chapter.File} did not render.");
             foreach (var heading in chapter.Blocks.OfType<GuideHeading>())
                 Check(anchors.ContainsKey(heading.Anchor), $"{chapter.File} lost the anchor {heading.Anchor}.");
+            // Each Markdown link becomes one Hyperlink, inside paragraphs, lists and table cells alike.
+            var expected = chapter.Blocks.Sum(LinkGroups);
+            Check(Hyperlinks(Viewer.Document!).Count() == expected, $"{chapter.File} rendered {Hyperlinks(Viewer.Document!).Count()} links, not {expected}.");
         }
-        Check(Hyperlinks(Viewer.Document!).Any(), "links did not render as hyperlinks.");
         history.Clear();
         Show(UserGuide.IndexFile, "", remember: false);
+        // The contents page links every chapter.
+        var contentsLinks = Hyperlinks(Viewer.Document!).Select(h => h.Tag as string).ToHashSet();
+        foreach (var chapter in UserGuide.Chapters.Skip(1))
+            Check(contentsLinks.Contains(chapter.File), $"the contents page has no link to {chapter.File}.");
+        // Activate rendered links the way a click, Enter or Narrator does, so the click wiring is checked too.
+        Activate("routers.md");
+        Check(CurrentFile == "routers.md" && BackButton.IsEnabled, "clicking a contents link did not open the chapter.");
+        var sameRouterPage = Hyperlinks(Viewer.Document!).First(h => (h.Tag as string)?.StartsWith('#') == true);
+        Activate((string)sameRouterPage.Tag);
+        Check(CurrentFile == "routers.md" && CurrentAnchor == ((string)sameRouterPage.Tag)[1..], "clicking a same-page link did not move to its section.");
+        GoBack();
+        GoBack();
+        Check(CurrentFile == UserGuide.IndexFile && !BackButton.IsEnabled, "Back did not return through clicked links.");
+        Activate("../tutorials/00-getting-started.md");
+        Check(CurrentFile == UserGuide.IndexFile && Feedback.Text.Contains("Help → Tutorials"), "clicking a tutorial link did not explain where it leads.");
+        Say("");
         // A cross-page anchor, a same-page anchor, Back, and a link that leaves the guide.
         Follow("glossary.md", "routers.md#static-nat");
         Check(CurrentFile == "routers.md" && CurrentAnchor == "static-nat" && BackButton.IsEnabled, "a cross-page anchor link did not open its section.");
@@ -349,9 +367,48 @@ public partial class UserGuideWindow : Window
         Check(Feedback.Text.Contains("was not opened"), "an address outside the guide's links was not refused.");
     }
 
-    static IEnumerable<Hyperlink> Hyperlinks(FlowDocument doc) =>
-        doc.Blocks.SelectMany(Descendants).OfType<Hyperlink>();
+    /// <summary>Invokes the rendered hyperlink for <paramref name="target"/> on the current page through its automation peer.</summary>
+    void Activate(string target)
+    {
+        var link = Hyperlinks(Viewer.Document!).FirstOrDefault(h => h.Tag as string == target)
+            ?? throw new InvalidOperationException($"User guide: {CurrentFile} has no rendered link to {target}.");
+        var peer = new HyperlinkAutomationPeer(link);
+        if (peer.GetPattern(PatternInterface.Invoke) is not System.Windows.Automation.Provider.IInvokeProvider invoke)
+            throw new InvalidOperationException("User guide: a rendered link cannot be invoked.");
+        invoke.Invoke();
+    }
 
-    static IEnumerable<object> Descendants(object element) =>
-        new[] { element }.Concat(LogicalTreeHelper.GetChildren((DependencyObject)element).OfType<DependencyObject>().SelectMany(Descendants));
+    static int LinkGroups(GuideBlock block)
+    {
+        IEnumerable<IReadOnlyList<GuideInline>> texts = block switch
+        {
+            GuideHeading h => [h.Text],
+            GuideParagraph p => [p.Text],
+            GuideQuote q => [q.Text],
+            GuideList l => l.Items.Select(i => i.Text),
+            GuideTable t => t.Header.Concat(t.Rows.SelectMany(r => r)),
+            _ => [],
+        };
+        // Matches Para(): consecutive runs with the same target form one Hyperlink.
+        return texts.Sum(runs => runs.Where((r, i) => r.Link is not null && (i == 0 || runs[i - 1].Link != r.Link)).Count());
+    }
+
+    /// <summary>Every Hyperlink in the page, walking WPF's block and inline collections explicitly.</summary>
+    static IEnumerable<Hyperlink> Hyperlinks(FlowDocument doc) => doc.Blocks.SelectMany(InBlock);
+
+    static IEnumerable<Hyperlink> InBlock(Block block) => block switch
+    {
+        Paragraph p => p.Inlines.SelectMany(InInline),
+        Section s => s.Blocks.SelectMany(InBlock),
+        WpfList l => l.ListItems.SelectMany(i => i.Blocks.SelectMany(InBlock)),
+        Table t => t.RowGroups.SelectMany(g => g.Rows).SelectMany(r => r.Cells).SelectMany(c => c.Blocks.SelectMany(InBlock)),
+        _ => [],
+    };
+
+    static IEnumerable<Hyperlink> InInline(Inline inline) => inline switch
+    {
+        Hyperlink h => new[] { h }.Concat(h.Inlines.SelectMany(InInline)),
+        Span s => s.Inlines.SelectMany(InInline),
+        _ => [],
+    };
 }
