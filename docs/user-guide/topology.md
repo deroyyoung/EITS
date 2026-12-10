@@ -1,7 +1,7 @@
 # Topology: devices and cables
 
 ## Device types
-| Palette | Card label | Name prefix | Has a window | Network ports |
+| DEVICES rail | Card label | Name prefix | Has a window | Network ports |
 | --- | --- | --- | --- | --- |
 | Router | ROUTER | RTR | [Router workspace](routers.md) | many (one per cable) |
 | Switch | SWITCH | SW | [Switch workspace](switches-and-vlans.md) | many |
@@ -13,10 +13,10 @@
 Names are assigned in order (`PC01`, `PC02` …). Rename a device in **Configure → Device name** (letters, digits, `-` and `_`, up to 64 characters, unique in the lab). Limits: 128 devices and 512 cables per lab.
 
 ## Adding and moving
-Click a palette button (the device appears in the visible area) or drag it to a spot. Drag cards to move them.
+On the **DEVICES** rail, click a device (it appears in the visible area) or drag it to a spot. Drag cards to move them.
 
 ## Cables
-1. Click **Connect cable**. The caption reads *CABLE MODE • PICK FIRST DEVICE*.
+1. Click **Connect cable** on the canvas toolbar, or press **C** while the canvas has focus. The caption reads *CABLE MODE • PICK FIRST DEVICE*.
 2. Click the first device, then the second. The cable is created and selected.
 3. Endpoints (PC, server, printer) accept only one cable. Two devices can have only one cable between them.
 

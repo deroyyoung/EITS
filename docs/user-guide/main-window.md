@@ -11,7 +11,7 @@ The main window has seven areas. Controls are listed by label; *Layout 0.1.0* gi
 | **Open** / **Save** | Open or save an `.eits.json` lab file. See [Saving and lab files](saving-and-files.md). |
 | **Sales lab**, **Routing lab**, **DNS/DHCP lab**, **Services lab**, **Drive lab**, **Branch outage** | Load a fresh copy of that practice lab. |
 | **Tickets** | This lab's offline ticket queue. |
-| **Grade** | Check the current lab's objectives. Results appear in **Practice lab**. |
+| **Grade** | Check the current lab's objectives. A result card opens in the middle of the window (**Passed** or **Not passed yet**). The full PASS and TODO lines stay in **Practice lab**. |
 
 If the current lab has unsaved changes, any button that replaces it asks first. Save your work first, or choose **No** to stay in your lab. Closing the window asks the same.
 
@@ -20,15 +20,17 @@ If the current lab has unsaved changes, any button that replaces it asks first. 
 ## Title line (Layout 0.1.0: top left)
 Lab name, `v0.1.0` and `Unsaved` when there are unsaved changes.
 
-## Device palette and topology tools (Layout 0.1.0: left)
-- **Device palette:** Router, Switch, Firewall, Windows Server, Computer, Printer. Click to add one to the visible canvas area, or drag onto the canvas.
-- **Connect cable:** turns on cable mode (the button becomes **Cancel cable**). Click two devices to cable them.
+## DEVICES rail (Layout 0.1.0: left)
+The rail is labelled **DEVICES**. It has **Start Here**, then Router, Switch, Firewall, Windows Server, Computer and Printer. Click a device to add it to the visible canvas area, or drag it onto the canvas.
+
+## Canvas toolbar (Layout 0.1.0: above the canvas)
+- **Connect cable** (key **C** while the canvas has focus): turns on cable mode (the button becomes **Cancel cable**). Click two devices to cable them. The same command is under **Edit** and on the canvas right-click menu.
 - **Delete selected:** removes the selected cable, or the selected device after confirmation (with its cables, DHCP leases, domain computer entry and mailboxes).
 
 ## Canvas (Layout 0.1.0: centre)
 - Cards are devices, lines are cables. Solid = up. Dashed red = down. Faded card = powered off. The selected item has a coloured border or line.
 - Click to select, drag to move, double-click to open the device's window (not printers).
-- Above the canvas: **Help → Documentation**, **Help → Tutorials**, **Address Plan**, zoom **−**/**+** (50–175%), and a caption with device and cable counts (or the cable-mode prompt).
+- Above the canvas: the canvas toolbar (**Select**, **Connect cable**, **Delete**, **Address Plan**, **Trace**) and a caption with device and cable counts (or the cable-mode prompt). Zoom **−**/**+** (50–175%) is at the bottom right of the canvas. **Help → Documentation** and **Help → Tutorials** are in the **Help** menu.
 - The canvas scrolls; it is much larger than the window.
 
 ## Workbench tabs (Layout 0.1.0: bottom)
