@@ -30,6 +30,21 @@ public readonly record struct ServerLogonName(bool IsDomain, string Account, str
         return joined ? new(true, text, netbios) : new(false, text, server.Name);
     }
 
+    /// <summary>Domain named on the simulated credential prompt. A domain controller uses the directory it hosts. A joined member server uses the domain it joined. An unjoined server has none.</summary>
+    public static string PromptDomain(Device server)
+    {
+        if (server.Kind != DeviceKind.Server)
+            throw new InvalidOperationException("Sign in on the simulated server.");
+        if (server.Server.Directory?.Name is { Length: > 0 } hosted) return hosted;
+        return server.Domain;
+    }
+
+    public static string PromptDomainLabel(Device server)
+    {
+        var domain = PromptDomain(server);
+        return domain.Length > 0 ? "Domain: " + domain : "Domain: this simulated server";
+    }
+
     public static string NetBios(DirectoryDomain? directory) => NetBios(directory?.Name);
 
     public static string NetBios(string? domain)

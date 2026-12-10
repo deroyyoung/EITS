@@ -50,6 +50,7 @@ var tests = new (string Name,Action Test)[] {
     ("a server sign-in name selects local or domain",ServerLogonChoosesLocalOrDomain),
     ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
     ("joined member server console signs in domain users through its controller",MemberServerConsoleSignsInDomainUsers),
+    ("the credential prompt names a member server's joined domain",CredentialPromptNamesJoinedMemberDomain),
     ("a wrong server password starts no session",ServerWrongPasswordStartsNoSession),
     ("a wrong server password keeps the other kind of session on a DC and a member server",ServerWrongPasswordKeepsOtherSession),
     ("simulated elevation checks an administrator and leaves the session",ServerElevationLeavesTheSession),
@@ -2482,6 +2483,26 @@ static void MemberServerConsoleSignsInDomainUsers()
     l.Find("SW01")!.Online=false;
     var down=Rejected(()=>svc.SignInConsole(m,"sales1","Demo-Sales-1"));
     T(down!=WindowsServices.IncorrectSignIn);Eq(LocalPcRole.Administrator,m.LocalRole);
+}
+static void CredentialPromptNamesJoinedMemberDomain()
+{
+    var lab=new LabState();
+    var alone=lab.Add(DeviceKind.Server,0,0);alone.Network.IPv4="10.1.0.10";
+    Eq("",ServerLogonName.PromptDomain(alone));
+    Eq("Domain: this simulated server",ServerLogonName.PromptDomainLabel(alone));
+    var svc=new WindowsServices(lab);
+    svc.CreateDomain(alone,"corp.test");
+    Eq("corp.test",ServerLogonName.PromptDomain(alone));
+    Eq("Domain: corp.test",ServerLogonName.PromptDomainLabel(alone));
+
+    var(l,_,b,msvc)=Happy();
+    var member=l.Add(DeviceKind.Server,0,0);l.Connect(member,l.Find("SW01")!);
+    member.Network.IPv4="10.77.10.41";member.Network.Dns=b.Network.IPv4;
+    msvc.Join(member,"corp.test");
+    T(member.Server.Directory is null);
+    Eq("corp.test",member.Domain);
+    Eq("corp.test",ServerLogonName.PromptDomain(member));
+    Eq("Domain: corp.test",ServerLogonName.PromptDomainLabel(member));
 }
 static void ServerConsoleSignsInLocalAndDomain()
 {

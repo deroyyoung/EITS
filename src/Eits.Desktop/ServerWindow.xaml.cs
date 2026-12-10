@@ -123,7 +123,7 @@ public partial class ServerWindow : Window
         UacConsent.Visibility=admin?Visibility.Visible:Visibility.Collapsed;
         UacCredentials.Visibility=admin?Visibility.Collapsed:Visibility.Visible;
         UacDetails.Visibility=Visibility.Collapsed;
-        UacDomain.Text="Domain: "+(server.Server.Directory?.Name ?? "this simulated server");
+        UacDomain.Text=ServerLogonName.PromptDomainLabel(server);
         UacPrompt.Visibility=Visibility.Visible;
     }
     void UacYesClick(object sender,RoutedEventArgs e)
