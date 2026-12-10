@@ -1,0 +1,357 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using Eits.Core;
+using WpfList = System.Windows.Documents.List;
+
+namespace Eits.Desktop;
+
+/// <summary>
+/// Help → User Guide. Renders the bundled <c>docs/user-guide</c> Markdown (see <see cref="UserGuide"/>) offline.
+/// In-guide links navigate here, links that leave the guide explain where they lead, and an https link opens
+/// in the browser only when the learner clicks it.
+/// </summary>
+public partial class UserGuideWindow : Window
+{
+    readonly Stack<(string File, string Anchor)> history = new();
+    readonly Dictionary<string, Block> anchors = new(StringComparer.OrdinalIgnoreCase);
+    bool selecting;
+
+    internal string CurrentFile { get; private set; } = "";
+    internal string CurrentAnchor { get; private set; } = "";
+
+    public UserGuideWindow()
+    {
+        InitializeComponent();
+        ContentsList.ItemsSource = UserGuide.Chapters;
+        CommandBindings.Add(new CommandBinding(NavigationCommands.BrowseBack, (_, _) => GoBack(), (_, e) => e.CanExecute = history.Count > 0));
+        InputBindings.Add(new KeyBinding(NavigationCommands.BrowseBack, Key.Left, ModifierKeys.Alt));
+        Show(UserGuide.IndexFile, "", remember: false);
+        Loaded += (_, _) => ContentsList.Focus();
+    }
+
+    void ContentsChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (selecting || ContentsList.SelectedItem is not GuideChapter chapter || chapter.File == CurrentFile) return;
+        Show(chapter.File, "", remember: true);
+    }
+
+    void BackClick(object sender, RoutedEventArgs e) => GoBack();
+
+    void GoBack()
+    {
+        if (history.Count == 0) return;
+        var (file, anchor) = history.Pop();
+        Show(file, anchor, remember: false);
+    }
+
+    void Show(string file, string anchor, bool remember)
+    {
+        if (UserGuide.Find(file) is not { } chapter) { Say($"That page ({file}) is not in this guide."); return; }
+        if (remember && CurrentFile.Length > 0) history.Push((CurrentFile, CurrentAnchor));
+        if (!chapter.File.Equals(CurrentFile, StringComparison.OrdinalIgnoreCase))
+        {
+            Viewer.Document = Render(chapter);
+            CurrentFile = chapter.File;
+            selecting = true;
+            try { ContentsList.SelectedItem = chapter; ContentsList.ScrollIntoView(chapter); }
+            finally { selecting = false; }
+        }
+        CurrentAnchor = chapter.HasAnchor(anchor) ? anchor : "";
+        BackButton.IsEnabled = history.Count > 0;
+        Say(anchor.Length > 0 && CurrentAnchor.Length == 0 ? $"{chapter.Title} has no section “{anchor}”; showing the top of the page." : "");
+        // Scroll once the page has been laid out.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (CurrentAnchor.Length > 0 && anchors.TryGetValue(CurrentAnchor, out var block)) block.BringIntoView();
+            else (Viewer.Document?.Blocks.FirstBlock)?.BringIntoView();
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+
+    void Follow(string fromFile, string target)
+    {
+        var link = UserGuide.Resolve(fromFile, target);
+        switch (link.Kind)
+        {
+            case GuideLinkKind.Chapter:
+                Show(link.File, link.Anchor, remember: true);
+                Viewer.Focus();
+                break;
+            case GuideLinkKind.External:
+                OpenExternal(link.Address);
+                break;
+            case GuideLinkKind.OutsideGuide:
+                Say(UserGuide.OutsideMessage(link));
+                break;
+            default:
+                Say($"That link ({target}) can't be opened from the guide.");
+                break;
+        }
+    }
+
+    void OpenExternal(string address)
+    {
+        if (!UserGuide.IsGuideExternalLink(address)) { Say("That address is not one of the guide's links, so it was not opened."); return; }
+        try
+        {
+            using var browser = Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+            Say($"Opened {address} in your browser.");
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            Say($"The browser could not open this link. Copy it from here: {address}");
+        }
+    }
+
+    void Say(string message)
+    {
+        Feedback.Text = message;
+        if (message.Length > 0)
+            (UIElementAutomationPeer.FromElement(Feedback) ?? UIElementAutomationPeer.CreatePeerForElement(Feedback))
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    // ---- Rendering: Markdown blocks to a FlowDocument, using shared brushes ----
+
+    FlowDocument Render(GuideChapter chapter)
+    {
+        anchors.Clear();
+        var doc = new FlowDocument
+        {
+            PagePadding = new Thickness(18, 12, 18, 18),
+            FontFamily = new FontFamily("Segoe UI"),
+            FontSize = 14,
+            LineHeight = 21,
+            Foreground = Res("Text"),
+            Background = Res("Panel"),
+            TextAlignment = TextAlignment.Left,
+            IsHyphenationEnabled = false,
+        };
+        foreach (var block in chapter.Blocks)
+            doc.Blocks.Add(Render(chapter.File, block));
+        return doc;
+    }
+
+    Block Render(string file, GuideBlock block)
+    {
+        switch (block)
+        {
+            case GuideHeading h:
+            {
+                var p = Para(file, h.Text);
+                p.FontWeight = FontWeights.SemiBold;
+                p.FontSize = h.Level switch { 1 => 24, 2 => 19, 3 => 16, _ => 15 };
+                p.Margin = new Thickness(0, h.Level == 1 ? 0 : 16, 0, 6);
+                p.Tag = h.Anchor;
+                anchors.TryAdd(h.Anchor, p);
+                AutomationProperties.SetName(p, GuideMarkdown.Plain(h.Text));
+                return p;
+            }
+            case GuideParagraph para:
+                return Para(file, para.Text);
+            case GuideQuote q:
+            {
+                var p = Para(file, q.Text);
+                p.BorderBrush = Res("Accent");
+                p.BorderThickness = new Thickness(3, 0, 0, 0);
+                p.Padding = new Thickness(10, 4, 4, 4);
+                p.Foreground = Res("Muted");
+                return p;
+            }
+            case GuideCode c:
+            {
+                var p = new Paragraph
+                {
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
+                    FontSize = 13,
+                    LineHeight = 19,
+                    Background = Res("Raised"),
+                    BorderBrush = Res("Stroke"),
+                    BorderThickness = new Thickness(1),
+                    Padding = new Thickness(10, 8, 10, 8),
+                    Margin = new Thickness(0, 4, 0, 10),
+                };
+                var lines = c.Text.Split('\n');
+                for (int i = 0; i < lines.Length; i++)
+                {
+                    if (i > 0) p.Inlines.Add(new LineBreak());
+                    p.Inlines.Add(new Run(lines[i]));
+                }
+                AutomationProperties.SetName(p, "Code example");
+                return p;
+            }
+            case GuideList l:
+                return RenderList(file, l);
+            case GuideTable t:
+                return RenderTable(file, t);
+            default:
+                return new Paragraph();
+        }
+    }
+
+    Block RenderList(string file, GuideList list)
+    {
+        var top = NewList(list.Items.Count > 0 && list.Items[0].Ordered, list.Start);
+        var stack = new List<WpfList> { top };
+        foreach (var item in list.Items)
+        {
+            while (stack.Count > item.Depth + 1) stack.RemoveAt(stack.Count - 1);
+            while (stack.Count < item.Depth + 1)
+            {
+                var parent = stack[^1];
+                if (parent.ListItems.LastListItem is not { } last) { last = new ListItem(); parent.ListItems.Add(last); }
+                var nested = NewList(item.Ordered, 1);
+                nested.Margin = new Thickness(0, 2, 0, 2);
+                last.Blocks.Add(nested);
+                stack.Add(nested);
+            }
+            var p = Para(file, item.Text);
+            p.Margin = new Thickness(0, 1, 0, 3);
+            stack[^1].ListItems.Add(new ListItem(p));
+        }
+        return top;
+    }
+
+    static WpfList NewList(bool ordered, int start) => new()
+    {
+        MarkerStyle = ordered ? TextMarkerStyle.Decimal : TextMarkerStyle.Disc,
+        StartIndex = Math.Max(1, start),
+        Margin = new Thickness(0, 2, 0, 10),
+        Padding = new Thickness(22, 0, 0, 0),
+    };
+
+    Block RenderTable(string file, GuideTable table)
+    {
+        var t = new Table { CellSpacing = 0, BorderBrush = Res("Stroke"), BorderThickness = new Thickness(1), Margin = new Thickness(0, 4, 0, 12) };
+        for (int i = 0; i < table.Header.Count; i++)
+            t.Columns.Add(new TableColumn { Width = new GridLength(i == table.Header.Count - 1 ? 2 : 1, GridUnitType.Star) });
+        var group = new TableRowGroup();
+        group.Rows.Add(Row(file, table.Header, header: true));
+        foreach (var row in table.Rows) group.Rows.Add(Row(file, row, header: false));
+        t.RowGroups.Add(group);
+        return t;
+    }
+
+    TableRow Row(string file, IReadOnlyList<IReadOnlyList<GuideInline>> cells, bool header)
+    {
+        var row = new TableRow { Background = header ? Res("Raised") : null };
+        foreach (var cell in cells)
+        {
+            var p = Para(file, cell);
+            p.Margin = new Thickness(0);
+            if (header) p.FontWeight = FontWeights.SemiBold;
+            row.Cells.Add(new TableCell(p) { BorderBrush = Res("Stroke"), BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 5, 8, 5) });
+        }
+        return row;
+    }
+
+    Paragraph Para(string file, IReadOnlyList<GuideInline> runs)
+    {
+        var p = new Paragraph { Margin = new Thickness(0, 0, 0, 10) };
+        // Adjacent runs from one Markdown link become one Hyperlink.
+        Hyperlink? open = null;
+        string? openTarget = null;
+        foreach (var run in runs)
+        {
+            Inline inline = Styled(run);
+            if (run.Link is null) { Close(); p.Inlines.Add(inline); continue; }
+            if (open is null || openTarget != run.Link) { Close(); open = NewLink(file, run.Link); openTarget = run.Link; }
+            open.Inlines.Add(inline);
+        }
+        Close();
+        return p;
+
+        void Close()
+        {
+            if (open is null) return;
+            var link = UserGuide.Resolve(file, openTarget!);
+            p.Inlines.Add(open);
+            var marker = link.Kind switch { GuideLinkKind.External => " ↗", GuideLinkKind.OutsideGuide => " (not in app)", _ => "" };
+            if (marker.Length > 0) p.Inlines.Add(new Run(marker) { Foreground = Res("Muted") });
+            open = null; openTarget = null;
+        }
+    }
+
+    Hyperlink NewLink(string file, string target)
+    {
+        var link = UserGuide.Resolve(file, target);
+        var h = new Hyperlink { Tag = target };
+        var help = link.Kind switch
+        {
+            GuideLinkKind.Chapter when UserGuide.Find(link.File) is { } to =>
+                link.File.Equals(file, StringComparison.OrdinalIgnoreCase) ? "Go to this section on this page" : $"Open {to.Title} in the guide",
+            GuideLinkKind.External => $"Opens {link.Address} in your browser",
+            GuideLinkKind.OutsideGuide => $"{link.Address} is not part of the guide",
+            _ => "This link can't be opened from the guide",
+        };
+        h.ToolTip = help;
+        AutomationProperties.SetHelpText(h, help);
+        h.Click += (_, _) => Follow(file, target);
+        return h;
+    }
+
+    static Inline Styled(GuideInline run)
+    {
+        var r = new Run(run.Text);
+        switch (run.Style)
+        {
+            case GuideStyle.Bold: r.FontWeight = FontWeights.SemiBold; break;
+            case GuideStyle.Italic: r.FontStyle = FontStyles.Italic; break;
+            case GuideStyle.Code:
+                r.FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New");
+                r.Background = Res("Raised");
+                break;
+        }
+        return r;
+    }
+
+    static Brush Res(string key) => (Brush)Application.Current.Resources[key];
+
+    // ---- Smoke check, run by MainWindow --smoke (and so by the packaged-app check) ----
+
+    internal void Smoke()
+    {
+        static void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException("User guide: " + message); }
+        Check(ContentsList.Items.Count == UserGuide.Chapters.Count && UserGuide.Chapters.Count >= 15, "the contents list is missing chapters.");
+        Check(CurrentFile == UserGuide.IndexFile && Viewer.Document is not null, "it did not open on the contents page.");
+        // Every chapter renders, and every in-guide link points at a rendered heading.
+        foreach (var chapter in UserGuide.Chapters)
+        {
+            ContentsList.SelectedItem = chapter;
+            Check(CurrentFile == chapter.File && Viewer.Document!.Blocks.Count == chapter.Blocks.Count, $"{chapter.File} did not render.");
+            foreach (var heading in chapter.Blocks.OfType<GuideHeading>())
+                Check(anchors.ContainsKey(heading.Anchor), $"{chapter.File} lost the anchor {heading.Anchor}.");
+        }
+        Check(Hyperlinks(Viewer.Document!).Any(), "links did not render as hyperlinks.");
+        history.Clear();
+        Show(UserGuide.IndexFile, "", remember: false);
+        // A cross-page anchor, a same-page anchor, Back, and a link that leaves the guide.
+        Follow("glossary.md", "routers.md#static-nat");
+        Check(CurrentFile == "routers.md" && CurrentAnchor == "static-nat" && BackButton.IsEnabled, "a cross-page anchor link did not open its section.");
+        Follow("routers.md", "#ospf");
+        Check(CurrentFile == "routers.md" && CurrentAnchor == "ospf", "a same-page anchor link did not move.");
+        Check(Viewer.Document!.Blocks.OfType<Table>().Any() && Viewer.Document.Blocks.OfType<Paragraph>().Any(p => p.FontFamily.Source.Contains("Consolas")),
+            "router tables or code examples did not render.");
+        GoBack();
+        Check(CurrentFile == "routers.md" && CurrentAnchor == "static-nat", "Back did not return to the previous section.");
+        GoBack();
+        Check(CurrentFile == UserGuide.IndexFile && !BackButton.IsEnabled, "Back did not return to the contents page.");
+        Follow("limitations.md", "../tutorials/00-getting-started.md");
+        Check(CurrentFile == UserGuide.IndexFile && Feedback.Text.Contains("Help → Tutorials"), "a tutorial link did not explain where it leads.");
+        Follow("routers.md", "http://example.com");
+        Check(CurrentFile == UserGuide.IndexFile && Feedback.Text.Contains("can't be opened"), "an unsafe link was not refused.");
+        OpenExternal("https://example.com/not-in-the-guide");
+        Check(Feedback.Text.Contains("was not opened"), "an address outside the guide's links was not refused.");
+    }
+
+    static IEnumerable<Hyperlink> Hyperlinks(FlowDocument doc) =>
+        doc.Blocks.SelectMany(Descendants).OfType<Hyperlink>();
+
+    static IEnumerable<object> Descendants(object element) =>
+        new[] { element }.Concat(LogicalTreeHelper.GetChildren((DependencyObject)element).OfType<DependencyObject>().SelectMany(Descendants));
+}
