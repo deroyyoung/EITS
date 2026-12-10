@@ -15,6 +15,8 @@ var tests = new (string Name,Action Test)[] {
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
     ("Start Here opens First Steps and will not replace an unsaved lab without a yes",StartHereEntry),
     ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
+    ("light and dark themes share brush keys and meet WCAG AA",LightAndDarkThemeContrast),
+    ("theme preference defaults to Dark and round-trips without clearing the tour",ThemePreferenceRoundTrip),
     ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
@@ -6145,6 +6147,7 @@ static void QaCleanProfileFixtures()
     Eq("PASS  NOTE-PC02 replied from 192.168.50.2.",Ping(note,"NOTE-PC01","192.168.50.2"));
     var settings=AppSettings.Load(Path.Combine(dir,"settings.json"));
     T(settings.TourVersionCompleted==1&&!settings.ShouldShowTour);
+    Eq(AppTheme.Dark,settings.Theme);
     // A missing settings file is the failure the checklist looks for: the tour comes back.
     T(AppSettings.Load(Path.Combine(dir,"missing-settings.json")).ShouldShowTour);
 }
@@ -7727,7 +7730,7 @@ static void LacpSpanningTree()
 
 static void WorkspaceThemeContrast()
 {
-    var theme=ThemeBrushes();
+    var theme=ThemeBrushes("Themes/Dark.xaml");
     // Text, Muted (captions) and Accent (CLI prompt) on the dark surfaces those windows actually use.
     foreach(var fg in new[]{"Text","Muted","Accent"})
         foreach(var bg in new[]{"WorkspaceBlue","Bg","Panel"})
@@ -7735,33 +7738,117 @@ static void WorkspaceThemeContrast()
     // The old bug: the same light text on the default white window.
     T(ColorContrast.Ratio(theme["Text"],"#FFFFFF")<1.5);
     T(ColorContrast.Ratio(theme["Muted"],"#FFFFFF")<ColorContrast.MinimumText);
-    // Read each window's own Background and Foreground. A missing Background fails here, before the ratio check.
-    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow","AddRolesWizardWindow"})
-    {
-        var (background,foreground)=WindowChrome(window,theme);
-        Eq(theme["WorkspaceBlue"],background);
-        Eq(theme["Text"],foreground);
-        T(ColorContrast.Ratio(theme["Text"],background)>=ColorContrast.MinimumText,$"{window} heading on its background");
-        T(ColorContrast.Ratio(theme["Muted"],background)>=ColorContrast.MinimumText,$"{window} caption on its background");
-    }
+    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow"})
+        AssertWindowChrome(window,theme,"dark");
+    // The Add Roles wizard is pinned to the dark simulated colors.
+    var (wizardBg,wizardFg)=WindowChrome("AddRolesWizardWindow",theme);
+    Eq(theme["WorkspaceBlue"],wizardBg);
+    Eq(theme["Text"],wizardFg);
     Eq(21.0,Math.Round(ColorContrast.Ratio("#000000","#FFFFFF"),2));
     Eq(1.0,ColorContrast.Ratio("#123456","#123456"));
     try{ColorContrast.Ratio("white","#000000");T(false,"Expected a format error.");}catch(FormatException){}
 }
 
-static Dictionary<string,string> ThemeBrushes()
+static void LightAndDarkThemeContrast()
+{
+    var dark=ThemeBrushes("Themes/Dark.xaml");
+    var light=ThemeBrushes("Themes/Light.xaml");
+    var darkKeys=dark.Keys.Order(StringComparer.Ordinal).ToArray();
+    var lightKeys=light.Keys.Order(StringComparer.Ordinal).ToArray();
+    T(darkKeys.SequenceEqual(lightKeys,StringComparer.Ordinal));
+    T(darkKeys.SequenceEqual(AppTheme.BrushKeys.Order(StringComparer.Ordinal),StringComparer.Ordinal));
+    T(AppTheme.HighContrastRoles.Keys.Order(StringComparer.Ordinal).SequenceEqual(darkKeys,StringComparer.Ordinal));
+    foreach(var role in AppTheme.HighContrastRoles.Values.Distinct(StringComparer.Ordinal))
+        T(role is "Window" or "WindowText" or "Control" or "ControlText" or "Highlight" or "HighlightText",role);
+    AssertReadable(dark,"dark");
+    AssertReadable(light,"light");
+    // Light text has to stay readable on white; dark text was the old unreadable pair.
+    T(ColorContrast.Ratio(light["Text"],"#FFFFFF")>=ColorContrast.MinimumText);
+    T(ColorContrast.Ratio(light["Muted"],"#FFFFFF")>=ColorContrast.MinimumText);
+    T(ColorContrast.Ratio(dark["Text"],"#FFFFFF")<1.5);
+    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow"})
+        AssertWindowChrome(window,light,"light");
+    Eq("#E6EFFA",dark["Text"]);
+    Eq("#0C111B",dark["Bg"]);
+    T(light["Text"]!=dark["Text"]&&light["Bg"]!=dark["Bg"]);
+}
+
+static void AssertReadable(IReadOnlyDictionary<string,string> theme,string name)
+{
+    foreach(var fg in new[]{"Text","Muted","Accent","SelectedText"})
+        foreach(var bg in new[]{"WorkspaceBlue","Bg","Panel","Raised","ControlHover","ControlSelected","CanvasFill"})
+            T(ColorContrast.Ratio(theme[fg],theme[bg])>=ColorContrast.MinimumText,$"{name} {fg} on {bg}: {ColorContrast.Ratio(theme[fg],theme[bg]):0.00}");
+    T(ColorContrast.Ratio(theme["PrimaryText"],theme["PrimaryFill"])>=ColorContrast.MinimumText,$"{name} primary");
+    T(ColorContrast.Ratio(theme["Accent"],theme["LogoFill"])>=ColorContrast.MinimumText,$"{name} logo");
+    foreach(var fg in new[]{"Danger","DeviceRouter","DeviceSwitch","DeviceFirewall","DeviceServer","DeviceComputer","DevicePrinter"})
+        T(ColorContrast.Ratio(theme[fg],theme["Raised"])>=ColorContrast.MinimumText,$"{name} {fg}");
+    foreach(var (fg,bg) in new[]{("TicketComboText","TicketComboSurface"),("TicketComboText","TicketComboSelected"),("TicketComboDisabled","TicketComboSurface"),("TicketComboDisabled","TicketComboSelected"),("TraceComboText","TraceComboSurface"),("TraceComboText","TraceComboSelected"),("TraceComboPrompt","TraceComboSurface")})
+        T(ColorContrast.Ratio(theme[fg],theme[bg])>=ColorContrast.MinimumText,$"{name} {fg} on {bg}");
+    foreach(var (fg,bg) in new[]{("Accent","Bg"),("Accent","Raised"),("LinkUp","CanvasFill"),("LinkDown","CanvasFill"),("PacketFail","CanvasFill")})
+        T(ColorContrast.Ratio(theme[fg],theme[bg])>=3,$"{name} {fg} on {bg}: {ColorContrast.Ratio(theme[fg],theme[bg]):0.00}");
+    // Light borders have to stay visible on pale surfaces. Dark keeps its existing low-contrast strokes.
+    if(name=="light")
+        foreach(var bg in new[]{"Bg","Raised","Panel"})
+            T(ColorContrast.Ratio(theme["Stroke"],theme[bg])>=3,$"{name} Stroke on {bg}: {ColorContrast.Ratio(theme["Stroke"],theme[bg]):0.00}");
+}
+
+static void AssertWindowChrome(string window,IReadOnlyDictionary<string,string> theme,string name)
+{
+    var (background,foreground)=WindowChrome(window,theme);
+    Eq(theme["WorkspaceBlue"],background);
+    Eq(theme["Text"],foreground);
+    T(ColorContrast.Ratio(foreground,background)>=ColorContrast.MinimumText,$"{name} {window} heading");
+    T(ColorContrast.Ratio(theme["Muted"],background)>=ColorContrast.MinimumText,$"{name} {window} caption");
+}
+
+static void ThemePreferenceRoundTrip()
+{
+    Eq(AppTheme.Dark,AppTheme.Normalize(null));
+    Eq(AppTheme.Dark,AppTheme.Normalize("  "));
+    Eq(AppTheme.Dark,AppTheme.Normalize("neon"));
+    Eq(AppTheme.Light,AppTheme.Normalize(" light "));
+    Eq(AppTheme.Light,AppTheme.Normalize("LIGHT"));
+    var folder=Path.Combine(Path.GetTempPath(),"eits-theme-"+Guid.NewGuid().ToString("N"));
+    try
+    {
+        var file=Path.Combine(folder,"settings.json");
+        Eq(AppTheme.Dark,AppSettings.Load(file).Theme);
+        T(AppSettings.Load(file).ShouldShowTour);
+        new AppSettings{Theme="LIGHT",TourVersionCompleted=0}.Save(file);
+        var saved=AppSettings.Load(file);
+        Eq(AppTheme.Light,saved.Theme);
+        T(saved.ShouldShowTour);
+        T(File.ReadAllText(file).Contains("\"Theme\": \"Light\"",StringComparison.Ordinal));
+        saved.TourVersionCompleted=FirstRunTour.Version;
+        saved.Save(file);
+        var kept=AppSettings.Load(file);
+        Eq(AppTheme.Light,kept.Theme);
+        T(!kept.ShouldShowTour);
+        File.WriteAllText(file,"{\"TourVersionCompleted\":1}");
+        var old=AppSettings.Load(file);
+        Eq(AppTheme.Dark,old.Theme);
+        T(!old.ShouldShowTour);
+        File.WriteAllText(file,"{\"TourVersionCompleted\":0,\"Theme\":\"neon\"}");
+        Eq(AppTheme.Dark,AppSettings.Load(file).Theme);
+        File.WriteAllText(file,"{\"TourVersionCompleted\":0,\"Theme\":null}");
+        Eq(AppTheme.Dark,AppSettings.Load(file).Theme);
+    }
+    finally { if(Directory.Exists(folder)) Directory.Delete(folder,true); }
+}
+
+static Dictionary<string,string> ThemeBrushes(string relative)
 {
     XNamespace xaml="http://schemas.microsoft.com/winfx/2006/xaml";
     var brushes=new Dictionary<string,string>(StringComparer.Ordinal);
-    foreach(var brush in XDocument.Load(Path.Combine(DesktopDir(),"App.xaml")).Descendants())
+    foreach(var brush in XDocument.Load(Path.Combine(DesktopDir(),relative.Replace('/',Path.DirectorySeparatorChar))).Descendants())
     {
         if(brush.Name.LocalName!="SolidColorBrush")continue;
         var key=(string?)brush.Attribute(xaml+"Key");
         var color=(string?)brush.Attribute("Color");
-        if(key is {Length:>0} && color is {Length:>0})brushes[key]=color;
+        if(key is not {Length:>0} || key.StartsWith("{",StringComparison.Ordinal) || color is not {Length:>0})continue;
+        brushes[key]=color;
     }
-    foreach(var name in new[]{"Text","Muted","Accent","WorkspaceBlue","Bg","Panel"})
-        if(!brushes.ContainsKey(name))throw new InvalidOperationException("App.xaml is missing "+name);
+    if(brushes.Count==0)throw new InvalidOperationException(relative+" has no brushes.");
     return brushes;
 }
 
@@ -7779,9 +7866,9 @@ static (string Background,string Foreground) WindowChrome(string window,IReadOnl
 
 static string ResolveBrush(string window,string property,string declared,IReadOnlyDictionary<string,string> theme)
 {
-    const string mark="{StaticResource ";
-    if(declared.StartsWith(mark,StringComparison.Ordinal)&&declared.EndsWith('}'))
+    foreach(var mark in new[]{"{StaticResource ","{DynamicResource "})
     {
+        if(!declared.StartsWith(mark,StringComparison.Ordinal)||!declared.EndsWith('}'))continue;
         var key=declared[mark.Length..^1].Trim();
         if(!theme.TryGetValue(key,out var color))
             throw new InvalidOperationException($"{window} {property} uses unknown brush {key}.");
