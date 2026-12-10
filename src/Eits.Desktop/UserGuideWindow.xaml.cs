@@ -127,11 +127,11 @@ public partial class UserGuideWindow : Window
             FontFamily = new FontFamily("Segoe UI"),
             FontSize = 14,
             LineHeight = 21,
-            Foreground = Res("Text"),
-            Background = Res("Panel"),
             TextAlignment = TextAlignment.Left,
             IsHyphenationEnabled = false,
         };
+        Bind(doc, FlowDocument.ForegroundProperty, "Text");
+        Bind(doc, FlowDocument.BackgroundProperty, "Panel");
         foreach (var block in chapter.Blocks)
             doc.Blocks.Add(Render(chapter.File, block));
         return doc;
@@ -157,10 +157,10 @@ public partial class UserGuideWindow : Window
             case GuideQuote q:
             {
                 var p = Para(file, q.Text);
-                p.BorderBrush = Res("Accent");
+                Bind(p, Block.BorderBrushProperty, "Accent");
                 p.BorderThickness = new Thickness(3, 0, 0, 0);
                 p.Padding = new Thickness(10, 4, 4, 4);
-                p.Foreground = Res("Muted");
+                Bind(p, TextElement.ForegroundProperty, "Muted");
                 return p;
             }
             case GuideCode c:
@@ -170,12 +170,12 @@ public partial class UserGuideWindow : Window
                     FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
                     FontSize = 13,
                     LineHeight = 19,
-                    Background = Res("Raised"),
-                    BorderBrush = Res("Stroke"),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(10, 8, 10, 8),
                     Margin = new Thickness(0, 4, 0, 10),
                 };
+                Bind(p, TextElement.BackgroundProperty, "Raised");
+                Bind(p, Block.BorderBrushProperty, "Stroke");
                 var lines = c.Text.Split('\n');
                 for (int i = 0; i < lines.Length; i++)
                 {
@@ -227,7 +227,8 @@ public partial class UserGuideWindow : Window
 
     Block RenderTable(string file, GuideTable table)
     {
-        var t = new Table { CellSpacing = 0, BorderBrush = Res("Stroke"), BorderThickness = new Thickness(1), Margin = new Thickness(0, 4, 0, 12) };
+        var t = new Table { CellSpacing = 0, BorderThickness = new Thickness(1), Margin = new Thickness(0, 4, 0, 12) };
+        Bind(t, Block.BorderBrushProperty, "Stroke");
         for (int i = 0; i < table.Header.Count; i++)
             t.Columns.Add(new TableColumn { Width = new GridLength(i == table.Header.Count - 1 ? 2 : 1, GridUnitType.Star) });
         var group = new TableRowGroup();
@@ -239,13 +240,16 @@ public partial class UserGuideWindow : Window
 
     TableRow Row(string file, IReadOnlyList<IReadOnlyList<GuideInline>> cells, bool header)
     {
-        var row = new TableRow { Background = header ? Res("Raised") : null };
+        var row = new TableRow();
+        if (header) Bind(row, TextElement.BackgroundProperty, "Raised");
         foreach (var cell in cells)
         {
             var p = Para(file, cell);
             p.Margin = new Thickness(0);
             if (header) p.FontWeight = FontWeights.SemiBold;
-            row.Cells.Add(new TableCell(p) { BorderBrush = Res("Stroke"), BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 5, 8, 5) });
+            var tableCell = new TableCell(p) { BorderThickness = new Thickness(0, 0, 1, 1), Padding = new Thickness(8, 5, 8, 5) };
+            Bind(tableCell, TableCell.BorderBrushProperty, "Stroke");
+            row.Cells.Add(tableCell);
         }
         return row;
     }
@@ -272,7 +276,7 @@ public partial class UserGuideWindow : Window
             var link = UserGuide.Resolve(file, openTarget!);
             p.Inlines.Add(open);
             var marker = link.Kind switch { GuideLinkKind.External => " ↗", GuideLinkKind.OutsideGuide => " (not in app)", _ => "" };
-            if (marker.Length > 0) p.Inlines.Add(new Run(marker) { Foreground = Res("Muted") });
+            if (marker.Length > 0) { var note = new Run(marker); Bind(note, TextElement.ForegroundProperty, "Muted"); p.Inlines.Add(note); }
             open = null; openTarget = null;
         }
     }
@@ -304,13 +308,14 @@ public partial class UserGuideWindow : Window
             case GuideStyle.Italic: r.FontStyle = FontStyles.Italic; break;
             case GuideStyle.Code:
                 r.FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New");
-                r.Background = Res("Raised");
+                Bind(r, TextElement.BackgroundProperty, "Raised");
                 break;
         }
         return r;
     }
 
-    static Brush Res(string key) => (Brush)Application.Current.Resources[key];
+    /// <summary>Follows the shared brush by key, so the page recolors when the app's theme dictionary changes.</summary>
+    static void Bind(FrameworkContentElement element, DependencyProperty property, string key) => element.SetResourceReference(property, key);
 
     // ---- Smoke check, run by MainWindow --smoke (and so by the packaged-app check) ----
 
@@ -336,6 +341,9 @@ public partial class UserGuideWindow : Window
         var contentsLinks = Hyperlinks(Viewer.Document!).Select(h => h.Tag as string).ToHashSet();
         foreach (var chapter in UserGuide.Chapters.Skip(1))
             Check(contentsLinks.Contains(chapter.File), $"the contents page has no link to {chapter.File}.");
+        // The page follows shared brushes by key, so a theme swap (Appearance, Windows high contrast) recolors it.
+        Check(Follows("Text", () => Viewer.Document!.Foreground) && Follows("Accent", () => Hyperlinks(Viewer.Document!).First().Foreground) &&
+              Follows("Panel", () => Background), "the guide did not follow a shared brush change.");
         // Activate rendered links the way a click, Enter or Narrator does, so the click wiring is checked too.
         Activate("routers.md");
         Check(CurrentFile == "routers.md" && BackButton.IsEnabled, "clicking a contents link did not open the chapter.");
@@ -365,6 +373,24 @@ public partial class UserGuideWindow : Window
         Check(CurrentFile == UserGuide.IndexFile && Feedback.Text.Contains("can't be opened"), "an unsafe link was not refused.");
         OpenExternal("https://example.com/not-in-the-guide");
         Check(Feedback.Text.Contains("was not opened"), "an address outside the guide's links was not refused.");
+    }
+
+    /// <summary>Temporarily overrides one app brush and reports whether <paramref name="read"/> picked it up; restores it after.</summary>
+    static bool Follows(string key, Func<Brush> read)
+    {
+        var resources = Application.Current.Resources;
+        bool own = resources.Keys.Cast<object>().Contains(key);
+        var original = own ? resources[key] : null;
+        var probe = new SolidColorBrush(Color.FromRgb(1, 2, 3));
+        try
+        {
+            resources[key] = probe;
+            return ReferenceEquals(read(), probe);
+        }
+        finally
+        {
+            if (own) resources[key] = original; else resources.Remove(key);
+        }
     }
 
     /// <summary>Invokes the rendered hyperlink for <paramref name="target"/> on the current page through its automation peer.</summary>
