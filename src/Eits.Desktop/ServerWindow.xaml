@@ -219,11 +219,11 @@
                            AutomationProperties.Name="Server network and role overview"/>
                 </StackPanel>
                 <StackPanel x:Name="AllServersPage" Visibility="Collapsed" AutomationProperties.Name="All Servers">
-                  <TextBlock Text="Servers in this lab" FontWeight="SemiBold" Foreground="{StaticResource SmInk}" Margin="0,8,0,6"/>
+                  <TextBlock Text="Managed servers" FontWeight="SemiBold" Foreground="{StaticResource SmInk}" Margin="0,8,0,6"/>
                   <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SmMutedInk}" Margin="0,0,0,8"
                              Text="EITS manages only this simulated server. Manageability, events and performance counters are not simulated."/>
                   <TextBox x:Name="AllServersList" IsReadOnly="True" TextWrapping="Wrap" Padding="10" Background="{StaticResource SmPage}" Foreground="{StaticResource SmInk}" BorderBrush="{StaticResource SmLine}"
-                           AutomationProperties.Name="Servers in this lab"/>
+                           AutomationProperties.Name="Managed servers"/>
                 </StackPanel>
               </StackPanel>
             </ScrollViewer>

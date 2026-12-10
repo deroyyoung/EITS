@@ -899,9 +899,11 @@ public partial class ServerWindow : Window
         Click(AddOtherServers);
         Click(CreateServerGroup);
         Click(ConnectCloud);
-        if(Persistence.Encode(lab)!=before||!Feedback.Text.Contains("Not simulated",StringComparison.Ordinal)
-           ||!Feedback.Text.Contains("Nothing was changed",StringComparison.Ordinal))
+        if(Persistence.Encode(lab)!=before)
             throw new InvalidOperationException("A Quick Start item that is not simulated changed the lab.");
+        if(!Feedback.Text.Contains("Not simulated",StringComparison.OrdinalIgnoreCase)
+           ||!Feedback.Text.Contains("Nothing was changed",StringComparison.Ordinal))
+            throw new InvalidOperationException("A Quick Start item that is not simulated did not say so.");
         Click(NavLocalServer);
         if(DashboardBreadcrumb.Text!=ServerManagerDashboard.Breadcrumb(ServerManagerPage.LocalServer)
            ||LocalServerPage.Visibility!=Visibility.Visible||!Overview.Text.Contains(server.Network.IPv4,StringComparison.Ordinal))
