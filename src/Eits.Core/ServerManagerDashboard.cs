@@ -24,20 +24,59 @@ public static class ServerManagerDashboard
         "Add roles and features",
         "Add other servers to manage",
         "Create a server group",
+        "Connect this server to cloud services",
     ];
 
-    /// <summary>Quick Start commands that have no simulated action. Clicking them must not change the lab.</summary>
+    /// <summary>Quick Start commands that have no simulated action. Clicking them must not change the lab or call a cloud service.</summary>
     public static readonly string[] NotSimulatedQuickStart =
     [
         "Add other servers to manage",
         "Create a server group",
+        "Connect this server to cloud services",
     ];
 
     public static string Breadcrumb(ServerManagerPage page) => page switch
     {
-        ServerManagerPage.LocalServer => "Server Manager  ›  Local Server",
-        ServerManagerPage.AllServers => "Server Manager  ›  All Servers",
-        _ => "Server Manager  ›  Dashboard",
+        ServerManagerPage.LocalServer => "Server Manager  ▸  Local Server",
+        ServerManagerPage.AllServers => "Server Manager  ▸  All Servers",
+        _ => "Server Manager  ▸  Dashboard",
+    };
+
+    public static string Summary(Device server) =>
+        $"Roles: {Roles(server).Count}  |  Server groups: 1  |  Servers total: 1";
+
+    /// <summary>Real lab-log lines for this server that belong to the role. Zero means the dashboard must not show an event count.</summary>
+    public static int RoleEvents(LabState lab, Device server, string roleKey)
+    {
+        bool Match(string message) => roleKey switch
+        {
+            "ad" => message.StartsWith("Created domain ", StringComparison.Ordinal)
+                || message.StartsWith("Created OU ", StringComparison.Ordinal)
+                || message.StartsWith("Created user ", StringComparison.Ordinal)
+                || message.StartsWith("Created group ", StringComparison.Ordinal)
+                || message.StartsWith("Added ", StringComparison.Ordinal)
+                || message.StartsWith("Linked policy ", StringComparison.Ordinal),
+            "dns" => message.StartsWith("Enabled DNS", StringComparison.Ordinal)
+                || message.StartsWith("DNS ", StringComparison.Ordinal)
+                || message.Contains("enabled DNS", StringComparison.Ordinal),
+            "dhcp" => message.Contains("DHCP scope", StringComparison.Ordinal),
+            "files" => message.StartsWith("Created share ", StringComparison.Ordinal)
+                || message.StartsWith("NTFS ", StringComparison.Ordinal)
+                || message.StartsWith("Share ", StringComparison.Ordinal)
+                || message.StartsWith("Allowed ", StringComparison.Ordinal)
+                || message.StartsWith("Denied ", StringComparison.Ordinal),
+            _ => false,
+        };
+        return lab.Events.Count(e => e.Source == server.Name && Match(e.Message));
+    }
+
+    public static string TileTitle(string roleKey) => roleKey switch
+    {
+        "ad" => "AD DS",
+        "dns" => "DNS",
+        "dhcp" => "DHCP",
+        "files" => "File and Storage Services",
+        _ => roleKey,
     };
 
     public static bool IsInstalled(Device server, string roleKey) => roleKey switch
@@ -52,10 +91,10 @@ public static class ServerManagerDashboard
     public static IReadOnlyList<ServerManagerRoleRow> Roles(Device server)
     {
         var rows = new List<ServerManagerRoleRow>();
-        if (IsInstalled(server, "ad")) rows.Add(new("Active Directory Domain Services", "ad"));
-        if (IsInstalled(server, "dns")) rows.Add(new("DNS Server", "dns"));
-        if (IsInstalled(server, "dhcp")) rows.Add(new("DHCP Server", "dhcp"));
-        rows.Add(new("File and Storage Services", "files"));
+        if (IsInstalled(server, "ad")) rows.Add(new(TileTitle("ad"), "ad"));
+        if (IsInstalled(server, "dhcp")) rows.Add(new(TileTitle("dhcp"), "dhcp"));
+        if (IsInstalled(server, "dns")) rows.Add(new(TileTitle("dns"), "dns"));
+        rows.Add(new(TileTitle("files"), "files"));
         return rows;
     }
 
