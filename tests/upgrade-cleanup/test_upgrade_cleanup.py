@@ -3,6 +3,11 @@
 Strictly read-only: tests use in-memory snapshots or temporary directories under
 tempfile.TemporaryDirectory(), verify byte-for-byte preservation of all files
 on disk, never run NSIS, and never touch any real install or user folder.
+
+Scope boundary: these synthetic tests verify the planner's classification and
+fail-closed refusal rules, not Windows-native NTFS behavior, handle-based
+TOCTOU prevention, real NSIS execution, or WPF launch. See
+docs/developer/installer-upgrade-cleanup-design.md Section 6.
 """
 from __future__ import annotations
 
@@ -30,18 +35,22 @@ def snapshot_from_manifest(
     manifest: up.PayloadManifest,
     *,
     extra_files: dict[str, str] | None = None,
+    extra_dirs: set[str] | None = None,
     include_uninstaller: bool = True,
+    uninstaller_sha256: str | None = None,
     locked_paths: set[str] | None = None,
     reparse_points: set[str] | None = None,
 ) -> up.InstallSnapshot:
     files = dict(manifest.files)
     if include_uninstaller:
-        files["Uninstall.exe"] = up.sha256_bytes(b"synthetic-nsis-uninstaller")
+        digest = uninstaller_sha256 or manifest.uninstaller_sha256
+        if digest is not None:
+            files["Uninstall.exe"] = digest
     if extra_files:
         files.update(extra_files)
     return up.InstallSnapshot(
         files=files,
-        dirs=frozenset(),
+        dirs=frozenset(extra_dirs or ()),
         reparse_points=frozenset(reparse_points or ()),
         locked_paths=frozenset(locked_paths or ()),
     )
@@ -70,7 +79,7 @@ class CleanUpgradeAndPreservation(unittest.TestCase):
         result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
 
         self.assertEqual("proceed", result.decision)
-        self.assertEqual("0.1.0-net8", result.matched_baseline_id)
+        self.assertEqual("0.1.0-net8-synthetic", result.matched_baseline_id)
         self.assertEqual((), result.reason_codes)
         self.assertEqual(
             (
@@ -86,6 +95,7 @@ class CleanUpgradeAndPreservation(unittest.TestCase):
         )
         self.assertEqual(("de", "fr", "zh-Hans"), result.remove_empty_dirs)
         self.assertEqual((), result.preserve_files)
+        self.assertEqual((), result.preserve_dirs)
         self.assertNotIn("Uninstall.exe", result.delete_files)
         self.assertNotIn("EITS.exe", result.delete_files)
 
@@ -113,8 +123,43 @@ class CleanUpgradeAndPreservation(unittest.TestCase):
         self.assertEqual("proceed", result.decision)
         self.assertIn("de/System.Windows.Forms.resources.dll", result.delete_files)
         self.assertEqual(("de/my-notes.eits.json",), result.preserve_files)
-        # de/ still holds a preserved user file, so it must NOT be scheduled for removal.
         self.assertEqual(("fr", "zh-Hans"), result.remove_empty_dirs)
+
+    def test_unowned_empty_subdirectory_prevents_parent_dir_removal(self):
+        # User created empty de/notes/ (and nested de/notes/sub/) under baseline dir de/.
+        # The stale DLL in de/ is still deleted, but de/ must NOT be scheduled for removal.
+        snap = snapshot_from_manifest(
+            self.baseline,
+            extra_dirs={"de/notes", "de/notes/sub"},
+        )
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
+
+        self.assertEqual("proceed", result.decision)
+        self.assertIn("de/System.Windows.Forms.resources.dll", result.delete_files)
+        self.assertNotIn("de", result.remove_empty_dirs)
+        self.assertEqual(("fr", "zh-Hans"), result.remove_empty_dirs)
+        self.assertEqual(("de/notes", "de/notes/sub"), result.preserve_dirs)
+
+    def test_unowned_empty_subdirectory_on_disk_snapshot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            instdir = Path(tmp) / "EITS"
+            baseline_files: dict[str, str] = {}
+            for rel in ("EITS.exe", "de/System.Windows.Forms.resources.dll", "fr/System.Windows.Forms.resources.dll"):
+                p = instdir / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                data = f"data:{rel}".encode("utf-8")
+                p.write_bytes(data)
+                baseline_files[rel] = up.sha256_bytes(data)
+            (instdir / "de" / "notes").mkdir(parents=True, exist_ok=True)
+
+            baseline = up.PayloadManifest("0.1.0-net8-synthetic", baseline_files)
+            target = up.PayloadManifest("1.0.0-net10-synthetic", {"EITS.exe": "c" * 64})
+            result = up.plan_upgrade_cleanup(up.snapshot_directory(instdir), [baseline], target)
+
+            self.assertEqual("proceed", result.decision)
+            self.assertIn("de/System.Windows.Forms.resources.dll", result.delete_files)
+            self.assertEqual(("fr",), result.remove_empty_dirs)
+            self.assertEqual(("de/notes",), result.preserve_dirs)
 
     def test_external_user_labs_and_settings_are_never_touched(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -123,15 +168,15 @@ class CleanUpgradeAndPreservation(unittest.TestCase):
             settings_file = root / "LocalAppData" / "EITS" / "settings.json"
             docs_lab = root / "Documents" / "EITS labs" / "baseline-saved.eits.json"
 
-            # Populate real temp files matching real SHA-256 digests.
             baseline_files: dict[str, str] = {}
-            for rel, _ in self.baseline.files.items():
+            for rel in self.baseline.files:
                 p = instdir / rel
                 p.parent.mkdir(parents=True, exist_ok=True)
                 content = f"baseline-bytes:{rel}".encode("utf-8")
                 p.write_bytes(content)
                 baseline_files[rel] = up.sha256_bytes(content)
-            (instdir / "Uninstall.exe").write_bytes(b"nsis-uninstaller")
+            uninst_bytes = b"nsis-uninstaller-0.1.0"
+            (instdir / "Uninstall.exe").write_bytes(uninst_bytes)
 
             settings_file.parent.mkdir(parents=True, exist_ok=True)
             settings_file.write_text('{"tourCompleted": true}\n', encoding="utf-8")
@@ -142,7 +187,11 @@ class CleanUpgradeAndPreservation(unittest.TestCase):
             before_lab = up.sha256_bytes(docs_lab.read_bytes())
             before_tree = tree_digest(root)
 
-            baseline = up.PayloadManifest("0.1.0-net8", baseline_files)
+            baseline = up.PayloadManifest(
+                "0.1.0-net8-synthetic",
+                baseline_files,
+                uninstaller_sha256=up.sha256_bytes(uninst_bytes),
+            )
             snap = up.snapshot_directory(instdir)
             result = up.plan_upgrade_cleanup(snap, [baseline], self.target)
 
@@ -181,7 +230,7 @@ class CleanUpgradeAndPreservation(unittest.TestCase):
             },
         )
         target = up.PayloadManifest("1.0.0-nested", {"EITS.exe": "a" * 64})
-        snap = snapshot_from_manifest(baseline)
+        snap = snapshot_from_manifest(baseline, include_uninstaller=False)
         result = up.plan_upgrade_cleanup(snap, [baseline], target)
 
         self.assertEqual("proceed", result.decision)
@@ -199,8 +248,8 @@ class CleanUpgradeAndPreservation(unittest.TestCase):
                 files[rel] = up.sha256_bytes(data)
 
             before = tree_digest(instdir)
-            baseline = up.PayloadManifest("0.1.0-net8", files)
-            target = up.PayloadManifest("1.0.0-net10", {"EITS.exe": "c" * 64})
+            baseline = up.PayloadManifest("0.1.0-net8-synthetic", files)
+            target = up.PayloadManifest("1.0.0-net10-synthetic", {"EITS.exe": "c" * 64})
             result = up.plan_upgrade_cleanup(up.snapshot_directory(instdir), [baseline], target)
 
             self.assertEqual("proceed", result.decision)
@@ -209,7 +258,7 @@ class CleanUpgradeAndPreservation(unittest.TestCase):
             self.assertEqual(before, tree_digest(instdir))
 
 
-class OwnershipAndTamperSafety(unittest.TestCase):
+class OwnershipAndUninstallerSafety(unittest.TestCase):
     def setUp(self):
         self.baseline, self.target = load_fixtures()
 
@@ -246,18 +295,60 @@ class OwnershipAndTamperSafety(unittest.TestCase):
         self.assertIn("unknown_baseline", result.reason_codes)
         self.assertEqual((), result.delete_files)
 
+    def test_unknown_uninstaller_during_upgrade_is_refused(self):
+        snap = snapshot_from_manifest(
+            self.baseline,
+            uninstaller_sha256=up.sha256_bytes(b"unknown-user-or-tampered-uninstaller"),
+        )
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("unverified_uninstaller", result.reason_codes)
+        self.assertEqual((), result.delete_files)
+        self.assertEqual((), result.remove_empty_dirs)
 
-class ContainmentAndAmbiguousPaths(unittest.TestCase):
+    def test_uninstaller_present_when_manifest_has_no_uninstaller_hash_is_refused(self):
+        baseline_no_uninst = up.PayloadManifest(
+            self.baseline.release_id,
+            dict(self.baseline.files),
+            uninstaller_sha256=None,
+        )
+        snap = snapshot_from_manifest(
+            self.baseline,
+            uninstaller_sha256=up.sha256_bytes(b"some-uninstaller"),
+        )
+        result = up.plan_upgrade_cleanup(snap, [baseline_no_uninst], self.target)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("unverified_uninstaller", result.reason_codes)
+        self.assertEqual((), result.delete_files)
+
+    def test_unknown_uninstaller_in_empty_dir_refuses_clean_install(self):
+        snap = up.InstallSnapshot(
+            files={"Uninstall.exe": up.sha256_bytes(b"unknown-occupant")}
+        )
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("unverified_uninstaller", result.reason_codes)
+        self.assertEqual((), result.delete_files)
+
+    def test_unknown_uninstaller_during_repeat_target_upgrade_is_refused(self):
+        snap = snapshot_from_manifest(
+            self.target,
+            uninstaller_sha256=up.sha256_bytes(b"modified-target-uninstaller"),
+        )
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("unverified_uninstaller", result.reason_codes)
+        self.assertEqual((), result.delete_files)
+
+
+class ContainmentAmbiguityAndCollisions(unittest.TestCase):
+    def setUp(self):
+        self.baseline, self.target = load_fixtures()
+
     def test_ascii_case_change_is_kept_not_stale(self):
-        baseline = up.PayloadManifest(
-            "0.1.0",
-            {"EITS.dll": "1" * 64, "Old.dll": "2" * 64},
-        )
-        target = up.PayloadManifest(
-            "1.0.0",
-            {"eits.DLL": "a" * 64},
-        )
-        snap = snapshot_from_manifest(baseline)
+        baseline = up.PayloadManifest("0.1.0", {"EITS.dll": "1" * 64, "Old.dll": "2" * 64})
+        target = up.PayloadManifest("1.0.0", {"eits.DLL": "a" * 64})
+        snap = snapshot_from_manifest(baseline, include_uninstaller=False)
         result = up.plan_upgrade_cleanup(snap, [baseline], target)
 
         self.assertEqual("proceed", result.decision)
@@ -267,7 +358,7 @@ class ContainmentAndAmbiguousPaths(unittest.TestCase):
     def test_non_ascii_case_pair_refuses_as_ambiguous(self):
         baseline = up.PayloadManifest("0.1.0", {"\u00c4rger.dll": "1" * 64})
         target = up.PayloadManifest("1.0.0", {"\u00e4rger.dll": "a" * 64})
-        snap = snapshot_from_manifest(baseline)
+        snap = snapshot_from_manifest(baseline, include_uninstaller=False)
 
         result = up.plan_upgrade_cleanup(snap, [baseline], target)
         self.assertEqual("refuse", result.decision)
@@ -278,7 +369,7 @@ class ContainmentAndAmbiguousPaths(unittest.TestCase):
     def test_unicode_nfc_nfd_pair_refuses_as_ambiguous(self):
         baseline = up.PayloadManifest("0.1.0", {"caf\u00e9.dll": "1" * 64})
         target = up.PayloadManifest("1.0.0", {"cafe\u0301.dll": "a" * 64})
-        snap = snapshot_from_manifest(baseline)
+        snap = snapshot_from_manifest(baseline, include_uninstaller=False)
 
         result = up.plan_upgrade_cleanup(snap, [baseline], target)
         self.assertEqual("refuse", result.decision)
@@ -289,7 +380,7 @@ class ContainmentAndAmbiguousPaths(unittest.TestCase):
     def test_expanding_case_fold_is_kept_distinct(self):
         baseline = up.PayloadManifest("0.1.0", {"Stra\u00dfe.dll": "1" * 64})
         target = up.PayloadManifest("1.0.0", {"Strasse.dll": "a" * 64})
-        snap = snapshot_from_manifest(baseline)
+        snap = snapshot_from_manifest(baseline, include_uninstaller=False)
 
         result = up.plan_upgrade_cleanup(snap, [baseline], target)
         self.assertEqual("proceed", result.decision)
@@ -301,12 +392,98 @@ class ContainmentAndAmbiguousPaths(unittest.TestCase):
             with self.subTest(bad_name=bad_name):
                 baseline = up.PayloadManifest("0.1.0", {bad_name: "1" * 64})
                 target = up.PayloadManifest("1.0.0", {"EITS.exe": "a" * 64})
-                snap = snapshot_from_manifest(baseline)
+                snap = snapshot_from_manifest(baseline, include_uninstaller=False)
                 result = up.plan_upgrade_cleanup(snap, [baseline], target)
                 self.assertEqual("refuse", result.decision)
                 self.assertIn("short_name_alias", result.reason_codes)
                 self.assertIn(bad_name, result.short_names)
                 self.assertEqual((), result.delete_files)
+
+    def test_duplicate_ascii_folded_directory_names_on_disk_refuses(self):
+        # Case-sensitive volume or synthetic snapshot with both "de" and "DE" directories.
+        snap = snapshot_from_manifest(self.baseline, extra_dirs={"de", "DE"})
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("ambiguous_path", result.reason_codes)
+        self.assertEqual((("DE", "de"),), result.ambiguous_paths)
+        self.assertEqual((), result.delete_files)
+        self.assertEqual((), result.remove_empty_dirs)
+
+    def test_ambiguous_unicode_and_short_name_directories_refuse(self):
+        # Empty directory with non-ASCII lookalike pair against another directory.
+        snap_unicode = snapshot_from_manifest(self.baseline, extra_dirs={"caf\u00e9", "cafe\u0301"})
+        res_unicode = up.plan_upgrade_cleanup(snap_unicode, [self.baseline], self.target)
+        self.assertEqual("refuse", res_unicode.decision)
+        self.assertIn("ambiguous_path", res_unicode.reason_codes)
+        self.assertEqual((), res_unicode.delete_files)
+
+        # Empty directory shaped like an 8.3 short name.
+        snap_short = snapshot_from_manifest(self.baseline, extra_dirs={"PROGRA~1"})
+        res_short = up.plan_upgrade_cleanup(snap_short, [self.baseline], self.target)
+        self.assertEqual("refuse", res_short.decision)
+        self.assertIn("short_name_alias", res_short.reason_codes)
+        self.assertIn("PROGRA~1", res_short.short_names)
+        self.assertEqual((), res_short.delete_files)
+
+    def test_user_directory_at_target_file_path_refuses_with_zero_mutations(self):
+        # User created a directory named "clrgcexp.dll" (empty) where target ships a file.
+        snap = snapshot_from_manifest(self.baseline, extra_dirs={"clrgcexp.dll"})
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("path_type_collision", result.reason_codes)
+        self.assertEqual((), result.delete_files)
+        self.assertEqual((), result.remove_empty_dirs)
+
+    def test_user_file_at_target_parent_directory_path_refuses_with_zero_mutations(self):
+        # Target ships "locales/en.dll", but disk has a regular file named "locales".
+        target_with_dir = up.PayloadManifest(
+            "1.0.0-with-dir",
+            {**self.target.files, "locales/en.dll": "5" * 64},
+            uninstaller_sha256=self.target.uninstaller_sha256,
+        )
+        snap = snapshot_from_manifest(
+            self.baseline,
+            extra_files={"locales": up.sha256_bytes(b"user-file-blocking-dir")},
+        )
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], target_with_dir)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("path_type_collision", result.reason_codes)
+        self.assertEqual((), result.delete_files)
+        self.assertEqual((), result.remove_empty_dirs)
+
+    def test_directory_at_stale_baseline_file_or_uninstaller_refuses(self):
+        # Directory at a baseline stale file path.
+        files = dict(self.baseline.files)
+        files.pop("System.Windows.Forms.dll")
+        snap_stale = up.InstallSnapshot(
+            files=files,
+            dirs=frozenset({"System.Windows.Forms.dll"}),
+        )
+        res_stale = up.plan_upgrade_cleanup(snap_stale, [self.baseline], self.target)
+        self.assertEqual("refuse", res_stale.decision)
+        self.assertIn("path_type_collision", res_stale.reason_codes)
+        self.assertEqual((), res_stale.delete_files)
+
+        # Directory at Uninstall.exe.
+        snap_uninst = snapshot_from_manifest(
+            self.baseline,
+            include_uninstaller=False,
+            extra_dirs={"Uninstall.exe"},
+        )
+        res_uninst = up.plan_upgrade_cleanup(snap_uninst, [self.baseline], self.target)
+        self.assertEqual("refuse", res_uninst.decision)
+        self.assertIn("path_type_collision", res_uninst.reason_codes)
+        self.assertEqual((), res_uninst.delete_files)
+
+    def test_manifest_internal_file_directory_collision_refuses(self):
+        bad_target = up.PayloadManifest(
+            "1.0.0-bad",
+            {"locales": "1" * 64, "locales/en.dll": "2" * 64},
+        )
+        result = up.plan_upgrade_cleanup(up.InstallSnapshot(), [self.baseline], bad_target)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("path_type_collision", result.reason_codes)
+        self.assertEqual((), result.delete_files)
 
     def test_invalid_manifest_paths_refused(self):
         bad_paths = [
@@ -332,10 +509,7 @@ class ContainmentAndAmbiguousPaths(unittest.TestCase):
                 self.assertEqual((), result.delete_files)
 
     def test_duplicate_manifest_entries_refused(self):
-        baseline = up.PayloadManifest(
-            "0.1.0",
-            {"de/x.dll": "1" * 64, "DE\\X.DLL": "2" * 64},
-        )
+        baseline = up.PayloadManifest("0.1.0", {"de/x.dll": "1" * 64, "DE\\X.DLL": "2" * 64})
         target = up.PayloadManifest("1.0.0", {"EITS.exe": "a" * 64})
         result = up.plan_upgrade_cleanup(up.InstallSnapshot(), [baseline], target)
         self.assertEqual("refuse", result.decision)
@@ -355,7 +529,6 @@ class ContainmentAndAmbiguousPaths(unittest.TestCase):
             instdir.mkdir()
             exe = instdir / "EITS.exe"
             exe.write_bytes(b"exe")
-            # Symlink models a Windows directory junction inside $INSTDIR.
             (instdir / "de").symlink_to(external, target_is_directory=True)
 
             baseline = up.PayloadManifest(
@@ -377,20 +550,18 @@ class ContainmentAndAmbiguousPaths(unittest.TestCase):
             self.assertEqual(sentinel_hash, up.sha256_bytes(sentinel.read_bytes()))
 
     def test_reparse_point_at_install_root_refuses(self):
-        baseline, target = load_fixtures()
-        snap = snapshot_from_manifest(baseline, reparse_points={"."})
-        result = up.plan_upgrade_cleanup(snap, [baseline], target)
+        snap = snapshot_from_manifest(self.baseline, reparse_points={"."})
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
         self.assertEqual("refuse", result.decision)
         self.assertIn("reparse_point", result.reason_codes)
         self.assertEqual((), result.delete_files)
 
     def test_reparse_point_at_stale_file_refuses(self):
-        baseline, target = load_fixtures()
         snap = snapshot_from_manifest(
-            baseline,
+            self.baseline,
             reparse_points={"System.Windows.Forms.dll"},
         )
-        result = up.plan_upgrade_cleanup(snap, [baseline], target)
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
         self.assertEqual("refuse", result.decision)
         self.assertIn("reparse_point", result.reason_codes)
         self.assertEqual((), result.delete_files)
@@ -408,8 +579,7 @@ class InterruptedUpgradesAndLocks(unittest.TestCase):
         self.assertEqual((), result.delete_files)
         self.assertEqual((), result.remove_empty_dirs)
 
-    def test_unjournaled_mixed_payload_is_refused(self):
-        # Mix of target-only (.NET 10) and baseline-only (.NET 8) files without a journal.
+    def test_unjournaled_mixed_payload_is_refused_with_recovery_guidance(self):
         mixed = dict(self.target.files)
         mixed["mscordaccore_amd64_amd64_8.0.11.dll"] = self.baseline.files["mscordaccore_amd64_amd64_8.0.11.dll"]
         mixed["de/System.Windows.Forms.resources.dll"] = self.baseline.files["de/System.Windows.Forms.resources.dll"]
@@ -419,83 +589,39 @@ class InterruptedUpgradesAndLocks(unittest.TestCase):
         self.assertEqual("refuse", result.decision)
         self.assertIn("interrupted_upgrade_unverified", result.reason_codes)
         self.assertEqual((), result.delete_files)
+        self.assertEqual((), result.remove_empty_dirs)
+        self.assertTrue(any("docs/upgrade-recovery.md" in d for d in result.diagnostics))
 
-    def test_journaled_cleaning_phase_resumes_idempotently(self):
-        # All target files are present; some stale .NET 8 files were already deleted,
-        # while two remain alongside a user-created lab.
-        files = dict(self.target.files)
-        files["mscordaccore_amd64_amd64_8.0.11.dll"] = self.baseline.files["mscordaccore_amd64_amd64_8.0.11.dll"]
-        files["fr/System.Windows.Forms.resources.dll"] = self.baseline.files["fr/System.Windows.Forms.resources.dll"]
-        files["user-note.eits.json"] = up.sha256_bytes(b"user-lab")
-        snap = up.InstallSnapshot(files=files, dirs=frozenset({"fr", "de"}))
-        journal = up.UpgradeJournal(
-            source_baseline_id="0.1.0-net8",
-            target_id="1.0.0-net10",
-            phase="cleaning",
-        )
+    def test_journal_naming_valid_ids_still_refuses_under_1_0_policy(self):
+        # Even when an on-disk journal names valid baseline/target IDs and phases,
+        # 1.0 refuses automatic resume and points to docs/upgrade-recovery.md.
+        mixed = dict(self.target.files)
+        mixed["mscordaccore_amd64_amd64_8.0.11.dll"] = self.baseline.files["mscordaccore_amd64_amd64_8.0.11.dll"]
+        snap = up.InstallSnapshot(files=mixed)
 
-        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target, journal=journal)
-        self.assertEqual("proceed", result.decision)
-        self.assertEqual("0.1.0-net8", result.matched_baseline_id)
-        self.assertEqual("cleaning", result.resumed_from_phase)
-        self.assertEqual(
-            (
-                "fr/System.Windows.Forms.resources.dll",
-                "mscordaccore_amd64_amd64_8.0.11.dll",
-            ),
-            result.delete_files,
-        )
-        self.assertEqual(("de", "fr"), result.remove_empty_dirs)
-        self.assertEqual(("user-note.eits.json",), result.preserve_files)
-
-    def test_journaled_applying_phase_with_valid_hashes_resumes(self):
-        # Mid-apply interruption: some shared files already updated to .NET 10,
-        # others still at .NET 8, plus one new .NET 10 file and remaining stale .NET 8 files.
-        files = dict(self.baseline.files)
-        files["EITS.exe"] = self.target.files["EITS.exe"]
-        files["clrgcexp.dll"] = self.target.files["clrgcexp.dll"]
-        snap = up.InstallSnapshot(files=files)
-        journal = up.UpgradeJournal(
-            source_baseline_id="0.1.0-net8",
-            target_id="1.0.0-net10",
-            phase="applying",
-        )
-
-        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target, journal=journal)
-        self.assertEqual("proceed", result.decision)
-        self.assertEqual("applying", result.resumed_from_phase)
-        self.assertEqual(7, len(result.delete_files))
-        self.assertEqual(("de", "fr", "zh-Hans"), result.remove_empty_dirs)
-
-    def test_journaled_interrupted_upgrade_with_corrupted_file_refuses(self):
-        # Mid-apply interruption where EITS.dll was truncated/corrupted on disk.
-        files = dict(self.baseline.files)
-        files["EITS.dll"] = up.sha256_bytes(b"truncated-corrupt-bytes")
-        snap = up.InstallSnapshot(files=files)
-        journal = up.UpgradeJournal(
-            source_baseline_id="0.1.0-net8",
-            target_id="1.0.0-net10",
-            phase="applying",
-        )
-
-        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target, journal=journal)
-        self.assertEqual("refuse", result.decision)
-        self.assertIn("hash_mismatch", result.reason_codes)
-        self.assertEqual((), result.delete_files)
-
-    def test_journaled_upgrade_with_unknown_baseline_or_target_mismatch_refuses(self):
-        snap = snapshot_from_manifest(self.baseline)
-        bad_journals = [
-            up.UpgradeJournal("0.0.9-unknown", "1.0.0-net10", "cleaning"),
-            up.UpgradeJournal("0.1.0-net8", "1.1.0-other", "cleaning"),
-            up.UpgradeJournal("0.1.0-net8", "1.0.0-net10", "unknown-phase"),
-        ]
-        for journal in bad_journals:
-            with self.subTest(journal=journal):
+        for phase in ("staging", "applying", "cleaning"):
+            with self.subTest(phase=phase):
+                journal = up.UpgradeJournal(
+                    source_baseline_id=self.baseline.release_id,
+                    target_id=self.target.release_id,
+                    phase=phase,
+                )
                 result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target, journal=journal)
                 self.assertEqual("refuse", result.decision)
-                self.assertIn("journal_mismatch", result.reason_codes)
+                self.assertIn("interrupted_upgrade_refused", result.reason_codes)
                 self.assertEqual((), result.delete_files)
+                self.assertEqual((), result.remove_empty_dirs)
+                self.assertTrue(any("docs/upgrade-recovery.md" in d for d in result.diagnostics))
+
+    def test_partial_baseline_missing_files_refuses(self):
+        partial = dict(self.baseline.files)
+        partial.pop("EITS.deps.json")
+        snap = up.InstallSnapshot(files=partial)
+
+        result = up.plan_upgrade_cleanup(snap, [self.baseline], self.target)
+        self.assertEqual("refuse", result.decision)
+        self.assertIn("unknown_baseline", result.reason_codes)
+        self.assertEqual((), result.delete_files)
 
 
 if __name__ == "__main__":

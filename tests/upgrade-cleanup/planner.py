@@ -8,6 +8,16 @@ Path normalization, ASCII-only case folding, Unicode lookalike detection, and
 8.3 short-name detection are reused directly from
 scripts/compare-publish-manifests.py so offline QA and cleanup planning share
 one path-identity policy.
+
+1.0 policy defaults reflected here:
+- Refuse any mixed or interrupted install state (including when an unauthenticated
+  on-disk journal names valid release IDs) and direct the user to
+  docs/upgrade-recovery.md.
+- Never treat pathname alone as ownership, including for Uninstall.exe.
+- Preserve unowned user-created files AND unowned empty subdirectories (and all
+  their ancestors).
+- Fail closed on directory ambiguity, 8.3 short-name directories, and any
+  file/directory path-type collision.
 """
 from __future__ import annotations
 
@@ -31,7 +41,7 @@ _spec.loader.exec_module(cpm)
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 UNINSTALLER_KEY = "uninstall.exe"
-VALID_JOURNAL_PHASES = frozenset({"staging", "applying", "cleaning"})
+RECOVERY_GUIDE = "docs/upgrade-recovery.md"
 
 
 @dataclass(frozen=True)
@@ -40,16 +50,27 @@ class PayloadManifest:
 
     release_id: str
     files: dict[str, str]
+    uninstaller_sha256: str | None = None
+    baseline_kind: str = "synthetic_fixture"
 
     @classmethod
     def from_json_file(cls, path: Path) -> "PayloadManifest":
         data = json.loads(path.read_text(encoding="utf-8"))
-        return cls(release_id=str(data["release_id"]), files=dict(data["files"]))
+        return cls(
+            release_id=str(data["release_id"]),
+            files=dict(data["files"]),
+            uninstaller_sha256=data.get("uninstaller_sha256"),
+            baseline_kind=str(data.get("baseline_kind", "synthetic_fixture")),
+        )
 
 
 @dataclass(frozen=True)
 class UpgradeJournal:
-    """Explicit state recorded by an instrumented upgrade transaction."""
+    """On-disk journal left by an interrupted upgrade.
+
+    Under the 1.0 refuse-only policy, an unauthenticated on-disk journal is
+    never accepted as authority to resume or delete files.
+    """
 
     source_baseline_id: str
     target_id: str
@@ -72,11 +93,11 @@ class PlanResult:
 
     decision: str  # "proceed" | "noop" | "refuse"
     matched_baseline_id: str | None = None
-    resumed_from_phase: str | None = None
     reason_codes: tuple[str, ...] = ()
     delete_files: tuple[str, ...] = ()
     remove_empty_dirs: tuple[str, ...] = ()
     preserve_files: tuple[str, ...] = ()
+    preserve_dirs: tuple[str, ...] = ()
     ambiguous_paths: tuple[tuple[str, ...], ...] = ()
     short_names: tuple[str, ...] = ()
     diagnostics: tuple[str, ...] = ()
@@ -161,14 +182,32 @@ def snapshot_directory(
     )
 
 
+def _ancestors(path: str) -> list[str]:
+    """Return all parent directories of a normalized relative path, excluding '.'."""
+    parents: list[str] = []
+    current = PurePosixPath(path).parent
+    while str(current) != ".":
+        parents.append(str(current))
+        current = current.parent
+    return parents
+
+
 def _validate_manifest(
     manifest: PayloadManifest,
     label: str,
-) -> tuple[dict[str, tuple[str, str]], list[str], list[str]]:
-    """Return (folded_key -> (display_path, sha256), reason_codes, diagnostics)."""
+) -> tuple[dict[str, tuple[str, str]], dict[str, str], list[str], list[str]]:
+    """Return (file_index, dir_index, reason_codes, diagnostics)."""
     indexed: dict[str, tuple[str, str]] = {}
+    dir_index: dict[str, str] = {}
     reasons: list[str] = []
     diagnostics: list[str] = []
+
+    if manifest.uninstaller_sha256 is not None:
+        if not isinstance(manifest.uninstaller_sha256, str) or not SHA256_RE.match(
+            manifest.uninstaller_sha256
+        ):
+            reasons.append("invalid_manifest_hash")
+            diagnostics.append(f"{label}: invalid SHA-256 for uninstaller_sha256")
 
     for raw_path, digest in manifest.files.items():
         try:
@@ -192,23 +231,22 @@ def _validate_manifest(
             continue
 
         indexed[folded] = (normalized, digest)
+        for parent in _ancestors(normalized):
+            dir_index.setdefault(cpm.ascii_fold(parent), parent)
 
-    return indexed, reasons, diagnostics
+    # Reject internal file/directory collisions inside the manifest.
+    for folded, (display_path, _) in indexed.items():
+        if folded in dir_index:
+            reasons.append("path_type_collision")
+            diagnostics.append(
+                f"{label}: path {display_path!r} is both a file and a parent directory"
+            )
 
-
-def _ancestors(path: str) -> list[str]:
-    """Return all parent directories of a normalized relative path, excluding '.'."""
-    parents: list[str] = []
-    current = PurePosixPath(path).parent
-    while str(current) != ".":
-        parents.append(str(current))
-        current = current.parent
-    return parents
+    return indexed, dir_index, reasons, diagnostics
 
 
 def _detect_ambiguous_and_short_names(paths: Iterable[str]) -> tuple[list[tuple[str, ...]], list[str]]:
     """Flag non-ASCII case / Unicode normalization collisions and 8.3 short names."""
-    # Group distinct ASCII-folded identities by their loose lookalike key.
     by_folded: dict[str, str] = {}
     for p in sorted(set(paths)):
         folded = cpm.ascii_fold(p)
@@ -226,34 +264,45 @@ def _detect_ambiguous_and_short_names(paths: Iterable[str]) -> tuple[list[tuple[
 
 
 def _compute_empty_dirs(
-    baseline_indexed: dict[str, tuple[str, str]],
-    target_indexed: dict[str, tuple[str, str]],
+    baseline_dirs: dict[str, str],
+    target_dirs: dict[str, str],
     preserve_files: list[str],
     disk_dirs_folded: dict[str, str],
-) -> list[str]:
-    """Compute known baseline directories that will be empty after cleanup, deepest-first."""
-    baseline_dirs: dict[str, str] = {}
-    for display_path, _ in baseline_indexed.values():
-        for parent in _ancestors(display_path):
-            baseline_dirs.setdefault(cpm.ascii_fold(parent), parent)
+) -> tuple[list[str], list[str]]:
+    """Return (remove_empty_dirs, preserve_dirs).
 
-    occupied_dirs: set[str] = set()
-    for display_path, _ in target_indexed.values():
-        for parent in _ancestors(display_path):
-            occupied_dirs.add(cpm.ascii_fold(parent))
+    - Any directory on disk that is NOT a known baseline directory is an unowned
+      (user-created) directory: it is preserved, and all of its ancestors are
+      marked occupied so no ancestor is scheduled for removal.
+    - Any directory holding a target file or a preserved user file (directly or
+      in a descendant) is also marked occupied.
+    - Remaining known baseline directories that exist on disk are returned
+      deepest-first for non-recursive removal.
+    """
+    occupied_dirs: set[str] = set(target_dirs.keys())
+
     for user_path in preserve_files:
         for parent in _ancestors(user_path):
             occupied_dirs.add(cpm.ascii_fold(parent))
 
+    preserve_dirs: list[str] = []
+    for folded_dir, display_dir in sorted(disk_dirs_folded.items()):
+        if folded_dir not in baseline_dirs and folded_dir not in target_dirs:
+            preserve_dirs.append(display_dir)
+            occupied_dirs.add(folded_dir)
+            for parent in _ancestors(display_dir):
+                occupied_dirs.add(cpm.ascii_fold(parent))
+
     removable: list[str] = []
-    for folded_dir, baseline_display in baseline_dirs.items():
+    for folded_dir in baseline_dirs:
         if folded_dir in occupied_dirs:
             continue
-        # Only schedule directories that actually exist on disk (or whose files existed).
         if folded_dir in disk_dirs_folded:
             removable.append(disk_dirs_folded[folded_dir])
 
-    return sorted(removable, key=lambda p: (-p.count("/"), p.casefold(), p))
+    removable_sorted = sorted(removable, key=lambda p: (-p.count("/"), p.casefold(), p))
+    preserve_dirs_sorted = sorted(preserve_dirs, key=str.casefold)
+    return removable_sorted, preserve_dirs_sorted
 
 
 def _refuse(
@@ -275,31 +324,68 @@ def _refuse(
     )
 
 
+def _verify_uninstaller(
+    uninstaller_entry: tuple[str, str] | None,
+    expected_sha256: str | None,
+    context: str,
+) -> tuple[bool, str | None]:
+    """Verify Uninstall.exe by SHA-256 whenever it is present on disk.
+
+    Pathname alone is never treated as ownership.
+    """
+    if uninstaller_entry is None:
+        return True, None
+    display_path, actual_hash = uninstaller_entry
+    if expected_sha256 is None:
+        return (
+            False,
+            f"{display_path!r} is present on disk during {context}, but no trusted "
+            "uninstaller SHA-256 is recorded; refusing to overwrite unknown occupant",
+        )
+    if actual_hash != expected_sha256:
+        return (
+            False,
+            f"{display_path!r} SHA-256 does not match trusted {context} uninstaller; "
+            "refusing to overwrite unknown occupant",
+        )
+    return True, None
+
+
 def plan_upgrade_cleanup(
     snapshot: InstallSnapshot,
     baselines: Iterable[PayloadManifest],
     target: PayloadManifest,
     journal: UpgradeJournal | None = None,
 ) -> PlanResult:
-    """Compute a read-only upgrade cleanup plan.
+    """Compute a read-only upgrade cleanup plan under the 1.0 safety policy.
 
     Fails closed ("refuse" with zero deletions) on any ownership ambiguity,
-    hash mismatch, invalid path, reparse point, lock, or unverified mixed tree.
+    hash mismatch, unverified Uninstall.exe, invalid path, duplicate directory
+    identity, file/directory collision, reparse point, lock, or interrupted /
+    mixed install state.
     """
     reasons: list[str] = []
     diagnostics: list[str] = []
 
     # 1. Validate target and baseline manifests.
-    target_idx, t_reasons, t_diag = _validate_manifest(target, f"target:{target.release_id}")
+    target_idx, target_dirs, t_reasons, t_diag = _validate_manifest(
+        target, f"target:{target.release_id}"
+    )
     reasons.extend(t_reasons)
     diagnostics.extend(t_diag)
 
+    baseline_manifests: dict[str, PayloadManifest] = {}
     baseline_map: dict[str, dict[str, tuple[str, str]]] = {}
+    baseline_dirs_map: dict[str, dict[str, str]] = {}
     for baseline in baselines:
-        b_idx, b_reasons, b_diag = _validate_manifest(baseline, f"baseline:{baseline.release_id}")
+        b_idx, b_dirs, b_reasons, b_diag = _validate_manifest(
+            baseline, f"baseline:{baseline.release_id}"
+        )
         reasons.extend(b_reasons)
         diagnostics.extend(b_diag)
+        baseline_manifests[baseline.release_id] = baseline
         baseline_map[baseline.release_id] = b_idx
+        baseline_dirs_map[baseline.release_id] = b_dirs
 
     if reasons:
         return _refuse(reasons, diagnostics)
@@ -312,7 +398,8 @@ def plan_upgrade_cleanup(
             [f"reparse point / symlink / junction detected at: {', '.join(bad)}"],
         )
 
-    # 3. Validate on-disk paths and normalize them.
+    # 3. Validate on-disk files and directories, checking for ASCII-folded duplicates
+    #    and on-disk file/directory collisions.
     disk_files: dict[str, tuple[str, str]] = {}
     disk_ambiguous: list[tuple[str, ...]] = []
     for raw_path, digest in sorted(snapshot.files.items()):
@@ -326,25 +413,68 @@ def plan_upgrade_cleanup(
             continue
         disk_files[folded] = (normalized, digest)
 
-    if disk_ambiguous:
-        return _refuse(
-            ["ambiguous_path"],
-            ["duplicate ASCII-folded paths present on disk"],
-            ambiguous_paths=disk_ambiguous,
-        )
-
     disk_dirs_folded: dict[str, str] = {}
+    # Collect explicit dirs and implied parent dirs without silently collapsing distinct spellings.
+    raw_dir_candidates: list[str] = []
     for raw_dir in sorted(snapshot.dirs):
         try:
             normalized_dir = cpm.normalize(raw_dir)
         except cpm.ManifestError as exc:
             return _refuse(["invalid_disk_path"], [f"disk dir: {exc}"])
-        disk_dirs_folded.setdefault(cpm.ascii_fold(normalized_dir), normalized_dir)
+        raw_dir_candidates.append(normalized_dir)
+        raw_dir_candidates.extend(_ancestors(normalized_dir))
     for display_path, _ in disk_files.values():
-        for parent in _ancestors(display_path):
-            disk_dirs_folded.setdefault(cpm.ascii_fold(parent), parent)
+        raw_dir_candidates.extend(_ancestors(display_path))
 
-    # 4. Locked files (e.g., open EITS.exe / EITS.dll during upgrade, check B8).
+    for dir_path in sorted(set(raw_dir_candidates)):
+        folded = cpm.ascii_fold(dir_path)
+        if folded in disk_dirs_folded and disk_dirs_folded[folded] != dir_path:
+            disk_ambiguous.append(tuple(sorted((disk_dirs_folded[folded], dir_path))))
+            continue
+        disk_dirs_folded[folded] = dir_path
+
+    if disk_ambiguous:
+        return _refuse(
+            ["ambiguous_path"],
+            ["duplicate ASCII-folded file or directory paths present on disk"],
+            ambiguous_paths=sorted(set(disk_ambiguous)),
+        )
+
+    # 4. File/directory path-type collisions (on disk, vs target, vs Uninstall.exe, vs baselines).
+    collisions: list[str] = []
+    for folded in sorted(set(disk_files.keys()) & set(disk_dirs_folded.keys())):
+        collisions.append(
+            f"path {disk_files[folded][0]!r} exists as both a file and a directory on disk"
+        )
+    if UNINSTALLER_KEY in disk_dirs_folded:
+        collisions.append(
+            f"directory {disk_dirs_folded[UNINSTALLER_KEY]!r} collides with installer Uninstall.exe path"
+        )
+    for folded, (t_path, _) in sorted(target_idx.items()):
+        if folded in disk_dirs_folded:
+            collisions.append(
+                f"directory {disk_dirs_folded[folded]!r} collides with target file {t_path!r}"
+            )
+    for folded, t_dir in sorted(target_dirs.items()):
+        if folded in disk_files:
+            collisions.append(
+                f"file {disk_files[folded][0]!r} collides with target parent directory {t_dir!r}"
+            )
+    for release_id, b_idx in sorted(baseline_map.items()):
+        for folded, (b_path, _) in sorted(b_idx.items()):
+            if folded in disk_dirs_folded:
+                collisions.append(
+                    f"directory {disk_dirs_folded[folded]!r} collides with baseline {release_id!r} file {b_path!r}"
+                )
+        for folded, b_dir in sorted(baseline_dirs_map[release_id].items()):
+            if folded in disk_files:
+                collisions.append(
+                    f"file {disk_files[folded][0]!r} collides with baseline {release_id!r} directory {b_dir!r}"
+                )
+    if collisions:
+        return _refuse(["path_type_collision"], collisions)
+
+    # 5. Locked files (e.g., open EITS.exe / EITS.dll during upgrade, check B8).
     if snapshot.locked_paths:
         locked_present: list[str] = []
         for raw_locked in sorted(snapshot.locked_paths):
@@ -353,7 +483,8 @@ def plan_upgrade_cleanup(
             except cpm.ManifestError:
                 locked_present.append(raw_locked)
                 continue
-            if cpm.ascii_fold(norm_locked) in disk_files:
+            folded_locked = cpm.ascii_fold(norm_locked)
+            if folded_locked in disk_files or folded_locked in disk_dirs_folded:
                 locked_present.append(norm_locked)
         if locked_present:
             return _refuse(
@@ -361,11 +492,14 @@ def plan_upgrade_cleanup(
                 [f"locked file(s) prevent safe upgrade: {', '.join(locked_present)}"],
             )
 
-    # 5. Ambiguous Unicode names and 8.3 short-name aliases across manifests and disk.
+    # 6. Ambiguous Unicode names and 8.3 short-name aliases across BOTH files AND directories.
     all_paths: list[str] = [p for p, _ in target_idx.values()]
-    for b_idx in baseline_map.values():
+    all_paths.extend(target_dirs.values())
+    for release_id, b_idx in baseline_map.items():
         all_paths.extend(p for p, _ in b_idx.values())
-    all_paths.extend(p for k, (p, _) in disk_files.items() if k != UNINSTALLER_KEY)
+        all_paths.extend(baseline_dirs_map[release_id].values())
+    all_paths.extend(p for p, _ in disk_files.values())
+    all_paths.extend(disk_dirs_folded.values())
 
     ambiguous, short_names = _detect_ambiguous_and_short_names(all_paths)
     if ambiguous or short_names:
@@ -374,7 +508,7 @@ def plan_upgrade_cleanup(
         if ambiguous:
             r_codes.append("ambiguous_path")
             r_diag.append(
-                "ambiguous Unicode/non-ASCII path pairs: "
+                "ambiguous Unicode/non-ASCII file or directory pairs: "
                 + "; ".join(" | ".join(pair) for pair in ambiguous)
             )
         if short_names:
@@ -382,106 +516,41 @@ def plan_upgrade_cleanup(
             r_diag.append(f"possible 8.3 short-name path(s): {', '.join(short_names)}")
         return _refuse(r_codes, r_diag, ambiguous_paths=ambiguous, short_names=short_names)
 
-    # Filter out NSIS's generated Uninstall.exe from payload comparisons.
+    # 7. 1.0 refuse-only policy for interrupted upgrades: never trust an on-disk journal to resume.
+    if journal is not None:
+        return _refuse(
+            ["interrupted_upgrade_refused"],
+            [
+                f"interrupted upgrade state detected (journal phase={journal.phase!r}, "
+                f"{journal.source_baseline_id!r} -> {journal.target_id!r}); 1.0 refuses "
+                f"automatic resume — follow {RECOVERY_GUIDE}"
+            ],
+        )
+
+    # Separate Uninstall.exe for explicit SHA-256 verification (never ignored blindly).
+    uninstaller_entry = disk_files.get(UNINSTALLER_KEY)
     payload_disk = {k: v for k, v in disk_files.items() if k != UNINSTALLER_KEY}
 
-    # 6. Journaled interrupted-upgrade resume path.
-    if journal is not None:
-        if (
-            journal.target_id != target.release_id
-            or journal.source_baseline_id not in baseline_map
-            or journal.phase not in VALID_JOURNAL_PHASES
-        ):
-            return _refuse(
-                ["journal_mismatch"],
-                [
-                    f"upgrade journal ({journal.source_baseline_id!r} -> {journal.target_id!r}, "
-                    f"phase={journal.phase!r}) does not match trusted baselines and target {target.release_id!r}"
-                ],
-            )
-
-        b_idx = baseline_map[journal.source_baseline_id]
-        preserve: list[str] = []
-        delete_files: list[str] = []
-
-        if journal.phase == "cleaning":
-            # In cleaning phase, every target file must already be present with exact target hash.
-            for t_key, (t_path, t_hash) in target_idx.items():
-                if t_key not in payload_disk:
-                    return _refuse(
-                        ["journal_mismatch"],
-                        [f"cleaning journal inconsistent: missing target file {t_path!r}"],
-                        matched_baseline_id=journal.source_baseline_id,
-                    )
-                if payload_disk[t_key][1] != t_hash:
-                    return _refuse(
-                        ["hash_mismatch"],
-                        [f"target file {t_path!r} hash does not match target manifest during resume"],
-                        matched_baseline_id=journal.source_baseline_id,
-                    )
-
-        for d_key, (d_path, d_hash) in sorted(payload_disk.items()):
-            in_base = d_key in b_idx
-            in_target = d_key in target_idx
-            if in_base and not in_target:
-                if d_hash != b_idx[d_key][1]:
-                    return _refuse(
-                        ["hash_mismatch"],
-                        [f"stale file {d_path!r} has unexpected SHA-256 during interrupted-upgrade resume"],
-                        matched_baseline_id=journal.source_baseline_id,
-                    )
-                delete_files.append(d_path)
-            elif in_target and not in_base:
-                if d_hash != target_idx[d_key][1]:
-                    return _refuse(
-                        ["hash_mismatch"],
-                        [f"added target file {d_path!r} has unexpected SHA-256 during resume"],
-                        matched_baseline_id=journal.source_baseline_id,
-                    )
-            elif in_base and in_target:
-                allowed = (
-                    {target_idx[d_key][1]}
-                    if journal.phase == "cleaning"
-                    else {b_idx[d_key][1], target_idx[d_key][1]}
-                )
-                if d_hash not in allowed:
-                    return _refuse(
-                        ["hash_mismatch"],
-                        [f"shared file {d_path!r} has unexpected SHA-256 during resume"],
-                        matched_baseline_id=journal.source_baseline_id,
-                    )
-            else:
-                preserve.append(d_path)
-
-        remove_dirs = _compute_empty_dirs(b_idx, target_idx, preserve, disk_dirs_folded)
-        decision = (
-            "noop"
-            if journal.phase == "cleaning" and not delete_files and not remove_dirs
-            else "proceed"
-        )
-        return PlanResult(
-            decision=decision,
-            matched_baseline_id=journal.source_baseline_id,
-            resumed_from_phase=journal.phase,
-            delete_files=tuple(sorted(delete_files, key=str.casefold)),
-            remove_empty_dirs=tuple(remove_dirs),
-            preserve_files=tuple(sorted(preserve, key=str.casefold)),
-        )
-
-    # 7. Unjournaled path: classify clean install, repeat target install, mixed tree, or baseline upgrade.
     all_known_keys: set[str] = set(target_idx.keys())
     for b_idx in baseline_map.values():
         all_known_keys.update(b_idx.keys())
 
+    # 8. Clean install (no known baseline or target payload files on disk).
     if not any(k in all_known_keys for k in payload_disk):
-        # Clean install (empty dir or only user-created files).
+        ok_uninst, uninst_err = _verify_uninstaller(uninstaller_entry, None, "clean install")
+        if not ok_uninst:
+            return _refuse(["unverified_uninstaller"], [uninst_err or "unverified Uninstall.exe"])
+        preserve_files = sorted((p for p, _ in payload_disk.values()), key=str.casefold)
+        preserve_dirs = sorted(disk_dirs_folded.values(), key=str.casefold)
         return PlanResult(
             decision="noop",
-            preserve_files=tuple(sorted((p for p, _ in payload_disk.values()), key=str.casefold)),
+            preserve_files=tuple(preserve_files),
+            preserve_dirs=tuple(preserve_dirs),
             diagnostics=("clean install: no existing app payload detected",),
         )
 
-    # Check if already cleanly at target (repeat upgrade over itself, E2).
+    # 9. Repeat upgrade over target (E2): every target file matches target SHA-256,
+    #    no stale baseline-only files remain, and Uninstall.exe (if present) matches target.
     all_baseline_only_keys: set[str] = set()
     for b_idx in baseline_map.values():
         all_baseline_only_keys.update(k for k in b_idx if k not in target_idx)
@@ -490,14 +559,27 @@ def plan_upgrade_cleanup(
         all(k in payload_disk and payload_disk[k][1] == h for k, (_, h) in target_idx.items())
         and not any(k in all_baseline_only_keys for k in payload_disk)
     ):
-        preserve = [p for k, (p, _) in payload_disk.items() if k not in target_idx]
+        ok_uninst, uninst_err = _verify_uninstaller(
+            uninstaller_entry, target.uninstaller_sha256, f"target {target.release_id!r}"
+        )
+        if not ok_uninst:
+            return _refuse(["unverified_uninstaller"], [uninst_err or "unverified Uninstall.exe"])
+        preserve = sorted(
+            (p for k, (p, _) in payload_disk.items() if k not in target_idx),
+            key=str.casefold,
+        )
+        preserve_dirs = sorted(
+            (d for k, d in disk_dirs_folded.items() if k not in target_dirs),
+            key=str.casefold,
+        )
         return PlanResult(
             decision="noop",
-            preserve_files=tuple(sorted(preserve, key=str.casefold)),
+            preserve_files=tuple(preserve),
+            preserve_dirs=tuple(preserve_dirs),
             diagnostics=("target payload already installed cleanly; no stale files",),
         )
 
-    # Check for unjournaled mixed payload (target-only files alongside baseline-only files).
+    # 10. Refuse unjournaled mixed baseline + target payload.
     target_only_keys = {
         k for k in target_idx if all(k not in b_idx for b_idx in baseline_map.values())
     }
@@ -506,10 +588,10 @@ def plan_upgrade_cleanup(
     if has_target_only and has_baseline_only:
         return _refuse(
             ["interrupted_upgrade_unverified"],
-            ["mixed baseline and target payload detected without a valid upgrade journal"],
+            [f"mixed baseline and target payload detected; follow {RECOVERY_GUIDE}"],
         )
 
-    # Match against trusted baselines.
+    # 11. Match against trusted baselines by exact path + SHA-256.
     exact_matches: list[str] = []
     hash_mismatch_candidates: list[tuple[str, list[str]]] = []
 
@@ -528,26 +610,41 @@ def plan_upgrade_cleanup(
     if len(exact_matches) == 1:
         matched_id = exact_matches[0]
         b_idx = baseline_map[matched_id]
-        # Reject if an unjournaled target-only file is also sitting in the tree.
+        b_manifest = baseline_manifests[matched_id]
         if has_target_only:
             return _refuse(
                 ["interrupted_upgrade_unverified"],
-                ["target-only file present alongside baseline without a valid upgrade journal"],
+                [
+                    "target-only file present alongside baseline payload; "
+                    f"follow {RECOVERY_GUIDE}"
+                ],
                 matched_baseline_id=matched_id,
             )
-        delete_files = [
-            payload_disk[k][0] for k in b_idx if k not in target_idx
-        ]
-        preserve = [
-            p for k, (p, _) in payload_disk.items() if k not in b_idx and k not in target_idx
-        ]
-        remove_dirs = _compute_empty_dirs(b_idx, target_idx, preserve, disk_dirs_folded)
+        ok_uninst, uninst_err = _verify_uninstaller(
+            uninstaller_entry, b_manifest.uninstaller_sha256, f"baseline {matched_id!r}"
+        )
+        if not ok_uninst:
+            return _refuse(
+                ["unverified_uninstaller"],
+                [uninst_err or "unverified Uninstall.exe"],
+                matched_baseline_id=matched_id,
+            )
+
+        delete_files = [payload_disk[k][0] for k in b_idx if k not in target_idx]
+        preserve = sorted(
+            (p for k, (p, _) in payload_disk.items() if k not in b_idx and k not in target_idx),
+            key=str.casefold,
+        )
+        remove_dirs, preserve_dirs = _compute_empty_dirs(
+            baseline_dirs_map[matched_id], target_dirs, preserve, disk_dirs_folded
+        )
         return PlanResult(
             decision="proceed" if (delete_files or remove_dirs) else "noop",
             matched_baseline_id=matched_id,
             delete_files=tuple(sorted(delete_files, key=str.casefold)),
             remove_empty_dirs=tuple(remove_dirs),
-            preserve_files=tuple(sorted(preserve, key=str.casefold)),
+            preserve_files=tuple(preserve),
+            preserve_dirs=tuple(preserve_dirs),
         )
 
     if len(exact_matches) > 1:

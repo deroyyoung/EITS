@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
-  "release_id": "0.1.0-net8",
+  "release_id": "0.1.0-net8-synthetic",
+  "baseline_kind": "synthetic_fixture",
   "target_framework": "net8.0-windows",
   "runtime_identifier": "win-x64",
+  "uninstaller_sha256": "0101010101010101010101010101010101010101010101010101010101010101",
   "files": {
     "EITS.exe": "1111111111111111111111111111111111111111111111111111111111111111",
     "EITS.dll": "2222222222222222222222222222222222222222222222222222222222222222",
