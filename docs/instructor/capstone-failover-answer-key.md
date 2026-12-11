@@ -72,6 +72,39 @@ Each row is a learner file the grading test builds, saves and reopens before che
 - Removing the passive setting through a fresh `router ospf 1` block typed in a different order, or saving with `copy running-config startup-config` from any later point. Only the final running and startup state matters.
 - A cause that names the subnet `10.255.0.8/30` instead of the port, or says "BR2 sends no hellos to BR1".
 
+## Candidate Grade checks (piloted, not in the shipped lab)
+
+Three read-only goal kinds are specified in [capstone goal checks](../developer/capstone-goal-checks.md). The shipped lab file doesn't use them, and the rubric above stays manual until they're reviewed. The test `CapstoneGoalChecks` builds and saves every variant, reopens it, and grades it with these goals. The table below shows what the simulator returned:
+
+- **Adjacency:** `BR1-RTR has a FULL OSPF neighbor BR2-RTR`
+- **After reload:** `BR1-PC01 reaches HQ-SRV01 over IPv4 after saved configs reload` (graded on a copy, so the learner's file isn't touched)
+- **Passive:** `BR2-RTR keeps OSPF passive toward BR2-PC01`
+
+| Variant | Adjacency | After reload | Passive |
+| --- | --- | --- | --- |
+| Unattempted | no | no | yes |
+| **Solved** | yes | yes | yes |
+| Not saved | yes | no | yes |
+| Carrier cable re-enabled | no | yes | yes |
+| Static routes around the outage | no | yes | yes |
+| Static default on BR1 only | no | no | yes |
+| Wrong end of the link | no | no | yes |
+| Wrong interface | no | no | no |
+| Solved, but noisy | yes | yes | no |
+| Over-correction | no | no | no |
+
+Only **Solved** passes all three, and every other variant fails at least one of them.
+
+What each check would settle, and what still needs manual evidence:
+
+| Rubric item | Check | Proves | Still manual |
+| --- | --- | --- | --- |
+| 4 Repaired with OSPF over the backup link | Adjacency | BR1 and BR2 are FULL neighbors. This fails the carrier and static-route variants. | No `S` routes anywhere; the `O` route via 10.255.0.10 |
+| 5 Carrier circuit left down | None | Nothing. The carrier variant passes After reload and Passive. | Everything |
+| 6 Repair saved | After reload | Branch 1 still reaches HQ when every device reloads its saved config. This fails Not saved. | The `show startup-config` text itself |
+| 7 Design kept | Passive | BR2's user LAN is still passive. This fails Wrong interface, the noisy fix and the over-correction. | Router IDs, the process number and area 0 |
+| 1, 2, 8 Written hand-in | None | Nothing | Everything |
+
 ## Hints
 
 The file is a **Guided** export with five hints, smallest nudge first. Hint 3 points at both ends of the BR1–BR2 link. Hint 4 names passive interfaces. For an assessed run, tell learners to stay on **No Hints**; EITS doesn't record which hints were revealed. For a file with no hint text at all, open it, then choose **Practice lab → Lab Builder → Export without hints**. The ticket text names neither BR2-RTR nor passive interfaces.
