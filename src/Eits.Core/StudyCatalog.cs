@@ -73,7 +73,7 @@ public static class StudyCatalog
             """
             These steps also appear in the project documentation. Everything you need to finish the lab is here in Help → Tutorials. Do First steps first if you have not already.
 
-            1. On a first run, EITS opens the First Steps lab. Look around the window: the File / Edit / Labs / Appearance / View / Help menus, Grade at the top right, the Devices rail and Connect cable, the canvas, Practice lab / Console / Packet trace at the bottom, and the Inspector on the right. Later launches open a blank lab. Start Here, in Help and on the Devices rail, opens First Steps again and asks before replacing an unsaved lab. Labs → Routing opens the next lab.
+            1. On a first run, EITS opens the First Steps lab. Look around the window: the File / Edit / Labs / Appearance / View / Help menus, Grade at the top right, the DEVICES rail and Connect cable, the canvas, Practice lab / Console / Packet trace at the bottom, and the Inspector on the right. Later launches open a blank lab. Start Here, in Help and on the DEVICES rail, opens First Steps again and asks before replacing an unsaved lab. Labs → Routing opens the next lab.
             2. Choose Labs → Routing. If EITS asks about unsaved changes, save your work first, or choose No to stay in your lab.
             Expected: five devices appear (PC01, SW01, RTR01, SW02, SRV01). The status bar says Opened Branch routing. The RTR01–SW02 cable is dashed red because it is disconnected.
             3. Open the Practice lab tab.

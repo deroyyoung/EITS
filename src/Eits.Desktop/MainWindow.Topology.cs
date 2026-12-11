@@ -58,10 +58,10 @@ public partial class MainWindow
         StartHereButton.ToolTip=StartHere.Label;
         StartHereButton.Padding=expanded?new Thickness(8,6,8,6):new Thickness(2,4,2,4);
         RailToggleButton.Content=expanded?"«":"»";
-        RailToggleButton.ToolTip=expanded?"Collapse the Devices rail (Ctrl+B)":"Expand the Devices rail (Ctrl+B)";
+        RailToggleButton.ToolTip=expanded?"Collapse the DEVICES rail (Ctrl+B)":"Expand the DEVICES rail (Ctrl+B)";
         System.Windows.Automation.AutomationProperties.SetName(RailToggleButton,expanded?"Collapse Devices rail":"Expand Devices rail");
         RailMenuItem.IsChecked=expanded;
-        Say(expanded?"Devices rail expanded.":"Devices rail collapsed. Hover an icon for its name; Ctrl+B expands it.");
+        Say(expanded?"DEVICES rail expanded.":"DEVICES rail collapsed. Hover an icon for its name; Ctrl+B expands it.");
     }
 
     // ---- Canvas tools and canvas-only shortcuts ----

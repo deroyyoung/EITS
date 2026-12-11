@@ -159,7 +159,7 @@
         <DockPanel>
           <DockPanel x:Name="DevicesPanelHeader" DockPanel.Dock="Top" Margin="2,0,0,10">
             <Button x:Name="RailToggleButton" DockPanel.Dock="Right" Content="«" Click="RailToggleClick" Padding="7,1" Margin="0"
-                    ToolTip="Collapse the Devices rail (Ctrl+B)" AutomationProperties.Name="Collapse Devices rail"/>
+                    ToolTip="Collapse the DEVICES rail (Ctrl+B)" AutomationProperties.Name="Collapse Devices rail"/>
             <TextBlock x:Name="RailTitle" Text="DEVICES" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
           </DockPanel>
           <Button x:Name="StartHereButton" DockPanel.Dock="Top" Click="FirstStepsClick" Margin="0,0,0,8"

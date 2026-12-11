@@ -13,11 +13,11 @@ public static class StartHere
     public const string LabId = FirstRunTour.LaunchLabId;
 
     public const string FirstRunStatus =
-        "Start with the First Steps brief, or open a blank lab from File → New lab. Start Here stays in Help and on the Devices rail.";
+        "Start with the First Steps brief, or open a blank lab from File → New lab. Start Here stays in Help and on the DEVICES rail.";
     public const string ReturningStatus =
-        "Open Start Here, in Help or on the Devices rail, for the First Steps lab. File → New lab starts a blank lab.";
+        "Open Start Here, in Help or on the DEVICES rail, for the First Steps lab. File → New lab starts a blank lab.";
     public const string AfterTourClosed =
-        "Tour closed. Start Here, in Help and on the Devices rail, opens the First Steps lab. Replay the tour from Help → Show tour again.";
+        "Tour closed. Start Here, in Help and on the DEVICES rail, opens the First Steps lab. Replay the tour from Help → Show tour again.";
 
     public static LabState Open() => Exercises.Create(LabId);
 

@@ -17,7 +17,7 @@ Use a clean Windows installer from the exact candidate, a disposable test accoun
 
 | Screen | What to do; what passes |
 | --- | --- |
-| A01 Topology | At 100% and 150%, restore/narrow and maximize. With Devices rail expanded and collapsed, confirm all five actions (Select, Connect cable, Delete, Address Plan, Trace) stay visible and clickable and wrap cleanly, including **Cancel cable** mode. Verify zoom/fit still works and the canvas is usable. Tab into the canvas; verify C/V/A/Del only act while it has focus, not while editing text. |
+| A01 Topology | At 100% and 150%, restore/narrow and maximize. With the DEVICES rail expanded and collapsed, confirm all five actions (Select, Connect cable, Delete, Address Plan, Trace) stay visible and clickable and wrap cleanly, including **Cancel cable** mode. Verify zoom/fit still works and the canvas is usable. Tab into the canvas; verify C/V/A/Del only act while it has focus, not while editing text. |
 | A02 Address Plan | Open from toolbar, canvas right-click and A; verify drawer fits, conflict rows remain readable, and Pop out opens onscreen. Close with Esc/button; Inspector and focus return. Grade over the open drawer stays reachable. |
 | A03 Workbench | Run a console command, trace a simulated ping, replay through delivery; confirm selected device, console, step text and canvas highlighting stay intelligible without overlap. |
 | A04 Grade | Grade First Steps before and after one correct action. Read each reason, dismiss by keyboard, and change lab; old grade must not remain. Repeat with drawer open and the window narrow. |

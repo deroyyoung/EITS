@@ -20,13 +20,13 @@ The required steps and expected results are also in the installed app under **He
 
 ## Part 2: Find your way around the screen
 
-Open EITS from **Start → Enterprise IT Simulator**. The first time you run EITS, a small lab called **First Steps** is already loaded (see [Tutorial 11](11-first-steps-lab.md) if you want a five-minute warm-up first). Later launches open a blank lab. **Help → Start Here**, or **Start Here** on the Devices rail, reopens it and asks first if the current lab is unsaved. You will switch to the Routing lab in Part 3; first, learn the areas.
+Open EITS from **Start → Enterprise IT Simulator**. The first time you run EITS, a small lab called **First Steps** is already loaded (see [Tutorial 11](11-first-steps-lab.md) if you want a five-minute warm-up first). Later launches open a blank lab. **Help → Start Here**, or **Start Here** on the DEVICES rail, reopens it and asks first if the current lab is unsaved. You will switch to the Routing lab in Part 3; first, learn the areas.
 
 > **Screenshot placeholder (to be captured after the UI redesign):** whole main window with areas A–G labelled.
 
 | Area | What it is | Layout 0.1.0 position |
 | --- | --- | --- |
-| **A. Menu bar** | **File**, **Edit**, **Labs**, **Appearance**, **View** and **Help**. **Help → Start Here** opens the First Steps lab (also the **Start Here** button on the Devices rail, and **Labs → First Steps**). Other practice labs, including **Sales onboarding**, are under **Labs**. **Tickets** and **Grade** stay at the top right. **Address Plan** is on the canvas toolbar. | Across the top |
+| **A. Menu bar** | **File**, **Edit**, **Labs**, **Appearance**, **View** and **Help**. **Help → Start Here** opens the First Steps lab (also the **Start Here** button on the DEVICES rail, and **Labs → First Steps**). Other practice labs, including **Sales onboarding**, are under **Labs**. **Tickets** and **Grade** stay at the top right. **Address Plan** is on the canvas toolbar. | Across the top |
 | **B. DEVICES rail** | Labelled **DEVICES**. **Start Here**, then one button per device type (Router, Switch, Firewall, Windows Server, Computer, Printer). Click a device to add it, or drag it onto the canvas. | Left column |
 | **C. Canvas (topology)** | The network drawing. Each card is a device; each line is a cable. The toolbar above it has **Select**, **Connect cable** (key **C** while the canvas has focus), **Delete**, **Address Plan** and **Trace**. Zoom (− / +) sits at the bottom right. The caption shows how many devices and cables the lab has. | Centre |
 | **D. Workbench tabs** | **Practice lab** (the lab instructions and grade results), **Console** (type commands on the selected device), **Packet trace** (send a test ping and replay its path), **Event log** (everything that happened). | Bottom |

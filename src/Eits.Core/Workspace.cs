@@ -28,7 +28,7 @@ public static class CanvasShortcuts
     public const string Summary =
         "Anywhere in the main window\n" +
         "  Ctrl+N  New lab        Ctrl+O  Open        Ctrl+S  Save\n" +
-        "  Ctrl+G  Grade          Ctrl+B  Show or hide the Devices rail\n" +
+        "  Ctrl+G  Grade          Ctrl+B  Show or hide the DEVICES rail\n" +
         "  Ctrl+=  Zoom in        Ctrl+-  Zoom out    Ctrl+0  Reset zoom\n" +
         "  F1      Documentation\n" +
         "  Alt+A, then L or D     Appearance: Light or Dark\n\n" +

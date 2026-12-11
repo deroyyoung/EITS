@@ -3,7 +3,7 @@
 ## Practice labs
 | Menu command | Lab name | Exercise id | Objectives | Tutorial |
 | --- | --- | --- | --- | --- |
-| **Help → Start Here**, Devices rail **Start Here**, or **Labs → First Steps** | First Steps | `first-steps-01` | 4 | [11](../tutorials/11-first-steps-lab.md) |
+| **Help → Start Here**, DEVICES rail **Start Here**, or **Labs → First Steps** | First Steps | `first-steps-01` | 4 | [11](../tutorials/11-first-steps-lab.md) |
 | **Labs → Sales onboarding** | Sales onboarding | `office-01` | 6 | [04](../tutorials/04-sales-onboarding-lab.md) |
 | **Labs → Routing** | Branch routing | `routing-01` | 3 | [00](../tutorials/00-getting-started.md), [01](../tutorials/01-routing-lab.md) |
 | **Labs → DNS/DHCP** | DNS and DHCP troubleshooting | `connectivity-01` | 3 | [02](../tutorials/02-dns-dhcp-lab.md) |
