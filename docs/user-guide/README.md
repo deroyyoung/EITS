@@ -1,6 +1,6 @@
 # User guide
 
-Reference pages for every part of EITS. For a guided first run, use [Tutorial 00](../tutorials/00-getting-started.md).
+Reference pages for every part of EITS. The same guide is bundled with the app: open **Help → User Guide** to read it offline, with these chapters in its contents list. For a guided first run, use [Tutorial 00](../tutorials/00-getting-started.md).
 
 - [The main window](main-window.md)
 - [Topology: devices and cables](topology.md)

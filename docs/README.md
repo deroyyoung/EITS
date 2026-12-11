@@ -9,6 +9,8 @@ Start at the top and work down. Each page says what it covers in its first lines
 - [Tutorial 00: Getting started (the whole screen, no experience needed)](tutorials/00-getting-started.md)
 
 ## 2. User guide (reference)
+Also bundled in EITS under **Help → User Guide**, readable offline.
+
 - [The main window](user-guide/main-window.md): every area of the screen and what it is for
 - [Topology: devices and cables](user-guide/topology.md)
 - [Routers](user-guide/routers.md): interfaces, static routes, router-on-a-stick, DHCP relay, startup config
