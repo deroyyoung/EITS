@@ -6,6 +6,27 @@ Fill it in on the release record or the release PR, not in this file: the commit
 
 **Status values:** **Not recorded** (nobody has done it yet), **Recorded** (done, with a link to the evidence), **Failed** (done, and it didn't pass), **Not applicable** (with a reason). Never mark a row Recorded from a different commit, a rebuilt installer, a later run or an automated substitute for a person.
 
+## Open release gates
+
+A map of what still stands between `main` and a beta or release candidate. It links to rows; it doesn't record anything. A gate closes only when every row it lists is **Recorded**, or **Not applicable** with a reason, at the same E1.
+
+| Gate | Rows | Blocked on | Owner | Next step |
+| --- | --- | --- | --- | --- |
+| Candidate commit | E1 | Open UI drafts still landing; no candidate chosen | Release owner | Choose E1 once the drafts meant for it are on `main`. The build must keep both the installer and its exact publish folder, for C5's `-TargetPayloadDirectory`. |
+| Version | E2, E3 | `main` reads `0.1.0`; no version is chosen | Deroy | A separate, reviewed version change. B6 in the installer checklist depends on it. |
+| Build identity | E4–E8 | E1 | Release owner, Windows tester | Record from the same workflow run and installer file. Signing (E8) is a separate decision. |
+| Pinned test suite | C1, C2 | E1 | Release owner | Run at E1 on the SDK in `global.json`. Results on other SDKs are supporting evidence only. |
+| Windows smoke | E5, and G1 under A4 | E1. On 10 Dec, full `--smoke` stopped at `SmokeNarrowCanvasToolbar` on `5a24e23` and on #183 in one VM session ([#183 comment](https://github.com/deroyyoung/EITS/pull/183)); the integrated portable build of `15addb5` later passed. | Windows tester | Record whether the installed smoke passes at E1, with the window size. |
+| Installer upgrade | C5, C6 | E1, and the stale-file cleanup: [installer checklist](installer-upgrade-acceptance.md) rows B2, B4, D3 and D5 are expected to FAIL until a cleanup passes its gate (design in [#191](https://github.com/deroyyoung/EITS/pull/191)) | Windows tester; cleanup decision by Deroy | Run passes 1–3 and B8 from the previous installer. Decide whether the expected FAILs block release or ship as a known issue. |
+| Supported Windows | W1–W5 | E7 | Windows tester | Run each row in Dark, Light and Windows high contrast. Windows 10 stays unsupported until W3 is Recorded. |
+| Labs and fixtures | C3, C4, C7 | E7 | Windows tester, Release owner | Open each classroom lab and clean-profile fixture in the installed build. |
+| Uncoached learner | A1, A2 | E7 and a genuine first-time learner | Release owner | Don't substitute a team member or an automated run. |
+| UI acceptance | A3 | E7; open UI drafts; S06 is an implementation gap | Windows tester | Run the release-blocker rows of the [UI acceptance](ui-release-acceptance.md) at 100% and 150%. |
+| Offline User Guide | A4 (G1–G7) | E7 | Windows tester | Run on the installed build with the network off. The portable checks after #186 are supporting evidence only. |
+| Release notes | N1–N4 | E1 | Release owner | Refresh the draft from `main` at E1 and mark unverified claims. |
+| Bug reports | B1–B3 | No reporting channel is documented | Deroy | Choose a channel that asks for no private data (B3), then triage B1 and B2. |
+| Approval | Section 7 | Every gate above | Deroy | Separate, explicit approval before any tag, publication or distribution. |
+
 ## 1. Identity of the build
 
 | # | Evidence | How to get it | Owner | Status | Evidence link |
