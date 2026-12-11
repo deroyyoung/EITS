@@ -44,7 +44,7 @@ Marked from the learner's saved file plus their written hand-in. Re-running the 
 | 3 | 3 | Branch 1 reaches HQ and Branch 2 | `4 / 4 objectives met` | **Grade** in Lab Builder | **Yes**, but see items 4–7 |
 | 4 | 3 | Repaired with OSPF over the backup link | BR1-RTR `show ip ospf neighbor`: `3.3.3.3  FULL  10.255.0.10  Gi0/1`. `show ip route`: `O  10.10.20.0/24 [110/3] via 10.255.0.10, Gi0/1`. No `S` routes anywhere. | Run both on BR1-RTR; `show ip route` on HQ-RTR and BR2-RTR | **No — manual evidence** |
 | 5 | 3 | Carrier circuit left down | The HQ-RTR–BR1-RTR cable is still dashed. BR1-RTR `show ip interface brief` shows Gi0/0 `down/down`. | Look at the canvas, or the cable inspector | **No — manual evidence** |
-| 6 | 2 | Repair saved | BR2-RTR `show startup-config` has no `passive-interface Gi0/1`. After `reload confirm` on BR2-RTR, item 4's output is unchanged. | Run it on the submitted file | **No — manual evidence** (Grade reads running state) |
+| 6 | 2 | Repair saved | BR2-RTR `show startup-config` has no `passive-interface Gi0/1`. After `reload confirm` on BR2-RTR, item 4's output is unchanged. | Run it on a disposable copy of the submitted file; don't save back to the submission | **No — manual evidence** (Grade reads running state) |
 | 7 | 2 | Design kept | BR2-RTR still has `passive-interface Gi0/2`. Router IDs 1.1.1.1, 2.2.2.2 and 3.3.3.3 are unchanged. The OSPF process is still `router ospf 1`, area 0. | BR2-RTR `show running-config`, `show ip ospf interface` | **No — manual evidence** |
 | 8 | 2 | Post-repair evidence handed in | BR1-PC01 `tracert 10.10.20.10` hops `10.20.10.1`, `10.255.0.10`, `10.255.0.5`, `10.10.20.10`, with the carrier still down | Written hand-in; reproduce on the file | **No — manual evidence** |
 
@@ -56,9 +56,10 @@ This uses the **Not saved** variant from the table below. The test `capstone fai
 
 1. The learner types the right fix on BR2-RTR, `no passive-interface Gi0/1` under `router ospf 1`, but never runs `copy running-config startup-config`.
 2. **Grade** shows `4 / 4 objectives met`, so rubric item 3 (3 points) is earned. Grade reads the running state, which is repaired.
-3. Item 6, *Repair saved*, is checked by hand on the submitted file:
+3. Item 6, *Repair saved*, is checked by hand on a **disposable copy** of the submitted file. Copy the learner's file in File Explorer, open the copy, and never save changes back to the submission:
    - BR2-RTR `show startup-config` still contains ` passive-interface Gi0/1`;
-   - after `reload confirm` on BR2-RTR, Grade drops to `2 / 4`.
+   - after `reload confirm` on BR2-RTR (in the copy), Grade drops to `2 / 4`.
+   - Close the copy without saving, or delete it. The learner's file must stay exactly as submitted.
 4. So item 6 scores 0 (−2 points), even though the automatic grade was perfect. Items 4, 5, 7 and 8 are marked on their own evidence as usual.
 
 Don't change the learner's file, and don't re-grade the shipped lab to make the score agree with the rubric. Grade's `4 / 4` is correct for what it checks. The rubric asks for more.

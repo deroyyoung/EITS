@@ -12,9 +12,11 @@ For lab authors. It covers the read-only goal kinds added in #193; the full spec
 
 ## What older EITS builds do
 
-- **They refuse it.** An EITS build from before these kinds refuses to open any lab that contains one, with *Unsupported GoalKind value.* It never opens the lab with the goal dropped, and never grades it wrongly. The file on disk isn't changed.
-- **Labs without them are unaffected.** A lab that uses only the older kinds saves exactly as before, and older builds open it.
-- **Removing them makes the lab readable again.** If you remove the new goals again, the saved file has no trace of them and older builds open it again.
+Tested with one older reader only: `Eits.Core` from `main` at `15addb5`, the commit before these kinds, on Linux (see the [compatibility matrix](../developer/capstone-goal-checks.md#compatibility-matrix)). No other older build, and no Windows desktop, was run.
+
+- **That reader refused them.** It refused to open each lab containing one of the three kinds, with *Unsupported GoalKind value.* It didn't open the lab with the goal dropped, and didn't grade it wrongly. The file on disk wasn't changed. Builds older than `ResolveName` use the same strict reading, so they're expected to refuse too, but none was run.
+- **Goal compatibility only.** Adding these kinds doesn't change how the older goals are saved: a lab with only the older goal kinds saves byte-identical, and the tested reader opened the shipped labs and such files. This says nothing about other settings. An older build can still refuse a lab for any other setting or goal it doesn't support, for example NTP, Syslog or SNMP, or the DNS name goal on a build from before it.
+- **Removing them removes the trace.** If you remove the new goals again, the saved file holds no sign of them. Whether a given older build then opens it depends on the lab's other settings.
 
 ## When to stick to the older kinds
 

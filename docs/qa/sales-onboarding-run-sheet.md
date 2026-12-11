@@ -1,6 +1,6 @@
 # Sales onboarding: classroom acceptance run sheet
 
-**Status: prepared, not run.** Nothing on this page has been observed with a learner. Don't record it as run, and copy it to the release record before filling anything in. It covers [Tutorial 04: Sales onboarding](../tutorials/04-sales-onboarding-lab.md), opened from **Labs → Sales onboarding**. The rules for what you can say, when to stop and what counts as uncoached are the same as the [First Steps run sheet](first-steps-observer-run-sheet.md). Record friction in the [friction report](friction-report-template.md).
+**Status: prepared, not run.** Nothing on this page has been observed with a learner. Don't record it as run, and copy it to the release record before filling anything in. It covers [Tutorial 04: Sales onboarding](../tutorials/04-sales-onboarding-lab.md), opened from **Labs → Sales onboarding**. Reuse only the no-coaching rules from the [First Steps run sheet](first-steps-observer-run-sheet.md): its *What you can say* table, and that any outside help makes the run not yet accepted. Its stopping time and pass rule are for First Steps. Sales has its own, below. Record friction in the [friction report](friction-report-template.md).
 
 ## Starting state
 
@@ -29,6 +29,27 @@ Give the learner Tutorial 04 or the in-app topic **Help → Tutorials → Build 
 The final **Grade** is `6 / 6 objectives met`, card *Passed*.
 
 **Save and reopen.** Sign-in sessions aren't saved. A solved lab reopens at `3/6`: objectives 4–6 show TODO until `sales1` signs in on PC01 again, then it's `6/6`. This is documented behaviour ([Saving and files](../user-guide/saving-and-files.md)), not a learner error. Watch whether the learner can recover without help.
+
+## When to stop
+
+Tutorial 04 estimates 25–35 minutes. Stop the run, mark the record and thank the learner when any of these happens:
+
+- the learner reaches the end of the acceptance sequence below;
+- the learner says they want to stop;
+- **45 minutes** have passed since the lab opened. Record the last objective reached and where the learner was working;
+- a technical failure the learner can't get past: a crash, a window that won't open, or a lost lab. Record it as a product blocker, not learner friction;
+- the learner seems distressed or frustrated in a way the session isn't worth. Stop, regardless of progress.
+
+## What counts as accepted
+
+**Accepted (uncoached)** means all of the following, with no outside help at any point:
+
+1. **Grade** shows `6 / 6 objectives met`, card *Passed*.
+2. The learner saves the lab, closes EITS, reopens it and opens the saved file.
+3. After reopening, **Grade** shows `3/6`. That's expected, because sign-in isn't saved, and it isn't a failure.
+4. The learner signs `sales1` in on PC01 again, and **Grade** shows `6 / 6` again.
+
+**Not yet accepted** means any outside help, or the run stops before step 4. Record the last step reached and why.
 
 ## Evidence to capture
 
