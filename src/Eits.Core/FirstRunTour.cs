@@ -23,7 +23,7 @@ public static class FirstRunTour
     public static IReadOnlyList<TourStep> Steps { get; } =
     [
         new("welcome", null, "Welcome to Enterprise IT Simulator",
-            "This is an offline practice lab: nothing here touches your real computer or network. This short tour shows where everything is."),
+            "This offline practice lab never touches your real computer or network. Appearance, on the menu bar, switches this workspace between Light and Dark."),
         new("labs", "LabsMenu", "Practice labs",
             "The Labs menu opens a ready-made network with a problem to fix. First Steps is first, Sales is listed there too, and File has New, Open and Save."),
         new("palette", "Palette", "DEVICES",
@@ -46,7 +46,7 @@ public static class FirstRunTour
         new("grade", "GradeButton", "Grade your work",
             "Click Grade at the top right to open a result card that says Passed or Not passed yet. The Practice lab tab lists each objective as PASS or TODO, and grading never changes your lab."),
         new("help", "HelpMenu", "Help",
-            "Start Here opens the First Steps lab any time. Documentation, tutorials and Show tour again are here too."),
+            "Start Here opens the First Steps lab any time. User Guide, Documentation, Tutorials and Show tour again are here too."),
         new("finish", null, "Ready for your first lab?",
             "First Steps is a five-minute lab: add a PC, cable it, give it an address and ping it. Its tutorial opens beside it.")
     ];
