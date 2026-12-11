@@ -6359,6 +6359,30 @@ static void CapstoneGoalChecks()
     T(!RShow(unsaved,D(unsaved,"BR2-RTR"),"show running-config").Contains("passive-interface Gi0/1"));
     T(RShow(unsaved,D(unsaved,"BR1-RTR"),"show ip ospf neighbor").Contains("3.3.3.3         FULL"));
 
+    // A reload the simulator refuses is TODO for the after-reload goal, not an error. Solved file, then BR2-RTR is renamed in
+    // the Inspector without saving and HQ-PC01 takes its saved hostname: reloading BR2-RTR would collide. Grade and Preview still list every
+    // goal, the others grade as before, and the live lab is unchanged.
+    var clash=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"BR2-RTR").Name="BR2-NEW";D(l,"HQ-PC01").Name="BR2-RTR";});
+    LabGoal G2(LabState l,GoalKind k,string a,string b)=>new(k,D(l,a).Id,D(l,b).Id);
+    var mixed=new CustomLab("Checks","Read-only goal checks.",[
+        G2(clash,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"),
+        G2(clash,GoalKind.ReachIPv4,"BR1-PC01","HQ-SRV01"),
+        G2(clash,GoalKind.OspfAdjacency,"BR1-RTR","BR2-NEW"),
+        G2(clash,GoalKind.OspfPassiveToward,"BR2-NEW","BR2-PC01")],[]);
+    LabBuilder.Check(clash,mixed);
+    var clashBefore=Persistence.Encode(clash);
+    var probe=Persistence.Decode(clashBefore);
+    try{new StartupConfiguration(probe,D(probe,"BR2-NEW")).Reload();T(false,"expected a refusal");}
+    catch(StartupReloadRefusedException e){T(e.Message.Contains("already in use"),e.Message);}
+    T(LabBuilder.Grade(clash,mixed).Select(x=>x.Pass).SequenceEqual(new[]{false,true,true,true}));
+    T(LabBuilder.Preview(clash,mixed).Select(x=>x.Pass).SequenceEqual(new[]{false,true,true,true}));
+    Eq(clashBefore,Persistence.Encode(clash));
+    // A router that is switched off doesn't reload, and doesn't abort the goal either.
+    var hostOff=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"HQ-PC01").Online=false;});
+    T(Pass(hostOff,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"));
+    var offRouter=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"BR2-RTR").Online=false;});
+    T(!Pass(offRouter,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"));
+
     // Passive separates the noisy fix from the intended one on the same adjacency.
     var noisy=variants[8].Lab;
     T(Pass(noisy,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR")&&!Pass(noisy,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01"));

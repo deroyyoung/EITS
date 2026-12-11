@@ -145,8 +145,12 @@ public static class LabBuilder
     static bool ReachesAfterReload(LabState lab,Guid source,Guid target)
     {
         var copy=Persistence.Decode(Persistence.Encode(lab));
-        foreach(var d in copy.Devices.Where(d=>d.StartupConfig is not null).ToArray())
-            new StartupConfiguration(copy,d).Reload();
+        // A device that is off doesn't reboot, so it keeps its state. A reload the simulator refuses (for example a saved
+        // hostname now used by another device) means the saved configs don't come back as one working network: TODO, not an
+        // error. Anything else is a bug and still surfaces.
+        foreach(var d in copy.Devices.Where(d=>d.StartupConfig is not null&&d.Online).ToArray())
+            try{new StartupConfiguration(copy,d).Reload();}
+            catch(StartupReloadRefusedException){return false;}
         var a=copy.Devices.FirstOrDefault(d=>d.Id==source);
         var b=copy.Devices.FirstOrDefault(d=>d.Id==target);
         return a is not null && b is not null && a.Online && b.Online && Reaches(new NetworkEngine(copy),a,b,false);
