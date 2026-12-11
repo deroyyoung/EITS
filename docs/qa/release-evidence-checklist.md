@@ -52,8 +52,23 @@ Record the `winver` build for each row. Earlier focused native checks (#124, #17
 | A1 | [Uncoached classroom acceptance](uncoached-classroom-acceptance.md), First Steps, with a genuine first-time learner on E7's installer | Not recorded | |
 | A2 | The same page's Tutorial 12 and mapped-drive assignments | Not recorded | |
 | A3 | [Windows UI release acceptance](ui-release-acceptance.md) rows marked as release blockers | Not recorded | |
+| A4 | **Packaged offline User Guide** (#181, #186): every G row below, from E7's **installed** build | Not recorded | |
 
 The pre-checks on the uncoached page show that the First Steps text matches `main`. They don't stand in for A1.
+
+### Packaged offline User Guide (A4)
+
+**Help → User Guide** reads the 15 `docs/user-guide` pages bundled inside the app. The integrated portable build of `15addb5` passed Windows `--smoke`, and Deroy confirmed the manual contrast, scaling and Narrator checks. That is supporting evidence only: A4 needs the installed build from E7's installer, on a fresh profile. Record the source SHA, installer SHA-256, `winver`, scale and theme for each row, with PASS, FAIL or BLOCKED and an evidence link.
+
+| # | Check | Passes when |
+| --- | --- | --- |
+| G1 | **Installed smoke** | `scripts/Verify-Windows.ps1 -SetupPath <E7 installer>` passes. It runs `EITS.exe --smoke` from the installed folder, which covers the guide's rendering, link counts, link clicks and live theme brushes. |
+| G2 | **Offline open** | With the network adapter disabled, Help → User Guide (Alt, H, U) shows 15 contents entries (Contents and 14 chapters), every chapter opens, and no network prompt or error appears. |
+| G3 | **Scale** | At 100% and 150% (reopen EITS after the change, don't use app zoom), at the default size and at the narrowest restored width: contents, headings and body aren't clipped, wide tables wrap without a horizontal page scrollbar, and Back and Close stay visible. |
+| G4 | **Theme** | Dark, Light, and Windows high contrast turned on while the guide is open: the open page follows each change. |
+| G5 | **Keyboard and Narrator** | Tab reaches every link, Back and Close with no focus trap; Enter follows a link; Back and Alt+Left restore the previous section; Esc closes the guide. Narrator reads the contents, the page region, each link's help text and the message after an outside link. |
+| G6 | **Links** | Contents → Routers, the `#ospf` link on Routers and a cross-page anchor work offline. "(not in app)" links open nothing and show a message. With the network re-enabled for this check only, one ↗ link opens the default browser once, at exactly that address, and Tabbing onto a link opens nothing. |
+| G7 | **Unchanged** | Help → Documentation, Tutorials, Start Here and Show tour again behave as before. |
 
 ## 5. Release notes
 
