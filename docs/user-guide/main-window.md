@@ -17,6 +17,13 @@ If the current lab has unsaved changes, any button that replaces it asks first. 
 
 **Help → Start Here**, and the **Start Here** button at the top of the Devices rail, reopen the First Steps lab through that same question. **Labs → First Steps** is the same command. **Grade** stays at the top right, beside the canvas. **Address Plan** stays on the canvas toolbar, on the canvas right-click menu, and on the A key while the canvas has focus.
 
+## Appearance
+**Appearance → Light** and **Appearance → Dark** recolor the workspace. Dark is the default when this PC has no saved choice. The choice is stored in `%LOCALAPPDATA%\EITS\settings.json` and is not written into the lab file, so opening a lab on another PC does not change that PC's theme. From the keyboard, press Alt+A, then L for Light or D for Dark.
+
+The topology canvas, device labels, cables, toolbar, workbench, inspector, menus, grade card, tour, tickets, Lab Builder, Address Plan, and the router, switch, firewall, directory, and Group Policy windows follow the choice. Text in Light is aimed at WCAG AA (4.5:1). Focus, hover, selection, and disabled controls keep a visible treatment in both themes.
+
+These simulated Windows screens keep their own colors and do not follow Appearance yet: the server desktop, Start menu, taskbar, Server Manager, sign-in and access prompts, the Add Roles and Features Wizard, and the PC desktop, taskbar, and sign-in. If Windows high contrast is on, it overrides Appearance until you turn high contrast off. The saved Light or Dark choice is kept.
+
 ## Title line (Layout 0.1.0: top left)
 Lab name, `v0.1.0` and `Unsaved` when there are unsaved changes.
 
