@@ -1,5 +1,7 @@
 # First Steps: observer run sheet
 
+**Status: prepared, not run.** No uncoached First Steps run has been observed with this sheet. Don't record it as run, and copy it to the release record before filling anything in.
+
 One page for the person watching an uncoached First Steps run. It doesn't replace the [uncoached classroom acceptance](uncoached-classroom-acceptance.md) page. Record results in that page's [observer scorecard](uncoached-classroom-acceptance.md#first-steps-observer-scorecard), and any friction in the [friction report](friction-report-template.md). Don't contact or recruit a learner on the project's behalf. The person running the class arranges the session.
 
 ## Before the learner arrives
