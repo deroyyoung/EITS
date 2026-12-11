@@ -271,10 +271,11 @@ public partial class PcWindow : Window
         var leasedAddress=pc.Network.IPv4;var leasedPrefix=pc.Network.Prefix4;var leasedGateway=pc.Network.Gateway4;
         pc.Network.IPv4="192.0.2.10";pc.Network.Prefix4=24;pc.Network.Gateway4="192.0.2.1";
         Click(CancelIpv4);Click(Ipv4Properties);
-        if(WindowsServices.Ipv4Source(lab,pc)!=Ipv4AddressSource.Static||Ipv4Static.IsChecked!=true||Ipv4Automatic.IsChecked==true||
+        if(WindowsServices.Ipv4Source(lab,pc)!=Ipv4AddressSource.Unknown||Ipv4Static.IsChecked==true||Ipv4Automatic.IsChecked==true||
             SettingsAddress.Text!="192.0.2.10"||SettingsMask.Text!=IpMath.IPv4Mask(24)||SettingsGateway.Text!="192.0.2.1"||
-            !SettingsAddress.IsReadOnly||!SettingsMask.IsReadOnly||!SettingsGateway.IsReadOnly)
-            throw new InvalidOperationException("IPv4 properties did not keep a static address read-only.");
+            !SettingsAddress.IsReadOnly||!SettingsMask.IsReadOnly||!SettingsGateway.IsReadOnly||
+            !Ipv4AddressLabel.Text.Contains("read-only",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("An address with no DHCP lease was labeled static or became editable.");
         pc.Network.IPv4="";
         Click(CancelIpv4);Click(Ipv4Properties);
         if(WindowsServices.Ipv4Source(lab,pc)!=Ipv4AddressSource.Unknown||Ipv4Automatic.IsChecked==true||Ipv4Static.IsChecked==true||
