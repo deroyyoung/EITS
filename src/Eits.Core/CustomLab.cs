@@ -3,7 +3,10 @@ using System.Text.Json.Serialization;
 namespace Eits.Core;
 
 // New kinds are appended: the desktop Lab Builder maps its goal-type list to this enum by index.
-public enum GoalKind { ReachIPv4, ReachIPv6, DomainMembership, ResolveName }
+/// <summary>Lab Builder goal kinds. Append only: files store the name, and an older EITS refuses a name it doesn't know.
+/// <see cref="OspfAdjacency"/>, <see cref="ReachIPv4AfterReload"/> and <see cref="OspfPassiveToward"/> are read-only checks
+/// specified in docs/developer/capstone-goal-checks.md.</summary>
+public enum GoalKind { ReachIPv4, ReachIPv6, DomainMembership, ResolveName, OspfAdjacency, ReachIPv4AfterReload, OspfPassiveToward }
 
 /// <summary>Lab Builder authoring steps, in the order the stepper shows them.</summary>
 public enum LabBuilderStep { Brief, Goals, Hints, Review }
@@ -40,7 +43,9 @@ public static class LabBuilder
             var b=lab.Devices.FirstOrDefault(d=>d.Id==g.Target);
             if(a is null || b is null || a.Kind==DeviceKind.Switch || b.Kind==DeviceKind.Switch ||
                 g.Kind==GoalKind.DomainMembership && (a.Kind is not (DeviceKind.Computer or DeviceKind.Server) || b.Kind!=DeviceKind.Server) ||
-                g.Kind==GoalKind.ResolveName && a.Kind is not (DeviceKind.Computer or DeviceKind.Server))
+                g.Kind==GoalKind.ResolveName && a.Kind is not (DeviceKind.Computer or DeviceKind.Server) ||
+                g.Kind==GoalKind.OspfAdjacency && (a.Kind!=DeviceKind.Router || b.Kind!=DeviceKind.Router) ||
+                g.Kind==GoalKind.OspfPassiveToward && (a.Kind!=DeviceKind.Router || b.Kind is not (DeviceKind.Computer or DeviceKind.Server)))
                 throw new InvalidOperationException("Select compatible devices that are still in the topology.");
         }
     }
@@ -68,6 +73,9 @@ public static class LabBuilder
             GoalKind.ReachIPv4=>$"{Name(goal.Source)} reaches {Name(goal.Target)} over IPv4",
             GoalKind.ReachIPv6=>$"{Name(goal.Source)} reaches {Name(goal.Target)} over IPv6",
             GoalKind.ResolveName=>$"{Name(goal.Source)} resolves {goal.Name} to {Name(goal.Target)}",
+            GoalKind.OspfAdjacency=>$"{Name(goal.Source)} has a FULL OSPF neighbor {Name(goal.Target)}",
+            GoalKind.ReachIPv4AfterReload=>$"{Name(goal.Source)} reaches {Name(goal.Target)} over IPv4 after saved configs reload",
+            GoalKind.OspfPassiveToward=>$"{Name(goal.Source)} keeps OSPF passive toward {Name(goal.Target)}",
             _=>$"{Name(goal.Source)} is joined to the domain on {Name(goal.Target)}"
         };
     }
@@ -92,21 +100,58 @@ public static class LabBuilder
             bool pass=false;
             if(g.Kind==GoalKind.ResolveName)
                 pass=a is not null && b is not null && Resolves(lab,net,a,g.Name!,b);
+            else if(g.Kind==GoalKind.OspfPassiveToward)
+                pass=a is not null && b is not null && PassiveToward(lab,net,a,b);
+            else if(g.Kind==GoalKind.ReachIPv4AfterReload)
+                pass=a is not null && b is not null && ReachesAfterReload(lab,a.Id,b.Id);
             else if(a is not null && b is not null && a.Online && b.Online)
             {
-                if(g.Kind==GoalKind.DomainMembership)
+                if(g.Kind==GoalKind.OspfAdjacency)
+                    pass=Adjacent(lab,a,b);
+                else if(g.Kind==GoalKind.DomainMembership)
                     pass=b.Server.Directory is {} domain && a.Domain.Equals(domain.Name,StringComparison.OrdinalIgnoreCase) &&
                         domain.Computers.Any(d=>d.Id==a.Id);
                 else
-                {
-                    bool ipv6=g.Kind==GoalKind.ReachIPv6;
-                    pass=net.Interfaces(b).Select(i=>i.Address.Ip(ipv6)).Where(ip=>IpMath.Parse(ip,out _)).
-                         Any(ip=>net.Send(a,ip) is {Success:true} reply && reply.ResponderId==b.Id);
-                }
+                    pass=Reaches(net,a,b,g.Kind==GoalKind.ReachIPv6);
             }
             return new GradeItem(Describe(lab,g),pass);
         }).ToArray();
     }
+    static bool Reaches(NetworkEngine net,Device a,Device b,bool ipv6) =>
+        net.Interfaces(b).Select(i=>i.Address.Ip(ipv6)).Where(ip=>IpMath.Parse(ip,out _)).
+            Any(ip=>net.Send(a,ip) is {Success:true} reply && reply.ResponderId==b.Id);
+
+    /// <summary>The source router has a FULL OSPF neighbor whose router is the target. The simulator lists only FULL
+    /// adjacencies (see <see cref="Ospf"/>), and a neighbor on another router doesn't count.</summary>
+    static bool Adjacent(LabState lab,Device source,Device target) =>
+        source.Kind==DeviceKind.Router && target.Kind==DeviceKind.Router &&
+        new Ospf(lab).For(source).Neighbors.Any(n=>n.Remote.Router.Id==target.Id);
+
+    /// <summary>The source router runs OSPF, and every OSPF interface on a subnet holding one of the target host's IPv4
+    /// addresses is passive (and there is at least one). The host need not be online: this reads the router's design.</summary>
+    static bool PassiveToward(LabState lab,NetworkEngine net,Device router,Device host)
+    {
+        if(router.Kind!=DeviceKind.Router || !router.Online || host.Kind is not (DeviceKind.Computer or DeviceKind.Server))return false;
+        var status=new Ospf(lab).For(router);
+        if(!status.Configured)return false;
+        var addresses=net.Adapters(host).Select(i=>IpMath.Parse(i.Address.IPv4,out var ip)?ip:null)
+            .OfType<System.Net.IPAddress>().Where(ip=>ip.AddressFamily==System.Net.Sockets.AddressFamily.InterNetwork).ToArray();
+        var toward=status.Interfaces.Where(i=>addresses.Any(ip=>IpMath.Cidr(i.Network,out var n,out var bits)&&IpMath.Matches(ip,n,bits))).ToArray();
+        return toward.Length>0 && toward.All(i=>i.Passive);
+    }
+
+    /// <summary>On a copy of the lab, every device with a saved startup-config reloads it, then the IPv4 reachability check
+    /// runs. A device that was never saved keeps its running state. The open lab is never changed.</summary>
+    static bool ReachesAfterReload(LabState lab,Guid source,Guid target)
+    {
+        var copy=Persistence.Decode(Persistence.Encode(lab));
+        foreach(var d in copy.Devices.Where(d=>d.StartupConfig is not null).ToArray())
+            new StartupConfiguration(copy,d).Reload();
+        var a=copy.Devices.FirstOrDefault(d=>d.Id==source);
+        var b=copy.Devices.FirstOrDefault(d=>d.Id==target);
+        return a is not null && b is not null && a.Online && b.Online && Reaches(new NetworkEngine(copy),a,b,false);
+    }
+
     /// <summary>True when the client's simulated DNS lookup returns at least one record for the name and every record points at
     /// an address configured on the target (any adapter, including down ports). The target need not be online: a DNS answer
     /// does not involve it. Lookup failures (no DNS server, unreachable server, no record) are a TODO, never an exception.</summary>
