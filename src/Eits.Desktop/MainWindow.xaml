@@ -176,8 +176,11 @@
         </DockPanel>
       </Border>
       <Grid Grid.Column="1">
-        <!-- Give the canvas most of the available height, even on a short high-DPI display. -->
-        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="0.38*" MinHeight="120"/></Grid.RowDefinitions>
+        <!-- The canvas row takes the leftover height. On a short window the wrapped toolbar
+             already uses most of that row, so the workbench yields down to a tab strip plus a
+             scrollable strip (72) instead of holding 120. That keeps the canvas viewport at
+             least 100 DIP at 730×470. The workbench tabs stay visible and their pages scroll. -->
+        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="0.38*" MinHeight="72"/></Grid.RowDefinitions>
         <Grid x:Name="CanvasHost">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel Grid.Row="0" Background="{DynamicResource CanvasFill}">
