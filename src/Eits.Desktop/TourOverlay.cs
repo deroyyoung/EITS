@@ -62,12 +62,16 @@ public sealed class TourOverlay : Grid
         Panel.SetZIndex(this, 1000);
         AutomationProperties.SetName(this, "Guided tour");
 
-        Brush Res(string key) => (Brush)host.FindResource(key);
+        void Bind(FrameworkElement element, DependencyProperty property, string key) => element.SetResourceReference(property, key);
         dim.Fill = new SolidColorBrush(Color.FromArgb(0xBD, 4, 7, 12));
-        ring.BorderBrush = Res("Accent");
+        Bind(ring, Border.BorderBrushProperty, "Accent");
         ring.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Color.FromRgb(0x73,0xDD,0xCF), BlurRadius = 18, ShadowDepth = 0, Opacity = .45 };
-        card.Background = Res("Raised"); card.BorderBrush = Res("Accent");
-        stepLabel.Foreground = Res("Accent"); title.Foreground = Brushes.White; body.Foreground = Res("Text"); keys.Foreground = Res("Muted");
+        Bind(card, Border.BackgroundProperty, "Raised");
+        Bind(card, Border.BorderBrushProperty, "Accent");
+        Bind(stepLabel, TextBlock.ForegroundProperty, "Accent");
+        Bind(title, TextBlock.ForegroundProperty, "Text");
+        Bind(body, TextBlock.ForegroundProperty, "Text");
+        Bind(keys, TextBlock.ForegroundProperty, "Muted");
         next.Style = (Style)host.FindResource("Primary");
         back.Click += (_,_) => Back();
         next.Click += (_,_) => Next();

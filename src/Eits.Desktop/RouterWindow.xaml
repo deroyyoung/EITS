@@ -3,12 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Router workspace" Width="670" Height="510" MinWidth="430" MinHeight="350"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}">
+        Background="{DynamicResource WorkspaceBlue}" Foreground="{DynamicResource Text}">
   <Grid Margin="16">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <Grid Margin="0,0,0,11">
       <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-      <Border Background="{StaticResource Raised}" CornerRadius="8" Width="48" Height="44" Margin="0,0,12,0">
+      <Border Background="{DynamicResource Raised}" CornerRadius="8" Width="48" Height="44" Margin="0,0,12,0">
         <Image Source="{StaticResource DeviceIconRouter}" Width="30" Height="30"/>
       </Border>
       <StackPanel Grid.Column="1">
@@ -41,7 +41,7 @@
           <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBox x:Name="Transcript" FontFamily="Consolas" FontSize="13" IsReadOnly="True" TextWrapping="NoWrap"
                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Router console output"/>
-          <TextBlock Grid.Row="1" x:Name="Prompt" FontFamily="Consolas" Foreground="{StaticResource Accent}" Margin="0,8,0,4" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Grid.Row="1" x:Name="Prompt" FontFamily="Consolas" Foreground="{DynamicResource Accent}" Margin="0,8,0,4" TextTrimming="CharacterEllipsis"/>
           <DockPanel Grid.Row="2">
             <Button DockPanel.Dock="Right" Content="Help" Click="HelpClick" Margin="6,0,0,0"/>
             <Button x:Name="RunButton" DockPanel.Dock="Right" Content="Run" Click="RunClick" Margin="6,0,0,0" Style="{StaticResource Primary}"/>
@@ -54,13 +54,13 @@
           <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,9"
                      Text="IPv4 and IPv6 connected, static, and gateway routes. Eligible means the next hop is on-link, not that it replied."/>
           <DataGrid x:Name="RouteGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
-                    CanUserAddRows="False" Background="{StaticResource Panel}" RowBackground="{StaticResource Bg}"
-                    AlternatingRowBackground="{StaticResource Raised}" Foreground="{StaticResource Text}"
+                    CanUserAddRows="False" Background="{DynamicResource Panel}" RowBackground="{DynamicResource Bg}"
+                    AlternatingRowBackground="{DynamicResource Raised}" Foreground="{DynamicResource Text}"
                     GridLinesVisibility="None" AutomationProperties.Name="Router routing table">
             <DataGrid.ColumnHeaderStyle>
               <Style TargetType="DataGridColumnHeader">
-                <Setter Property="Background" Value="{StaticResource Raised}"/>
-                <Setter Property="Foreground" Value="{StaticResource Text}"/>
+                <Setter Property="Background" Value="{DynamicResource Raised}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Text}"/>
                 <Setter Property="Padding" Value="6,4"/>
               </Style>
             </DataGrid.ColumnHeaderStyle>

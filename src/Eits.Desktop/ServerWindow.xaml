@@ -3,14 +3,20 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Server desktop" Width="860" Height="620" MinWidth="470" MinHeight="390"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Background="{StaticResource Bg}" Foreground="{StaticResource Text}">
+        Background="#0C111B" Foreground="#E6EFFA">
   <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- Simulated desktop, Start, taskbar and Server Manager stay on the dark palette. -->
+        <ResourceDictionary Source="Themes/Dark.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
     <Style x:Key="TaskButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Foreground" Value="#E6EFFA"/>
       <Setter Property="Background" Value="#132C52"/><Setter Property="BorderBrush" Value="#315584"/>
       <Setter Property="Padding" Value="8,6"/><Setter Property="Margin" Value="0,0,6,0"/>
     </Style>
     <Style x:Key="DesktopTile" TargetType="Border">
-      <Setter Property="Background" Value="{StaticResource Raised}"/><Setter Property="CornerRadius" Value="6"/>
+      <Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="CornerRadius" Value="6"/>
       <Setter Property="Padding" Value="12,9"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Width" Value="182"/>
     </Style>
     <!-- Light Windows Server Manager chrome, local to this window so the shared theme dictionary stays untouched. -->
@@ -45,6 +51,7 @@
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Foreground" Value="{StaticResource SmInk}"/>
     </Style>
+    </ResourceDictionary>
   </Window.Resources>
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -237,14 +244,14 @@
               <Button x:Name="NewHost" DockPanel.Dock="Right" Content="New Host..." Click="NewHostClick" AutomationProperties.Name="New Host"/>
               <StackPanel>
                 <TextBlock Text="DNS Manager" FontSize="17" FontWeight="SemiBold"/>
-                <TextBlock x:Name="DnsStatus" TextWrapping="Wrap" Foreground="{StaticResource Muted}"/>
+                <TextBlock x:Name="DnsStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
               </StackPanel>
             </DockPanel>
             <Button x:Name="EnableDns" DockPanel.Dock="Bottom" Content="Enable DNS" Click="EnableDnsClick" HorizontalAlignment="Left" Margin="0,8,0,0"/>
             <TextBox x:Name="DnsRecords" IsReadOnly="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
                      AutomationProperties.Name="DNS records"/>
           </DockPanel>
-          <Border x:Name="NewHostDialog" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16"
+          <Border x:Name="NewHostDialog" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="16"
                   Width="360" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center"
                   AutomationProperties.Name="New Host" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="NewHostKey">
             <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
@@ -257,7 +264,7 @@
               </ComboBox>
               <TextBlock Text="IP address"/>
               <TextBox x:Name="RecordAddress" AutomationProperties.Name="New DNS record address" MaxLength="45" Margin="0,4,0,7"/>
-              <TextBlock x:Name="NewHostFeedback" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Foreground="{StaticResource Accent}" Margin="0,0,0,8"/>
+              <TextBlock x:Name="NewHostFeedback" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,0,0,8"/>
               <DockPanel>
                 <Button x:Name="AddRecord" DockPanel.Dock="Right" Content="Add Host" Click="AddRecordClick" Style="{StaticResource Primary}" AutomationProperties.Name="Add host record"/>
                 <Button x:Name="CancelNewHost" Content="Cancel" Click="NewHostCancelClick" HorizontalAlignment="Left"/>
@@ -303,7 +310,7 @@
               <Button x:Name="OpenPermissionDialog" Content="Permissions..." Click="OpenPermissionDialogClick" AutomationProperties.Name="Share and NTFS permissions"/>
             </WrapPanel>
           </StackPanel>
-          <Border x:Name="ShareDialog" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16"
+          <Border x:Name="ShareDialog" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="16"
                   MaxWidth="380" HorizontalAlignment="Center" VerticalAlignment="Center"
                   PreviewKeyDown="ShareDialogKey" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="New share">
             <StackPanel>
@@ -317,18 +324,18 @@
               </DockPanel>
             </StackPanel>
           </Border>
-          <Border x:Name="PermissionDialog" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16"
+          <Border x:Name="PermissionDialog" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="16"
                   MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center"
                   PreviewKeyDown="ShareDialogKey" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Share and NTFS permissions">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel>
                 <TextBlock Text="Share and NTFS permissions" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                <TextBlock Text="Read has to be allowed on both lists before a client can open the share." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{StaticResource Muted}"/>
+                <TextBlock Text="Read has to be allowed on both lists before a client can open the share." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{DynamicResource Muted}"/>
                 <TextBlock Text="Share"/>
                 <ComboBox x:Name="PermissionShare" Margin="0,4,0,6" AutomationProperties.Name="Share to edit"/>
                 <TextBlock Text="User or group"/>
                 <TextBox x:Name="SharePrincipal" MaxLength="64" Margin="0,4,0,6" AutomationProperties.Name="Share user or group"/>
-                <CheckBox x:Name="AllowRead" IsChecked="True" Content="Allow Read (clear to deny)" Foreground="{StaticResource Text}" Margin="0,3,0,8"/>
+                <CheckBox x:Name="AllowRead" IsChecked="True" Content="Allow Read (clear to deny)" Foreground="{DynamicResource Text}" Margin="0,3,0,8"/>
                 <WrapPanel>
                   <Button x:Name="SaveShareRead" Content="Set Share permission" Click="SaveShareReadClick" Margin="0,0,8,0"/>
                   <Button x:Name="SaveNtfsRead" Content="Set NTFS permission" Click="SaveNtfsReadClick"/>
@@ -370,7 +377,7 @@
           <DockPanel Grid.Row="2" Margin="0,8,0,0">
             <Button DockPanel.Dock="Right" Content="Help" Click="HelpClick" Margin="6,0,0,0"/>
             <Button DockPanel.Dock="Right" x:Name="RunButton" Content="Run" Click="RunClick" Margin="6,0,0,0" Style="{StaticResource Primary}"/>
-            <TextBlock DockPanel.Dock="Left" x:Name="Prompt" FontFamily="Consolas" Foreground="{StaticResource Accent}"
+            <TextBlock DockPanel.Dock="Left" x:Name="Prompt" FontFamily="Consolas" Foreground="{DynamicResource Accent}"
                        MaxWidth="140" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
             <TextBox x:Name="Command" MaxLength="1024" PreviewKeyDown="CommandKey" FontFamily="Consolas" AutomationProperties.Name="Server console command"
                      AutomationProperties.HelpText="Use Up and Down to recall commands. Credential commands are not kept."/>
@@ -404,7 +411,7 @@
               <AccessText Text="_Start"/>
             </StackPanel>
             <Button.ContextMenu>
-              <ContextMenu x:Name="StartMenu" Placement="Top" Background="#142B4C" Foreground="{StaticResource Text}" BorderBrush="#315584">
+              <ContextMenu x:Name="StartMenu" Placement="Top" Background="#142B4C" Foreground="{DynamicResource Text}" BorderBrush="#315584">
                 <!-- The system template paints a separate light icon gutter. Keep the entire launcher dark. -->
                 <ContextMenu.Template>
                   <ControlTemplate TargetType="{x:Type ContextMenu}">
@@ -440,15 +447,15 @@
         <Button DockPanel.Dock="Right" Content="Close" IsCancel="True" Style="{StaticResource TaskButton}" Margin="0"/>
       </DockPanel>
     </Border>
-    <Border x:Name="ServerLock" Grid.RowSpan="4" Background="{StaticResource WorkspaceBlue}">
+    <Border x:Name="ServerLock" Grid.RowSpan="4" Background="{DynamicResource WorkspaceBlue}">
       <Grid>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto"/>
           <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
-        <Border Grid.Row="0" Background="{StaticResource Panel}" Padding="12,8">
+        <Border Grid.Row="0" Background="{DynamicResource Panel}" Padding="12,8">
           <DockPanel>
-            <TextBlock VerticalAlignment="Center" Foreground="{StaticResource Text}" Text="Windows Server 2022 (simulated)"/>
+            <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource Text}" Text="Windows Server 2022 (simulated)"/>
             <Button x:Name="SendSecureAttention" DockPanel.Dock="Right" Content="Send Ctrl+Alt+Del"
                     Click="SendSecureAttentionClick" ToolTip="Simulation only. This does not press Ctrl+Alt+Del on your computer."
                     AutomationProperties.Name="Send Ctrl+Alt+Del"/>
@@ -456,23 +463,23 @@
         </Border>
         <StackPanel x:Name="LockPrompt" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
           <TextBlock Text="Locked" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-          <TextBlock TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0" Foreground="{StaticResource Muted}"
+          <TextBlock TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0" Foreground="{DynamicResource Muted}"
                      Text="This simulated server is locked. Send Ctrl+Alt+Del is a button in EITS. It does not send that shortcut to Windows."/>
         </StackPanel>
         <Grid x:Name="ServerSignIn" Grid.Row="1" Visibility="Collapsed" Margin="24">
           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360">
             <TextBlock Text="Other user" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="ServerSignInHint" Margin="0,8,0,16" Foreground="{StaticResource Muted}" TextWrapping="Wrap" TextAlignment="Center"
+            <TextBlock x:Name="ServerSignInHint" Margin="0,8,0,16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center"
                        Text="Sign in with .\Administrator, the server name, a domain name, or a user@domain name. This is simulated."/>
-            <TextBlock Text="User name" Foreground="{StaticResource Muted}"/>
+            <TextBlock Text="User name" Foreground="{DynamicResource Muted}"/>
             <TextBox x:Name="ServerUser" Margin="0,4,0,10" TextChanged="ServerUserChanged" AutomationProperties.Name="Server user name"/>
-            <TextBlock Text="Password" Foreground="{StaticResource Muted}"/>
-            <PasswordBox x:Name="ServerPassword" Margin="0,4,0,8" Background="{StaticResource Raised}" Foreground="{StaticResource Text}"
-                         BorderBrush="{StaticResource Stroke}" AutomationProperties.Name="Server password"/>
-            <TextBlock x:Name="ServerSignInTo" Margin="0,0,0,12" Foreground="{StaticResource Accent}" Text="Sign in to: "/>
+            <TextBlock Text="Password" Foreground="{DynamicResource Muted}"/>
+            <PasswordBox x:Name="ServerPassword" Margin="0,4,0,8" Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}"
+                         BorderBrush="{DynamicResource Stroke}" AutomationProperties.Name="Server password"/>
+            <TextBlock x:Name="ServerSignInTo" Margin="0,0,0,12" Foreground="{DynamicResource Accent}" Text="Sign in to: "/>
             <Button x:Name="ServerSignInButton" Content="Sign in" Click="ServerSignInClick" HorizontalAlignment="Stretch"
                     AutomationProperties.Name="Sign in to the simulated server"/>
-            <TextBlock x:Name="ServerSignInError" Margin="0,10,0,0" Foreground="{StaticResource Accent}" TextWrapping="Wrap"
+            <TextBlock x:Name="ServerSignInError" Margin="0,10,0,0" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"
                        AutomationProperties.LiveSetting="Assertive"/>
           </StackPanel>
           <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Left">
@@ -484,14 +491,14 @@
         </Grid>
       </Grid>
     </Border>
-    <Border x:Name="UacPrompt" Grid.RowSpan="4" Visibility="Collapsed" Background="{StaticResource WorkspaceBlue}">
-      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="20"
+    <Border x:Name="UacPrompt" Grid.RowSpan="4" Visibility="Collapsed" Background="{DynamicResource WorkspaceBlue}">
+      <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="20"
               MaxWidth="440" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel>
           <TextBlock Text="User Account Control" FontSize="18" FontWeight="SemiBold"/>
           <TextBlock TextWrapping="Wrap" Margin="0,8,0,4" Text="Do you want to allow this app to make changes to this simulated server?"/>
           <TextBlock x:Name="UacProgram" FontWeight="SemiBold" Margin="0,0,0,8"/>
-          <TextBlock x:Name="UacNotice" TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,12"
+          <TextBlock x:Name="UacNotice" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,12"
                      Text="Simulation only. This does not change your real computer or ask Windows for permission. No leaves the lab as it was."/>
           <StackPanel x:Name="UacConsent" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="UacYes" Content="Yes" Margin="0,0,8,0" Click="UacYesClick" AutomationProperties.Name="Allow simulated change"/>
@@ -500,24 +507,24 @@
           <StackPanel x:Name="UacCredentials" Visibility="Collapsed">
             <TextBlock Text="An administrator password is required. The signed-in account stays the same." TextWrapping="Wrap" Margin="0,0,0,8"/>
             <TextBox x:Name="UacUser" Margin="0,0,0,6" AutomationProperties.Name="Administrator user name"/>
-            <PasswordBox x:Name="UacPassword" Margin="0,0,0,8" Background="{StaticResource Raised}" Foreground="{StaticResource Text}"
-                         BorderBrush="{StaticResource Stroke}" AutomationProperties.Name="Administrator password"/>
+            <PasswordBox x:Name="UacPassword" Margin="0,0,0,8" Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}"
+                         BorderBrush="{DynamicResource Stroke}" AutomationProperties.Name="Administrator password"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
               <Button x:Name="UacSubmit" Content="Yes" Margin="0,0,8,0" Click="UacSubmitClick" AutomationProperties.Name="Submit administrator credentials"/>
               <Button Content="No" Click="UacNoClick"/>
             </StackPanel>
-            <TextBlock x:Name="UacError" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource Accent}"/>
+            <TextBlock x:Name="UacError" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Accent}"/>
           </StackPanel>
         </StackPanel>
       </Border>
     </Border>
-    <Border x:Name="AccessDenied" Grid.RowSpan="4" Visibility="Collapsed" Background="{StaticResource WorkspaceBlue}">
-      <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="20"
+    <Border x:Name="AccessDenied" Grid.RowSpan="4" Visibility="Collapsed" Background="{DynamicResource WorkspaceBlue}">
+      <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="20"
               MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel>
           <TextBlock x:Name="AccessDeniedTitle" Text="Access is denied" FontSize="18" FontWeight="SemiBold"/>
           <TextBlock x:Name="AccessDeniedDetail" TextWrapping="Wrap" Margin="0,8,0,8"/>
-          <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,12"
+          <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,12"
                      Text="Simulation only. This MMC action was refused, and the lab was not changed. The server console uses the same check."/>
           <Button x:Name="AccessDeniedClose" Content="OK" HorizontalAlignment="Right" Click="AccessDeniedCloseClick"
                   AutomationProperties.Name="Close access denied"/>
