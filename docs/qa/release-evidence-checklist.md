@@ -83,7 +83,7 @@ The pre-checks on the uncoached page show that the First Steps text matches `mai
 
 | # | Check | Passes when |
 | --- | --- | --- |
-| G1 | **Installed smoke** | `scripts/Verify-Windows.ps1 -SetupPath <E7 installer>` passes. It runs `EITS.exe --smoke` from the installed folder, which covers the guide's rendering, link counts, link clicks and live theme brushes. |
+| G1 | **Installed smoke** | `scripts/Verify-Windows.ps1 -SetupPath <E7 installer>` passes. It runs `EITS.exe --smoke` from the installed folder, which covers the guide's rendering, link counts, link clicks and live theme brushes, then **uninstalls EITS**. |
 | G2 | **Offline open** | Offline (see below), Help → User Guide (Alt, H, U) shows 15 contents entries (Contents and 14 chapters), every chapter opens, and no network prompt or error appears. |
 | G3 | **Scale** | At 100% and 150% (reopen EITS after the change, don't use app zoom), at the default size and at the narrowest restored width: contents, headings and body aren't clipped, wide tables wrap without a horizontal page scrollbar, and Back and Close stay visible. |
 | G4 | **Theme and high contrast** | The guide is modal, so choose **Appearance → Dark** before opening it. With the guide open, turn Windows high contrast on, then off: the open page follows both changes. Close the guide, choose **Appearance → Light**, and repeat. |
@@ -91,6 +91,8 @@ The pre-checks on the uncoached page show that the First Steps text matches `mai
 | G6 | **Offline links** | Offline (see below): Contents → Routers, the `#ospf` link on Routers and a cross-page anchor work, Tabbing onto a link opens nothing, and "(not in app)" links open nothing and show a message. |
 | G7 | **External link** | Online, as a separate check after G2–G6: one ↗ link opens the default browser once, at exactly that address. |
 | G8 | **Unchanged** | Help → Documentation, Tutorials, Start Here and Show tour again behave as before. |
+
+**After G1**, EITS is no longer installed. For G2–G8, reinstall the same E7 installer, after checking its SHA-256 again, into a clean test profile. Don't assume G1 left it installed.
 
 **Offline** means a VM reached through its console, or another safe isolation with no network path. Don't disable the adapter that carries a remote (RDP) session to the test machine. Keep G7 online and separate from the offline rows.
 
