@@ -15,7 +15,7 @@ The main window has seven areas. Controls are listed by label; *Layout 0.1.0* gi
 
 If the current lab has unsaved changes, any button that replaces it asks first. Save your work first, or choose **No** to stay in your lab. Closing the window asks the same.
 
-**Help → Start Here**, and the **Start Here** button at the top of the Devices rail, reopen the First Steps lab through that same question. **Labs → First Steps** is the same command. **Grade** stays at the top right, beside the canvas. **Address Plan** stays on the canvas toolbar, on the canvas right-click menu, and on the A key while the canvas has focus.
+**Help → Start Here**, and the **Start Here** button at the top of the Devices rail, reopen the First Steps lab through that same question. **Labs → First Steps** is the same command. **Help → User Guide** opens this guide inside EITS, offline; **Help → Documentation** and **Help → Tutorials** are unchanged. **Grade** stays at the top right, beside the canvas. **Address Plan** stays on the canvas toolbar, on the canvas right-click menu, and on the A key while the canvas has focus.
 
 ## Appearance
 **Appearance → Light** and **Appearance → Dark** recolor the workspace. Dark is the default when this PC has no saved choice. The choice is stored in `%LOCALAPPDATA%\EITS\settings.json` and is not written into the lab file, so opening a lab on another PC does not change that PC's theme. From the keyboard, press Alt+A, then L for Light or D for Dark.

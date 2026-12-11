@@ -129,6 +129,8 @@
               <Separator/>
               <MenuItem Header="_Documentation" InputGestureText="F1" Click="StudyDocumentationClick"/>
               <MenuItem Header="_Tutorials" Click="StudyTutorialsClick"/>
+              <MenuItem x:Name="UserGuideMenuItem" Header="_User Guide" Click="UserGuideClick"
+                        ToolTip="The full EITS user guide, bundled with the app and readable offline."/>
               <Separator/>
               <!-- Hook for the first-run tour (branch tofu/first-run-tour). See MainWindow.TourHook.cs. -->
               <MenuItem x:Name="ShowTourMenuItem" Header="Show _tour again" Click="ShowTourClick"/>

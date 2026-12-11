@@ -250,6 +250,14 @@ public partial class MainWindow : Window
 
     void StudyDocumentationClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Documentation);
     void StudyTutorialsClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Tutorials);
+    void UserGuideClick(object sender,RoutedEventArgs e)
+    {
+        var window=new UserGuideWindow{Owner=this};
+        var area=SystemParameters.WorkArea;
+        window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,area.Width-28));
+        window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,area.Height-28));
+        window.ShowDialog();
+    }
     void OpenStudy(StudySection section)
     {
         var window=new StudyWindow(section){Owner=this};
@@ -1209,6 +1217,11 @@ public partial class MainWindow : Window
             tutorials.Smoke("OSPF NAT tracert","Small-office routing: repair a link and verify static NAT",false);
         }
         finally { tutorials.Close(); }
+        if(UserGuideMenuItem.Parent!=HelpMenu || HelpMenu.Items.IndexOf(UserGuideMenuItem)<0)
+            throw new InvalidOperationException("Help → User Guide is missing.");
+        var guide=new UserGuideWindow();
+        try { guide.Smoke(); }
+        finally { guide.Close(); }
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);
         try { tickets.Smoke(); }

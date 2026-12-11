@@ -199,7 +199,10 @@ var tests = new (string Name,Action Test)[] {
     ("console does not invoke shell or echo credentials",ShellSafety),
     ("event log retention and grade is read-only",Events),
     ("pinned signed update manifest and SHA-256 verify exact installer bytes",UpdateManifestVerification),
-    ("upgrade notice requires confirmed newer version and signed release notes",UpdateNoticePolicy)
+    ("upgrade notice requires confirmed newer version and signed release notes",UpdateNoticePolicy),
+    ("user guide bundles every docs/user-guide chapter in contents order",UserGuideCoverage),
+    ("user guide links and anchors resolve inside the bundle or are flagged",UserGuideLinks),
+    ("user guide keeps code, tables, lists and emphasis without raw Markdown",UserGuideRendering)
 };
 int failed=0;
 foreach(var test in tests)
@@ -8028,6 +8031,94 @@ static void WorkspaceMinimizeStatus()
     T(!WorkspaceMinimize.Status(pc).Contains("where you left it",StringComparison.Ordinal));
 }
 
+static void UserGuideCoverage()
+{
+    var folder=RepoFile(Path.Combine("docs","user-guide"));
+    var onDisk=Directory.GetFiles(folder,"*.md").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
+    T(onDisk.Length>=15,$"Expected the guide chapters on disk; found {onDisk.Length}.");
+    Eq(string.Join(",",onDisk),string.Join(",",UserGuide.EmbeddedFiles()));
+    var chapters=UserGuide.Chapters;
+    Eq(UserGuide.IndexFile,chapters[0].File);
+    Eq(onDisk.Length,chapters.Count);
+    // Every chapter is reachable from the contents page, in the order it lists them.
+    var listed=chapters[0].Blocks.SelectMany(GuideMarkdown.Links).Select(l=>UserGuide.Resolve(UserGuide.IndexFile,l))
+        .Where(l=>l.Kind==GuideLinkKind.Chapter&&l.File!=UserGuide.IndexFile).Select(l=>l.File).Distinct().ToArray();
+    Eq(string.Join(",",listed),string.Join(",",chapters.Skip(1).Select(c=>c.File)));
+    foreach(var chapter in chapters)
+    {
+        T(chapter.Title.Length>0&&!chapter.Title.Contains('#'),$"{chapter.File} needs a title.");
+        Eq(File.ReadAllText(Path.Combine(folder,chapter.File)).Replace("\r\n","\n").Length>0,true);
+    }
+    // The embedded text is the file on disk, not a copy.
+    var main=GuideMarkdown.Parse("x.md",File.ReadAllText(Path.Combine(folder,"main-window.md")));
+    Eq(main.Blocks.Count,UserGuide.Find("main-window.md")!.Blocks.Count);
+}
+static void UserGuideLinks()
+{
+    int chapterLinks=0,external=0,outside=0;
+    foreach(var chapter in UserGuide.Chapters)
+    foreach(var target in chapter.Blocks.SelectMany(GuideMarkdown.Links))
+    {
+        var link=UserGuide.Resolve(chapter.File,target);
+        switch(link.Kind)
+        {
+            case GuideLinkKind.Chapter:
+                var to=UserGuide.Find(link.File);
+                T(to is not null,$"{chapter.File}: {target} names a page that is not bundled.");
+                T(to!.HasAnchor(link.Anchor),$"{chapter.File}: {target} names a heading that does not exist.");
+                chapterLinks++;break;
+            case GuideLinkKind.External:
+                T(link.Address.StartsWith("https://",StringComparison.Ordinal),$"{chapter.File}: {target} is not https.");
+                external++;break;
+            case GuideLinkKind.OutsideGuide:
+                T(File.Exists(RepoFile(link.Address.Replace('/',Path.DirectorySeparatorChar))),$"{chapter.File}: {target} leads to a missing file {link.Address}.");
+                T(UserGuide.OutsideMessage(link).Contains(link.Address,StringComparison.Ordinal));
+                outside++;break;
+            default: throw new Exception($"{chapter.File}: {target} cannot be followed.");
+        }
+    }
+    T(chapterLinks>20&&external>0&&outside>0,$"Expected every link kind; got {chapterLinks}/{external}/{outside}.");
+    // Same-page, cross-page with anchor, outside and unsafe links.
+    var same=UserGuide.Resolve("routers.md","#ospf");Eq(GuideLinkKind.Chapter,same.Kind);Eq("routers.md",same.File);Eq("ospf",same.Anchor);
+    var cross=UserGuide.Resolve("glossary.md","routers.md#static-nat");Eq("routers.md",cross.File);Eq("static-nat",cross.Anchor);
+    var tutorial=UserGuide.Resolve("limitations.md","../tutorials/00-getting-started.md");
+    Eq(GuideLinkKind.OutsideGuide,tutorial.Kind);Eq("docs/tutorials/00-getting-started.md",tutorial.Address);
+    T(UserGuide.OutsideMessage(tutorial).Contains("Help → Tutorials"));
+    Eq(GuideLinkKind.OutsideGuide,UserGuide.Resolve("limitations.md","../PROGRESS.md").Kind);
+    foreach(var unsafeLink in new[]{"http://example.com","file:///C:/Windows","javascript:alert(1)","mailto:a@b.c","//host/share",""})
+        T(UserGuide.Resolve("routers.md",unsafeLink).Kind is GuideLinkKind.Broken or GuideLinkKind.OutsideGuide&&UserGuide.Resolve("routers.md",unsafeLink).Kind!=GuideLinkKind.External,$"{unsafeLink} must not open.");
+    // Duplicate headings get GitHub's -1 suffix.
+    var dup=GuideMarkdown.Parse("d.md","# T\n## Notes\n## Notes\n");
+    Eq("notes-1",dup.Blocks.OfType<GuideHeading>().Last().Anchor);
+}
+static void UserGuideRendering()
+{
+    var all=UserGuide.Chapters.SelectMany(c=>c.Blocks).ToList();
+    var fences=Directory.GetFiles(RepoFile(Path.Combine("docs","user-guide")),"*.md").SelectMany(File.ReadLines).Count(l=>l.TrimStart().StartsWith("```",StringComparison.Ordinal));
+    T(fences>0);Eq(fences/2,all.OfType<GuideCode>().Count());
+    T(all.OfType<GuideTable>().Any(),"Expected tables.");
+    T(all.OfType<GuideQuote>().Any(),"Expected block quotes.");
+    T(all.OfType<GuideList>().Any(l=>l.Ordered)&&all.OfType<GuideList>().Any(l=>l.Items.Any(i=>i.Depth>0)),"Expected numbered and nested lists.");
+    // An escaped pipe stays inside its cell, as text.
+    var table=GuideMarkdown.Parse("t.md","| A | B |\n|---|---|\n| `x \\| y` | one \\| two |\n").Blocks.OfType<GuideTable>().Single();
+    Eq(2,table.Rows[0].Count);Eq("x | y",GuideMarkdown.Plain(table.Rows[0][0]));Eq("one | two",GuideMarkdown.Plain(table.Rows[0][1]));
+    // No raw Markdown markers survive outside code.
+    foreach(var chapter in UserGuide.Chapters)
+    foreach(var block in chapter.Blocks)
+    {
+        IEnumerable<IReadOnlyList<GuideInline>> texts=block switch{
+            GuideHeading h=>[h.Text],GuideParagraph p=>[p.Text],GuideQuote q=>[q.Text],
+            GuideList l=>l.Items.Select(i=>i.Text),GuideTable t=>t.Header.Concat(t.Rows.SelectMany(r=>r)),_=>[]};
+        foreach(var run in texts.SelectMany(x=>x).Where(r=>r.Style!=GuideStyle.Code))
+            T(!run.Text.Contains("**")&&!run.Text.Contains("](")&&!run.Text.Contains('`'),$"{chapter.File}: raw Markdown in \"{run.Text}\".");
+    }
+    var inline=GuideMarkdown.Inline("Use **bold `code`**, *italic*, snake_case and [a link](routers.md#ospf).");
+    T(inline.Any(r=>r.Style==GuideStyle.Bold&&r.Text=="bold "));T(inline.Any(r=>r.Style==GuideStyle.Code&&r.Text=="code"));
+    T(inline.Any(r=>r.Style==GuideStyle.Italic&&r.Text=="italic"));T(inline.Any(r=>r.Text.Contains("snake_case")));
+    T(inline.Any(r=>r.Link=="routers.md#ospf"&&r.Text=="a link"));
+    Reject(()=>GuideMarkdown.Parse("bad.md","# T\n```\nopen fence\n"));
+}
+
 sealed class FakeTime : TimeProvider
 {
     long ticks;
@@ -8035,3 +8126,4 @@ sealed class FakeTime : TimeProvider
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     public void Advance(TimeSpan by) => ticks += by.Ticks;
 }
+
