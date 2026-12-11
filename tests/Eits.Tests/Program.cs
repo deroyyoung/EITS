@@ -135,6 +135,8 @@ var tests = new (string Name,Action Test)[] {
     ("router ACLs and static NAT follow IOS order: inbound before outside-to-inside NAT, outbound after inside-to-outside NAT",RouterAclNatOrder),
     ("shared product version: Core and tests use the versions declared in Directory.Build.props",SharedProductVersion),
     ("DNS-result goal: correct name and wrong IP, unreachable DNS, save/reopen, validation and older labs unchanged",DnsResultGoal),
+    ("capstone goal checks: FULL adjacency with the expected peer, reach after reload on a copy, passive toward a LAN",CapstoneGoalChecks),
+    ("capstone goal kinds: older labs re-save byte-identical, numbers are stable, and unknown kinds are refused",CapstoneGoalCompatibility),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("Capstone grading-gap matrix: candidate goal checks against every saved variant match the developer doc",CapstoneGradingGaps),
@@ -6279,6 +6281,174 @@ static void CapstoneGradingGaps()
         .SkipWhile(s=>!s.StartsWith("| Variant |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
         .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(Name:c[1].Replace("**",""),Grade:c[3].Split(' ')[0]+" / 4")).ToArray();
     T(key.Length==rows.Length&&key.All(k=>rows.Any(r=>r.StartsWith($"| {k.Name} |")||r.StartsWith($"| {k.Name.Split(' ')[0]} "))),string.Join(",",key.Select(k=>k.Name)));
+}
+
+static void CapstoneGoalChecks()
+{
+    // docs/developer/capstone-goal-checks.md. The three goal kinds against every capstone variant in the answer key;
+    // each column must equal the matching prototype column in docs/developer/capstone-grading-gaps.md.
+    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string[] Cfg(params string[] lines)=>["enable","configure terminal",..lines,"end"];
+    const string Save="copy running-config startup-config";
+    LabState Submit(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-goalchecks-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    LabState Fresh()=>Persistence.Read(path);
+    LabState Do(Action<LabState> change){var l=Fresh();change(l);return Submit(l);}
+    LabGoal Goal(LabState l,GoalKind k,string a,string b)=>new(k,D(l,a).Id,D(l,b).Id);
+    bool Pass(LabState l,GoalKind k,string a,string b)
+    {
+        var c=new CustomLab("Checks","Read-only goal checks.",[Goal(l,k,a,b)],[]);
+        LabBuilder.Check(l,c);
+        var before=Persistence.Encode(l);
+        var pass=LabBuilder.Grade(l,c).Single().Pass;
+        T(Persistence.Encode(l)==before,$"{k} changed the lab it graded");   // read-only, including after-reload
+        return pass;
+    }
+    string Y(bool b)=>b?"yes":"no";
+    string Row(LabState l)=>$"{Y(Pass(l,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR"))} {Y(Pass(l,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"))} {Y(Pass(l,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01"))}";
+    var fix=Cfg("router ospf 1","no passive-interface Gi0/1");
+    var variants=new (string Name,LabState Lab,string Expect)[]
+    {
+        ("Unattempted",Fresh(),"no no yes"),
+        ("Solved",Do(l=>RCli(l,D(l,"BR2-RTR"),[..fix,Save])),"yes yes yes"),
+        ("Not saved",Do(l=>RCli(l,D(l,"BR2-RTR"),fix)),"yes no yes"),
+        ("Carrier cable re-enabled",Do(l=>l.Links.Single(k=>!k.Enabled).Enabled=true),"no yes yes"),
+        ("Static routes around the outage",Do(l=>{
+            RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]);
+            RCli(l,D(l,"BR2-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.9"),Save]);
+            RCli(l,D(l,"HQ-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.6"),Save]);}),"no yes yes"),
+        ("Static default on BR1 only",Do(l=>RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save])),"no no yes"),
+        ("Wrong end of the link",Do(l=>RCli(l,D(l,"BR1-RTR"),[..fix,Save])),"no no yes"),
+        ("Wrong interface",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/2"),Save])),"no no no"),
+        ("Solved, but noisy",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1","no passive-interface Gi0/2"),Save])),"yes yes no"),
+        ("Over-correction",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("no router ospf 1"),Save])),"no no no"),
+    };
+    foreach(var v in variants)T(Row(v.Lab)==v.Expect,$"{v.Name}: {Row(v.Lab)}, expected {v.Expect}");
+
+    // The same answers as the prototype matrix in the grading-gap inventory (columns Adjacency, After reload, Passive).
+    var gaps=File.ReadAllLines(RepoFile(Path.Combine("docs","developer","capstone-grading-gaps.md")))
+        .SkipWhile(s=>!s.StartsWith("| Variant | Grade |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
+        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).ToDictionary(c=>c[1].Replace("**",""),c=>$"{c[3]} {c[6]} {c[7]}");
+    T(gaps.Count==variants.Length,"variant count");
+    foreach(var v in variants)T(gaps[v.Name]==v.Expect,$"{v.Name}: inventory says {gaps[v.Name]}");
+    // And the same answers in the instructor key's candidate-check table, in variant order.
+    var key=File.ReadAllLines(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")))
+        .SkipWhile(s=>!s.StartsWith("| Variant | Adjacency |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
+        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(c[1].Replace("**",""),$"{c[2]} {c[3]} {c[4]}")).ToArray();
+    T(key.SequenceEqual(variants.Select(v=>(v.Name,v.Expect))),string.Join("; ",key));
+
+    // Expected peer, not any neighbor: with the carrier back, BR1 is FULL with HQ-RTR, not BR2-RTR.
+    var carrier=variants[3].Lab;
+    T(Pass(carrier,GoalKind.OspfAdjacency,"BR1-RTR","HQ-RTR")&&!Pass(carrier,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR"));
+    // The neighbor table says FULL for the peer the goal credits, from both ends.
+    var solved=variants[1].Lab;
+    T(RShow(solved,D(solved,"BR1-RTR"),"show ip ospf neighbor").Contains("3.3.3.3         FULL     10.255.0.10     Gi0/1"));
+    T(Pass(solved,GoalKind.OspfAdjacency,"BR2-RTR","BR1-RTR"));
+    // A powered-off peer is not a neighbor.
+    var off=Submit(solved);D(off,"BR2-RTR").Online=false;
+    T(!Pass(off,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR"));
+
+    // After reload pins the unsaved fix: plain reach passes on the running state, the reload check doesn't,
+    // and the open lab still has the running fix afterwards.
+    var unsaved=variants[2].Lab;
+    T(Pass(unsaved,GoalKind.ReachIPv4,"BR1-PC01","HQ-SRV01")&&!Pass(unsaved,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"));
+    T(!RShow(unsaved,D(unsaved,"BR2-RTR"),"show running-config").Contains("passive-interface Gi0/1"));
+    T(RShow(unsaved,D(unsaved,"BR1-RTR"),"show ip ospf neighbor").Contains("3.3.3.3         FULL"));
+
+    // A reload the simulator refuses is TODO for the after-reload goal, not an error. Solved file, then BR2-RTR is renamed in
+    // the Inspector without saving and HQ-PC01 takes its saved hostname: reloading BR2-RTR would collide. Grade and Preview still list every
+    // goal, the others grade as before, and the live lab is unchanged.
+    var clash=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"BR2-RTR").Name="BR2-NEW";D(l,"HQ-PC01").Name="BR2-RTR";});
+    LabGoal G2(LabState l,GoalKind k,string a,string b)=>new(k,D(l,a).Id,D(l,b).Id);
+    var mixed=new CustomLab("Checks","Read-only goal checks.",[
+        G2(clash,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"),
+        G2(clash,GoalKind.ReachIPv4,"BR1-PC01","HQ-SRV01"),
+        G2(clash,GoalKind.OspfAdjacency,"BR1-RTR","BR2-NEW"),
+        G2(clash,GoalKind.OspfPassiveToward,"BR2-NEW","BR2-PC01")],[]);
+    LabBuilder.Check(clash,mixed);
+    var clashBefore=Persistence.Encode(clash);
+    var probe=Persistence.Decode(clashBefore);
+    try{new StartupConfiguration(probe,D(probe,"BR2-NEW")).Reload();T(false,"expected a refusal");}
+    catch(StartupReloadRefusedException e){T(e.Message.Contains("already in use"),e.Message);}
+    T(LabBuilder.Grade(clash,mixed).Select(x=>x.Pass).SequenceEqual(new[]{false,true,true,true}));
+    T(LabBuilder.Preview(clash,mixed).Select(x=>x.Pass).SequenceEqual(new[]{false,true,true,true}));
+    Eq(clashBefore,Persistence.Encode(clash));
+    // A router that is switched off doesn't reload, and doesn't abort the goal either.
+    var hostOff=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"HQ-PC01").Online=false;});
+    T(Pass(hostOff,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"));
+    var offRouter=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"BR2-RTR").Online=false;});
+    T(!Pass(offRouter,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"));
+
+    // Passive separates the noisy fix from the intended one on the same adjacency.
+    var noisy=variants[8].Lab;
+    T(Pass(noisy,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR")&&!Pass(noisy,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01"));
+    T(Pass(solved,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01"));
+    // A host on no OSPF network gives no credit: there is nothing passive toward it.
+    T(!Pass(solved,GoalKind.OspfPassiveToward,"BR1-RTR","BR2-PC01"));
+
+    // Device rules: adjacency is router to router; passive is router to host; switches are never goal ends.
+    bool Refused(LabState l,LabGoal g){try{LabBuilder.Check(l,new("T","Ticket.",[g],[]));return false;}catch(InvalidOperationException){return true;}}
+    var f=Fresh();
+    T(Refused(f,Goal(f,GoalKind.OspfAdjacency,"BR1-PC01","BR2-RTR"))&&Refused(f,Goal(f,GoalKind.OspfAdjacency,"BR1-RTR","HQ-SRV01")));
+    T(Refused(f,Goal(f,GoalKind.OspfPassiveToward,"BR2-RTR","BR1-RTR"))&&Refused(f,Goal(f,GoalKind.OspfPassiveToward,"BR2-PC01","BR2-RTR")));
+    var sw=f.Devices.First(d=>d.Kind==DeviceKind.Switch);
+    T(Refused(f,new(GoalKind.ReachIPv4AfterReload,D(f,"BR1-PC01").Id,sw.Id)));
+    T(!Refused(f,Goal(f,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01")));
+
+    // Descriptions, and the goals survive Apply, save/reopen and a learner copy with the same answers.
+    var goals=new List<LabGoal>{Goal(solved,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR"),Goal(solved,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"),Goal(solved,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01")};
+    T(goals.Select(g=>LabBuilder.Describe(solved,g)).SequenceEqual(new[]{
+        "BR1-RTR has a FULL OSPF neighbor BR2-RTR",
+        "BR1-PC01 reaches HQ-SRV01 over IPv4 after saved configs reload",
+        "BR2-RTR keeps OSPF passive toward BR2-PC01"}));
+    var authored=Submit(solved);
+    LabBuilder.Apply(authored,new("Capstone checks","Keep the backup path, saved, with user LANs passive.",goals,[]));
+    var reopened=Submit(authored);
+    T(reopened.CustomExercise!.Goals.SequenceEqual(goals)&&LabBuilder.Grade(reopened,reopened.CustomExercise).All(x=>x.Pass));
+    T(Persistence.Encode(authored).Contains("\"OspfAdjacency\"")&&!Persistence.Encode(Fresh()).Contains("OspfAdjacency"));
+    var start=Fresh();
+    LabBuilder.Apply(start,new("Capstone checks","Fix it.",[..goals.Select(g=>g with{})],[]));
+    var learner=LabBuilder.LearnerCopy(start,start.CustomExercise!,false);
+    T(LabBuilder.Grade(learner,learner.CustomExercise!).Select(x=>x.Pass).SequenceEqual(new[]{false,false,true}));
+}
+
+static void CapstoneGoalCompatibility()
+{
+    // docs/developer/capstone-goal-checks.md#compatibility-matrix. Rows 1-2: every shipped lab and the pre-DNS-goal fixture
+    // re-saves byte-identical (LF text) and uses none of the new kind names.
+    string Lf(string t)=>t.Replace("\r\n","\n").TrimEnd();
+    var files=Directory.GetFiles(RepoFile(Path.Combine("docs","labs")),"*.eits.json").Order()
+        .Append(RepoFile(Path.Combine("tests","Eits.Tests","Fixtures","pre-dns-goal","all-older-goal-kinds.eits.json"))).ToList();
+    T(files.Count>=9,$"{files.Count} files");
+    string[] added=["OspfAdjacency","ReachIPv4AfterReload","OspfPassiveToward"];
+    foreach(var f in files)
+    {
+        var text=File.ReadAllText(f);
+        T(added.All(k=>!text.Contains(k)),f);
+        Eq(Lf(text),Lf(Persistence.Encode(Persistence.Decode(text))));
+    }
+    // Row 3: the kinds are appended; existing numbers (the desktop list maps by index) don't move.
+    T(Enum.GetNames<GoalKind>().SequenceEqual(["ReachIPv4","ReachIPv6","DomainMembership","ResolveName",..added]),string.Join(",",Enum.GetNames<GoalKind>()));
+    // Rows 4-5: a lab using a new kind saves it by name. A kind this build doesn't know, which is what an older build sees in such
+    // a file, is refused on open, as is a number in place of the name.
+    var lab=Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json")));
+    Guid Id(string n)=>lab.Devices.Single(d=>d.Name==n).Id;
+    LabBuilder.Apply(lab,new("Compat","Probe.",[new(GoalKind.ReachIPv4,Id("HQ-PC01"),Id("HQ-SRV01")),new(GoalKind.OspfPassiveToward,Id("BR2-RTR"),Id("BR2-PC01"))],[]));
+    var json=Persistence.Encode(lab);
+    T(json.Contains("\"Kind\": \"OspfPassiveToward\""));
+    bool Refused(string t){try{Persistence.Decode(t);return false;}catch(Exception e) when(e is InvalidDataException or System.Text.Json.JsonException){return true;}}
+    foreach(var bad in new[]{"\"OspfPassiveTowardV2\"","6"})
+    {
+        var edited=json.Replace("\"OspfPassiveToward\"",bad);
+        T(edited!=json&&Refused(edited),bad);
+    }
+    // Row 6: removing the new goal again leaves no trace of it in the saved file.
+    LabBuilder.Apply(lab,new("Compat","Probe.",[new(GoalKind.ReachIPv4,Id("HQ-PC01"),Id("HQ-SRV01"))],[]));
+    T(!Persistence.Encode(lab).Contains("OspfPassiveToward"));
 }
 
 static void TracertTtlLimits()
