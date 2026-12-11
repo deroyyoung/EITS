@@ -1,6 +1,6 @@
 # Capstone grading-gap inventory
 
-Status: **inventory only**. This change adds no goal kind, grading engine, lab change or UI. It records what Lab Builder's **Grade** can prove today for the [capstone failover ticket](../labs/capstone-failover-ticket.md), and ranks the smallest reusable goal types that would close the gaps. BGP, SD-WAN and multi-area OSPF are out of scope.
+Status: **inventory only**. This change adds no goal kind, grading engine, lab change or UI. Ranks 1–3 below are now built as Core goal kinds; see [Capstone goal checks](capstone-goal-checks.md). This page stays the record of the variants and the prototypes. It records what Lab Builder's **Grade** can prove today for the [capstone failover ticket](../labs/capstone-failover-ticket.md), and ranks the smallest reusable goal types that would close the gaps. BGP, SD-WAN and multi-area OSPF are out of scope.
 
 Evidence comes from the saved capstone variants in the [instructor answer key](../instructor/capstone-failover-answer-key.md#variants-what-grade-shows-and-how-to-tell-them-apart). Two tests rebuild them from `docs/labs/enterprise-capstone-failover.eits.json`:
 

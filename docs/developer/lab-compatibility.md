@@ -51,6 +51,7 @@ It then adds OSPF to the old lab and checks that the result saves and reopens.
 | --- | --- | --- |
 | `LegacyFaultCorpus` | The shipped classroom labs in `docs/labs` | Opening, saving, grading, exporting and read-only views never repair a learner's deliberate fault |
 | `DnsResultGoal` | `tests/Eits.Tests/Fixtures/pre-dns-goal/all-older-goal-kinds.eits.json`, pinned by hash | A Lab Builder lab written before the `ResolveName` goal loads, grades as before, and re-saves byte-identical |
+| `CapstoneGoalCompatibility` | The shipped classroom labs and the pre-DNS-goal fixture | They re-save byte-identical with the capstone goal kinds added. A lab that uses one of those kinds is refused by older builds; see the [compatibility matrix](capstone-goal-checks.md#compatibility-matrix) |
 | `DhcpLegacyGateway` | DHCP scopes in the older saved form | Older scopes reopen with their original gateway settings |
 | `FutureSchemaRefused` | A current lab edited to schema 2, or given an unknown setting | Refused with an update message; the file on disk is unchanged |
 | `InvalidFiles` and the feature tests' "reject malformed files" cases | Structurally valid JSON with bad values | Refused before any lab state is used |

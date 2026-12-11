@@ -3,12 +3,12 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Active Directory Users and Computers • EITS" Width="1000" Height="650" MinWidth="660" MinHeight="420"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}">
+        Background="{DynamicResource WorkspaceBlue}" Foreground="{DynamicResource Text}">
   <Grid>
   <DockPanel Margin="18">
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
       <TextBlock Text="Active Directory Users and Computers" FontSize="24" FontWeight="SemiBold"/>
-      <TextBlock x:Name="Summary" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/>
+      <TextBlock x:Name="Summary" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/>
       <WrapPanel x:Name="CreateTools">
         <Button Content="New user" Click="NewUserClick"/>
         <Button Content="New group" Click="NewGroupClick"/>
@@ -27,41 +27,42 @@
         <ColumnDefinition Width="8"/>
         <ColumnDefinition Width="3*" MinWidth="260"/>
       </Grid.ColumnDefinitions>
-      <TreeView x:Name="DirectoryTree" Background="{StaticResource Panel}" Foreground="{StaticResource Text}"
+      <TreeView x:Name="DirectoryTree" Background="{DynamicResource Panel}" Foreground="{DynamicResource Text}"
                 AutomationProperties.Name="Domain and organizational units" SelectedItemChanged="TreeChanged">
         <TreeView.Resources>
           <Style TargetType="TreeViewItem">
   <Setter Property="HeaderTemplate"><Setter.Value><DataTemplate>
             <Border x:Name="DirectoryHeader" Padding="5,3" Background="Transparent" CornerRadius="3">
-              <TextBlock Text="{Binding}" Foreground="{StaticResource Text}"/>
+              <TextBlock x:Name="DirectoryLabel" Text="{Binding}" Foreground="{DynamicResource Text}"/>
             </Border>
             <DataTemplate.Triggers>
               <DataTrigger Binding="{Binding IsMouseOver, ElementName=DirectoryHeader}" Value="True">
-                <Setter TargetName="DirectoryHeader" Property="Background" Value="{StaticResource ControlHover}"/>
+                <Setter TargetName="DirectoryHeader" Property="Background" Value="{DynamicResource ControlHover}"/>
               </DataTrigger>
               <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True">
-                <Setter TargetName="DirectoryHeader" Property="Background" Value="{StaticResource ControlSelected}"/>
+                <Setter TargetName="DirectoryHeader" Property="Background" Value="{DynamicResource ControlSelected}"/>
+                <Setter TargetName="DirectoryLabel" Property="Foreground" Value="{DynamicResource SelectedText}"/>
               </DataTrigger>
             </DataTemplate.Triggers>
           </DataTemplate></Setter.Value></Setter>
 </Style>
         </TreeView.Resources>
       </TreeView>
-      <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="{StaticResource Stroke}"/>
-      <ListView x:Name="Objects" Grid.Column="2" Background="{StaticResource Panel}" Foreground="{StaticResource Text}"
+      <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="{DynamicResource Stroke}"/>
+      <ListView x:Name="Objects" Grid.Column="2" Background="{DynamicResource Panel}" Foreground="{DynamicResource Text}"
                 SelectionChanged="ObjectChanged" AutomationProperties.Name="Directory objects">
         <ListView.ItemContainerStyle>
           <Style TargetType="ListViewItem">
-            <Setter Property="Foreground" Value="{StaticResource Text}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text}"/>
             <Setter Property="Template"><Setter.Value>
               <ControlTemplate TargetType="ListViewItem">
                 <Border x:Name="DirectoryRow" BorderThickness="1" BorderBrush="Transparent" Background="Transparent" Padding="1,3">
                   <GridViewRowPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
                 </Border>
                 <ControlTemplate.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="DirectoryRow" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
-                  <Trigger Property="IsSelected" Value="True"><Setter TargetName="DirectoryRow" Property="Background" Value="{StaticResource ControlSelected}"/></Trigger>
-                  <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="DirectoryRow" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="DirectoryRow" Property="Background" Value="{DynamicResource ControlHover}"/></Trigger>
+                  <Trigger Property="IsSelected" Value="True"><Setter TargetName="DirectoryRow" Property="Background" Value="{DynamicResource ControlSelected}"/><Setter Property="Foreground" Value="{DynamicResource SelectedText}"/></Trigger>
+                  <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="DirectoryRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
                 </ControlTemplate.Triggers>
               </ControlTemplate>
             </Setter.Value></Setter>
@@ -71,9 +72,9 @@
           <GridView>
             <GridView.ColumnHeaderContainerStyle>
               <Style TargetType="GridViewColumnHeader">
-                <Setter Property="Background" Value="{StaticResource Raised}"/>
-                <Setter Property="Foreground" Value="{StaticResource Text}"/>
-                <Setter Property="BorderBrush" Value="{StaticResource Stroke}"/>
+                <Setter Property="Background" Value="{DynamicResource Raised}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Text}"/>
+                <Setter Property="BorderBrush" Value="{DynamicResource Stroke}"/>
               </Style>
             </GridView.ColumnHeaderContainerStyle>
             <GridViewColumn Header="Name" Width="120" DisplayMemberBinding="{Binding Name}"/>
@@ -82,7 +83,7 @@
           </GridView>
         </ListView.View>
       </ListView>
-      <GridSplitter Grid.Column="3" Width="8" HorizontalAlignment="Stretch" Background="{StaticResource Stroke}"/>
+      <GridSplitter Grid.Column="3" Width="8" HorizontalAlignment="Stretch" Background="{DynamicResource Stroke}"/>
       <Grid Grid.Column="4">
         <TextBlock x:Name="Empty" Text="Select an object to see its details." TextWrapping="Wrap" Margin="6"/>
         <TabControl x:Name="UserDetails" Visibility="Collapsed" AutomationProperties.Name="User properties">
@@ -111,7 +112,7 @@
                   <Button Content="Move to Deleted Objects…" Click="DeleteClick"/>
                 </WrapPanel>
                 <TextBlock Text="Use fictional passwords only. Passwords and hashes are never shown here."
-                           Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+                           Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,10,0,0"/>
               </StackPanel>
             </ScrollViewer>
           </TabItem>
@@ -140,14 +141,14 @@
       </Grid>
     </Grid>
   </DockPanel>
-  <Border x:Name="AccessDenied" Visibility="Collapsed" Background="{StaticResource WorkspaceBlue}">
-    <Border Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="20"
+  <Border x:Name="AccessDenied" Visibility="Collapsed" Background="{DynamicResource WorkspaceBlue}">
+    <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="20"
             MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center">
       <StackPanel>
         <TextBlock x:Name="AccessDeniedTitle" FontSize="18" FontWeight="SemiBold"/>
         <TextBlock x:Name="AccessDeniedDetail" TextWrapping="Wrap" Margin="0,8,0,8"/>
-        <TextBlock TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,0,0,12"
-                   Text="Simulation only. This console uses the app's dark blue. Whether MMC should be light is still open. The lab was not changed."/>
+        <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,12"
+                   Text="Simulation only. This console follows Appearance, Light or Dark. The lab was not changed."/>
         <Button x:Name="AccessDeniedClose" Content="OK" HorizontalAlignment="Right" Click="AccessDeniedCloseClick"/>
       </StackPanel>
     </Border>
