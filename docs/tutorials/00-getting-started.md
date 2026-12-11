@@ -27,8 +27,8 @@ Open EITS from **Start → Enterprise IT Simulator**. The first time you run EIT
 | Area | What it is | Layout 0.1.0 position |
 | --- | --- | --- |
 | **A. Menu bar** | **File**, **Edit**, **Labs**, **View** and **Help**. **Help → Start Here** opens the First Steps lab (also the **Start Here** button on the Devices rail, and **Labs → First Steps**). Other practice labs, including **Sales onboarding**, are under **Labs**. **Tickets** and **Grade** stay at the top right. **Address Plan** is on the canvas toolbar. | Across the top |
-| **B. Device palette and topology tools** | One button per device type (Router, Switch, Firewall, Windows Server, Computer, Printer). **Connect cable** and **Delete selected**. | Left column |
-| **C. Canvas (topology)** | The network drawing. Each card is a device; each line is a cable. Above it: the **Help** menu, **Address Plan**, and zoom (− / +). The caption shows how many devices and cables the lab has. | Centre |
+| **B. DEVICES rail** | Labelled **DEVICES**. **Start Here**, then one button per device type (Router, Switch, Firewall, Windows Server, Computer, Printer). Click a device to add it, or drag it onto the canvas. | Left column |
+| **C. Canvas (topology)** | The network drawing. Each card is a device; each line is a cable. The toolbar above it has **Select**, **Connect cable** (key **C** while the canvas has focus), **Delete**, **Address Plan** and **Trace**. Zoom (− / +) sits at the bottom right. The caption shows how many devices and cables the lab has. | Centre |
 | **D. Workbench tabs** | **Practice lab** (the lab instructions and grade results), **Console** (type commands on the selected device), **Packet trace** (send a test ping and replay its path), **Event log** (everything that happened). | Bottom |
 | **E. Inspector** | Settings for whatever you selected. **Configure** has the device or cable settings; **Server / PC** has role and client tools. | Right column |
 | **F. Status bar** | The last thing that happened, for example `Device settings saved.` The right side reminds you that this is a simulation only. | Very bottom |

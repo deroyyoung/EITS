@@ -1873,6 +1873,8 @@ static void FirstRunTourSettings()
     T(movable.Select(x=>x.Id).Intersect(["palette","cable","inspector"]).Count()==3);
     T(!steps.First(x=>x.Id=="labs").Target!.Equals("LabToolbar") && steps.First(x=>x.Id=="labs").Target=="LabsMenu");
     T(steps.First(x=>x.Id=="grade").Target=="GradeButton");
+    T(steps.First(x=>x.Id=="welcome").Body.Contains("Light",StringComparison.Ordinal)&&steps.First(x=>x.Id=="welcome").Body.Contains("Dark",StringComparison.Ordinal));
+    T(steps.First(x=>x.Id=="help").Body.Contains("User Guide",StringComparison.Ordinal));
     T(movable.All(x=>x.Target is not null&&x.MenuTargets!.Length>0&&x.MenuTargets.All(n=>n.Length>0&&n!=x.Target)));
     T(movable.All(x=>x.MenuBody is {Length:>0 and <=200} m&&m!=x.Body&&m.Count(c=>c=='.'||c=='?'||c=='!')<=2));
     T(steps.Where(x=>x.MenuTargets is null).All(x=>x.MenuBody is null));
