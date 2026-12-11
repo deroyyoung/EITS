@@ -2107,6 +2107,11 @@ static void ServerManagerDashboardTiles()
         string.Join("|",ServerManagerDashboard.Roles(srv).Select(r=>r.Name)));
     T(ServerManagerDashboard.RoleEvents(lab,srv,"dhcp")>=1);
     T(ServerManagerDashboard.RoleEvents(lab,srv,"dns")>=1);
+    T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dhcp"));
+    T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dns"));
+    lab.Log(srv.Name,"DHCP scope critical failure");
+    T(ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dhcp"));
+    T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dns"));
     Eq(0,ServerManagerDashboard.RoleEvents(lab,srv,"files"));
     T(ServerManagerDashboard.Navigation(srv).Count(n=>n.RoleKey is not null)==4);
     T(!ServerManagerDashboard.Roles(srv).Any(r=>r.Name.Contains("event",StringComparison.OrdinalIgnoreCase)));

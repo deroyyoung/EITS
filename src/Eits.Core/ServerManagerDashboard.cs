@@ -46,29 +46,39 @@ public static class ServerManagerDashboard
         $"Roles: {Roles(server).Count}  |  Server groups: 1  |  Servers total: 1";
 
     /// <summary>Real lab-log lines for this server that belong to the role. Zero means the dashboard must not show an event count.</summary>
-    public static int RoleEvents(LabState lab, Device server, string roleKey)
+    public static int RoleEvents(LabState lab, Device server, string roleKey) =>
+        lab.Events.Count(e => e.Source == server.Name && MatchesRole(roleKey, e.Message));
+
+    /// <summary>
+    /// A role log line states an error or critical failure. Ordinary records such as "Created domain" or "DHCP scope"
+    /// are not alerts. <see cref="LabEvent"/> has no severity field, so the words in the message are the evidence.
+    /// </summary>
+    public static bool RoleHasSevereEvent(LabState lab, Device server, string roleKey) =>
+        lab.Events.Any(e => e.Source == server.Name && MatchesRole(roleKey, e.Message) && IsSevere(e.Message));
+
+    static bool IsSevere(string message) =>
+        message.Contains("error", StringComparison.OrdinalIgnoreCase)
+        || message.Contains("critical", StringComparison.OrdinalIgnoreCase);
+
+    static bool MatchesRole(string roleKey, string message) => roleKey switch
     {
-        bool Match(string message) => roleKey switch
-        {
-            "ad" => message.StartsWith("Created domain ", StringComparison.Ordinal)
-                || message.StartsWith("Created OU ", StringComparison.Ordinal)
-                || message.StartsWith("Created user ", StringComparison.Ordinal)
-                || message.StartsWith("Created group ", StringComparison.Ordinal)
-                || message.StartsWith("Added ", StringComparison.Ordinal)
-                || message.StartsWith("Linked policy ", StringComparison.Ordinal),
-            "dns" => message.StartsWith("Enabled DNS", StringComparison.Ordinal)
-                || message.StartsWith("DNS ", StringComparison.Ordinal)
-                || message.Contains("enabled DNS", StringComparison.Ordinal),
-            "dhcp" => message.Contains("DHCP scope", StringComparison.Ordinal),
-            "files" => message.StartsWith("Created share ", StringComparison.Ordinal)
-                || message.StartsWith("NTFS ", StringComparison.Ordinal)
-                || message.StartsWith("Share ", StringComparison.Ordinal)
-                || message.StartsWith("Allowed ", StringComparison.Ordinal)
-                || message.StartsWith("Denied ", StringComparison.Ordinal),
-            _ => false,
-        };
-        return lab.Events.Count(e => e.Source == server.Name && Match(e.Message));
-    }
+        "ad" => message.StartsWith("Created domain ", StringComparison.Ordinal)
+            || message.StartsWith("Created OU ", StringComparison.Ordinal)
+            || message.StartsWith("Created user ", StringComparison.Ordinal)
+            || message.StartsWith("Created group ", StringComparison.Ordinal)
+            || message.StartsWith("Added ", StringComparison.Ordinal)
+            || message.StartsWith("Linked policy ", StringComparison.Ordinal),
+        "dns" => message.StartsWith("Enabled DNS", StringComparison.Ordinal)
+            || message.StartsWith("DNS ", StringComparison.Ordinal)
+            || message.Contains("enabled DNS", StringComparison.Ordinal),
+        "dhcp" => message.Contains("DHCP scope", StringComparison.Ordinal),
+        "files" => message.StartsWith("Created share ", StringComparison.Ordinal)
+            || message.StartsWith("NTFS ", StringComparison.Ordinal)
+            || message.StartsWith("Share ", StringComparison.Ordinal)
+            || message.StartsWith("Allowed ", StringComparison.Ordinal)
+            || message.StartsWith("Denied ", StringComparison.Ordinal),
+        _ => false,
+    };
 
     public static string TileTitle(string roleKey) => roleKey switch
     {

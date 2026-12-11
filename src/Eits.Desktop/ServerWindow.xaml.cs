@@ -199,9 +199,10 @@ public partial class ServerWindow : Window
     void PaintEvents(Button button,string key)
     {
         var count=ServerManagerDashboard.RoleEvents(lab,server,key);
+        var severe=count>0&&ServerManagerDashboard.RoleHasSevereEvent(lab,server,key);
         button.Content=count>0?$"Events  {count}":"Events  Not simulated";
-        button.FontWeight=count>0?FontWeights.SemiBold:FontWeights.Normal;
-        button.Foreground=(System.Windows.Media.Brush)FindResource(count>0?"SmAlert":"SmMutedInk");
+        button.FontWeight=severe?FontWeights.SemiBold:FontWeights.Normal;
+        button.Foreground=(System.Windows.Media.Brush)FindResource(severe?"SmAlert":count>0?"SmInk":"SmMutedInk");
     }
     void FillToolsMenu()
     {
