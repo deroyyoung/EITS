@@ -50,6 +50,19 @@ Marked from the learner's saved file plus their written hand-in. Re-running the 
 
 Seven of the eight objectives need manual evidence. Only item 3 is fully graded by Lab Builder. Lab Builder goals can only require reachability. They can't require a cable to stay down, a route to be OSPF, or the startup-config to be saved.
 
+### Worked example: passing Grade but losing a rubric item
+
+This uses the **Not saved** variant from the table below. The test `capstone failover key: …` builds it, saves it and reopens it.
+
+1. The learner types the right fix on BR2-RTR, `no passive-interface Gi0/1` under `router ospf 1`, but never runs `copy running-config startup-config`.
+2. **Grade** shows `4 / 4 objectives met`, so rubric item 3 (3 points) is earned. Grade reads the running state, which is repaired.
+3. Item 6, *Repair saved*, is checked by hand on the submitted file:
+   - BR2-RTR `show startup-config` still contains ` passive-interface Gi0/1`;
+   - after `reload confirm` on BR2-RTR, Grade drops to `2 / 4`.
+4. So item 6 scores 0 (−2 points), even though the automatic grade was perfect. Items 4, 5, 7 and 8 are marked on their own evidence as usual.
+
+Don't change the learner's file, and don't re-grade the shipped lab to make the score agree with the rubric. Grade's `4 / 4` is correct for what it checks. The rubric asks for more.
+
 ## Variants: what Grade shows and how to tell them apart
 
 Each row is a learner file the grading test builds, saves and reopens before checking it.
