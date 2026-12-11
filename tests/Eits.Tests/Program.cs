@@ -135,6 +135,7 @@ var tests = new (string Name,Action Test)[] {
     ("shared product version: Core and tests use the versions declared in Directory.Build.props",SharedProductVersion),
     ("DNS-result goal: correct name and wrong IP, unreachable DNS, save/reopen, validation and older labs unchanged",DnsResultGoal),
     ("capstone goal checks: FULL adjacency with the expected peer, reach after reload on a copy, passive toward a LAN",CapstoneGoalChecks),
+    ("capstone goal kinds: older labs re-save byte-identical, numbers are stable, and unknown kinds are refused",CapstoneGoalCompatibility),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("Capstone grading-gap matrix: candidate goal checks against every saved variant match the developer doc",CapstoneGradingGaps),
@@ -6388,6 +6389,41 @@ static void CapstoneGoalChecks()
     LabBuilder.Apply(start,new("Capstone checks","Fix it.",[..goals.Select(g=>g with{})],[]));
     var learner=LabBuilder.LearnerCopy(start,start.CustomExercise!,false);
     T(LabBuilder.Grade(learner,learner.CustomExercise!).Select(x=>x.Pass).SequenceEqual(new[]{false,false,true}));
+}
+
+static void CapstoneGoalCompatibility()
+{
+    // docs/developer/capstone-goal-checks.md#compatibility-matrix. Rows 1-2: every shipped lab and the pre-DNS-goal fixture
+    // re-saves byte-identical (LF text) and uses none of the new kind names.
+    string Lf(string t)=>t.Replace("\r\n","\n").TrimEnd();
+    var files=Directory.GetFiles(RepoFile(Path.Combine("docs","labs")),"*.eits.json").Order()
+        .Append(RepoFile(Path.Combine("tests","Eits.Tests","Fixtures","pre-dns-goal","all-older-goal-kinds.eits.json"))).ToList();
+    T(files.Count>=9,$"{files.Count} files");
+    string[] added=["OspfAdjacency","ReachIPv4AfterReload","OspfPassiveToward"];
+    foreach(var f in files)
+    {
+        var text=File.ReadAllText(f);
+        T(added.All(k=>!text.Contains(k)),f);
+        Eq(Lf(text),Lf(Persistence.Encode(Persistence.Decode(text))));
+    }
+    // Row 3: the kinds are appended; existing numbers (the desktop list maps by index) don't move.
+    T(Enum.GetNames<GoalKind>().SequenceEqual(["ReachIPv4","ReachIPv6","DomainMembership","ResolveName",..added]),string.Join(",",Enum.GetNames<GoalKind>()));
+    // Rows 4-5: a lab using a new kind saves it by name. A kind this build doesn't know, which is what an older build sees in such
+    // a file, is refused on open, as is a number in place of the name.
+    var lab=Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json")));
+    Guid Id(string n)=>lab.Devices.Single(d=>d.Name==n).Id;
+    LabBuilder.Apply(lab,new("Compat","Probe.",[new(GoalKind.ReachIPv4,Id("HQ-PC01"),Id("HQ-SRV01")),new(GoalKind.OspfPassiveToward,Id("BR2-RTR"),Id("BR2-PC01"))],[]));
+    var json=Persistence.Encode(lab);
+    T(json.Contains("\"Kind\": \"OspfPassiveToward\""));
+    bool Refused(string t){try{Persistence.Decode(t);return false;}catch(Exception e) when(e is InvalidDataException or System.Text.Json.JsonException){return true;}}
+    foreach(var bad in new[]{"\"OspfPassiveTowardV2\"","6"})
+    {
+        var edited=json.Replace("\"OspfPassiveToward\"",bad);
+        T(edited!=json&&Refused(edited),bad);
+    }
+    // Row 6: removing the new goal again leaves no trace of it in the saved file.
+    LabBuilder.Apply(lab,new("Compat","Probe.",[new(GoalKind.ReachIPv4,Id("HQ-PC01"),Id("HQ-SRV01"))],[]));
+    T(!Persistence.Encode(lab).Contains("OspfPassiveToward"));
 }
 
 static void TracertTtlLimits()

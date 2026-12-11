@@ -45,3 +45,21 @@ The rules are the same as for `ResolveName` in the [DNS-result goal design](dns-
 - The kinds are **appended**, and files store the name (`"Kind": "OspfAdjacency"`).
 - `SchemaVersion` stays `1`. Labs without these goals save exactly as before.
 - An older EITS refuses a lab that uses them on open (`Unsupported GoalKind value.`) instead of mis-grading it.
+
+### Compatibility matrix
+
+| # | File | Opened by `main` (`15addb5`) | Opened by this branch | Evidence |
+| --- | --- | --- | --- | --- |
+| 1 | Shipped classroom labs in `docs/labs` | Opens | Opens, and re-saves byte-identical | `CapstoneGoalCompatibility`; one-off older-reader run below |
+| 2 | The pre-DNS-goal fixture (`ReachIPv4`, `ReachIPv6`, `DomainMembership`) | Opens | Opens, and re-saves byte-identical | `CapstoneGoalCompatibility`, `DnsResultGoal`; older-reader run |
+| 3 | A lab with only the older kinds, saved by this branch | Opens | Opens | Byte-identical to the shipped capstone file it was opened from (older-reader run). Existing kind numbers don't move: `CapstoneGoalCompatibility` |
+| 4 | A lab with one new kind, saved by this branch | **Refused** on open: `Unsupported GoalKind value.` The file on disk is unchanged. | Opens and grades | Older-reader run (all three kinds); `CapstoneGoalChecks` |
+| 5 | A new kind written as a number, or a kind name this build doesn't know | Refused | Refused | `CapstoneGoalCompatibility` |
+| 6 | A lab whose new goal was removed again | Opens | Opens | `CapstoneGoalCompatibility`: no trace of the kind in the saved file |
+
+**Older-reader run, 2026-12-11 (Linux, .NET SDK 10.0.115, not Windows).** A throwaway console referenced `Eits.Core` from a detached `15addb5` checkout and called `Persistence.Read` on each file. Results:
+- All eight `docs/labs` files, the pre-DNS-goal fixture and the branch-saved old-kinds lab opened.
+- Labs saved by this branch with `OspfAdjacency`, `ReachIPv4AfterReload` or `OspfPassiveToward` were each refused with `JsonException: Unsupported GoalKind value.`
+- Every file's bytes were unchanged afterwards.
+
+The console wasn't committed. Builds older than `ResolveName` use the same strict enum reading, so they should refuse these files the same way, but none was run. Neither the desktop's error dialog nor a Windows build was exercised.
