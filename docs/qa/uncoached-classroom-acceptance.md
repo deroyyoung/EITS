@@ -51,3 +51,40 @@ Only an uncoached person who has never used EITS can give evidence for these. A 
 - **Time and first friction.** How long it took, and the first point where they hesitated, guessed or were blocked.
 
 Record task, outcome, elapsed time, first confusing or blocked step, and the evidence the learner produced. If a task required coaching, mark it **not yet accepted** and record where. Automated passes are supporting evidence, not a substitute for this run. Keep observer notes and screenshots free of private learner information.
+
+## First Steps: observer scorecard
+
+Blank. Copy it to the release record for each run; don't fill it in here. The observer completes it during the attempt and never shows it to the learner. It records what happened, not what should have happened. Leave a cell empty, or write *not observed*, rather than guess. Use a learner code, not a name.
+
+| Run field | Record |
+| --- | --- |
+| Learner code | |
+| Date, start and end time | |
+| Source commit and installer SHA-256 | |
+| Windows build, display scale, input (keyboard, mouse, touch) | |
+| Observer | |
+
+Time each step from the moment the learner starts it. **Help** means any outside help: the observer answering, pointing, or the learner asking another person. Using EITS's own **Help** menu or the published guides is not outside help; note it in *How they got there*.
+
+| # | Step (learner's view) | Expected on `main` | Reached? (yes, no, stopped) | Time | Stalled here? (what they looked for) | How they got there | Help needed? (what) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Install and open EITS | First launch opens *First Steps* | | | | | |
+| 2 | Find the instructions | **Practice lab** tab shows the brief | | | | | |
+| 3 | First Grade | Card *Not passed yet*, `0/4`; tab `0 / 4 objectives met` | | | | | |
+| 4 | Add PC02 | **Computer** on the DEVICES rail; card **PC02** | | | | | |
+| 5 | Cable PC02 to SW01 | **Connect cable** (key C), PC02 then SW01; cable mode turned off | | | | | |
+| 6 | Configure PC02 | `10.77.1.20`, prefix or mask `24`, **Apply device configuration** | | | | | |
+| 7 | Ping from PC01 | **Console**: `PASS  PC02 replied from 10.77.1.20.` | | | | | |
+| 8 | Final Grade | Card *Passed*, `4/4`; tab `4 / 4 objectives met` | | | | | |
+| 9 | Save, close, reopen | **File → Save**, restart EITS, **File → Open**: 3 devices, 2 cables, `4/4` | | | | | |
+
+| Summary | Record |
+| --- | --- |
+| **Time to first friction** (start to the first hesitation, guess or block) | |
+| **First step that stalled**, and what the learner was looking for | |
+| **Outside help needed?** (none, or which step and what was said) | |
+| Tour: completed, skipped or closed; where the learner went next | |
+| Result: **accepted** (uncoached, 4/4, reopened), or **not yet accepted** and why | |
+| Evidence links (screenshots, saved lab hash) with no private learner information | |
+
+Any outside help makes the run **not yet accepted**, even if the learner reaches `4/4`. The expected column comes from Tutorial 11; the test `FirstStepsMatchesTutorialText` keeps its strings, the starter lab and save/reopen true on `main`.

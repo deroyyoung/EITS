@@ -23,7 +23,7 @@ EITS.sln
 | Updates | `UpdateVerification.cs` (signed manifest verification library, no UI) |
 
 ## Eits.Desktop
-`App.xaml` (theme and styles; `--smoke` handling in `App.xaml.cs`), `MainWindow` (toolbar, palette, canvas, workbench, inspector), and one window per tool: `RouterWindow`, `SwitchWindow`, `FirewallWindow`, `ServerWindow` (+ `FileTools`), `PcWindow` (+ `Desktop`, `DriveTools`), `DirectoryWindow`, `GroupPolicyWindow`, `TicketWindow`, `LabBuilderWindow`, `AddressPlanWindow`, `StudyWindow`. Device icons are vector resources in `DeviceIcons.xaml`.
+`App.xaml` (shared control styles; `--smoke` handling in `App.xaml.cs`), `Themes/Dark.xaml` and `Themes/Light.xaml` (the workspace brushes, swapped by `AppThemeHost`), `MainWindow` (toolbar, palette, canvas, workbench, inspector, Appearance menu), and one window per tool: `RouterWindow`, `SwitchWindow`, `FirewallWindow`, `ServerWindow` (+ `FileTools`), `PcWindow` (+ `Desktop`, `DriveTools`), `DirectoryWindow`, `GroupPolicyWindow`, `TicketWindow`, `LabBuilderWindow`, `AddressPlanWindow`, `StudyWindow`. The server desktop, PC desktop, and Add Roles wizard pin `Themes/Dark.xaml` so those simulated screens do not follow Appearance. Device icons are vector resources in `DeviceIcons.xaml`.
 
 ## Principles
 - All behaviour lives in Core and is covered by `tests/Eits.Tests`; the desktop is a thin view.

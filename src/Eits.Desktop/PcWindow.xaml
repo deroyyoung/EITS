@@ -3,13 +3,18 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PC desktop" Width="880" Height="620" MinWidth="465" MinHeight="410"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Background="{StaticResource Bg}" Foreground="{StaticResource Text}">
+        Background="#0C111B" Foreground="#E6EFFA">
   <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- Simulated desktop, taskbar and sign-in stay on their own colors and do not follow Appearance. -->
+        <ResourceDictionary Source="Themes/Dark.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
     <Style x:Key="DesktopAppFrame" TargetType="ContentControl">
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ContentControl">
-            <Border Background="{StaticResource Bg}" BorderBrush="#5C789C" BorderThickness="1" CornerRadius="9" Margin="22,38,22,12">
+            <Border Background="{DynamicResource Bg}" BorderBrush="#5C789C" BorderThickness="1" CornerRadius="9" Margin="22,38,22,12">
               <DockPanel>
                 <Border DockPanel.Dock="Top" Background="#1A3659" CornerRadius="8,8,0,0" Padding="10,3">
                   <DockPanel>
@@ -26,6 +31,7 @@
       </Setter>
     </Style>
     <Style x:Key="LauncherButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Foreground" Value="#E6EFFA"/>
       <Setter Property="MinWidth" Value="38"/><Setter Property="Padding" Value="8,4"/><Setter Property="Margin" Value="3,0"/>
       <Style.Triggers>
         <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Active">
@@ -38,6 +44,7 @@
     <Geometry x:Key="MailGlyph">M2,5 H22 V19 H2 Z M2,5 L12,13 L22,5</Geometry>
     <Geometry x:Key="FolderGlyph">M2,7 H8 L11,4 H22 V20 H2 Z M2,9 H22</Geometry>
     <Geometry x:Key="PromptGlyph">M2,4 H22 V20 H2 Z M6,8 L10,12 L6,16 M12,16 H18</Geometry>
+    </ResourceDictionary>
   </Window.Resources>
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -49,8 +56,8 @@
     </Border>
     <Grid Grid.Row="1">
       <Grid.Background>
-        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-          <GradientStop Color="#10203C" Offset="0"/><GradientStop Color="#214D78" Offset="1"/>
+          <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+          <GradientStop Color="#5B95D4" Offset="0"/><GradientStop Color="#8EBEF0" Offset="1"/>
         </LinearGradientBrush>
       </Grid.Background>
       <TextBlock x:Name="NetworkStatus" Visibility="Collapsed"/>
@@ -59,11 +66,25 @@
           <ControlTemplate TargetType="TabControl"><ContentPresenter ContentSource="SelectedContent"/></ControlTemplate>
         </TabControl.Template>
         <TabItem>
-          <StackPanel Margin="28,28">
-            <TextBlock Text="{Binding Text,ElementName=Heading}" Foreground="#F4F8FF" FontSize="26" FontWeight="SemiBold"/>
-            <TextBlock x:Name="DesktopSession" Foreground="#C5DBF5" Margin="0,4,0,0" TextWrapping="Wrap"/>
-            <TextBlock Text="{Binding Text,ElementName=NetworkStatus}" Foreground="#C5DBF5" Margin="0,12,0,0" TextWrapping="Wrap"/>
-          </StackPanel>
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Left" Width="92" Margin="12,16,0,0">
+              <Button Click="OpenBrowserClick" AutomationProperties.Name="Open Web Browser" HorizontalContentAlignment="Center" Background="Transparent" BorderBrush="Transparent" Foreground="#F4F8FF">
+                <StackPanel>
+                  <Path Data="{StaticResource WebGlyph}" Stroke="#F4F8FF" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/>
+                  <TextBlock Text="Browser" Foreground="#F4F8FF" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                </StackPanel>
+              </Button>
+              <StackPanel Margin="0,16,0,0" AutomationProperties.Name="Recycle Bin is not simulated">
+                <TextBlock Text="Recycle Bin" Foreground="#F4F8FF" HorizontalAlignment="Center" TextAlignment="Center"/>
+                <TextBlock Text="Not simulated" Foreground="#D6E6F8" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center"/>
+              </StackPanel>
+            </StackPanel>
+            <StackPanel Margin="28,28">
+              <TextBlock Text="{Binding Text,ElementName=Heading}" Foreground="#F4F8FF" FontSize="26" FontWeight="SemiBold"/>
+              <TextBlock x:Name="DesktopSession" Foreground="#C5DBF5" Margin="0,4,0,0" TextWrapping="Wrap"/>
+              <TextBlock Text="{Binding Text,ElementName=NetworkStatus}" Foreground="#C5DBF5" Margin="0,12,0,0" TextWrapping="Wrap"/>
+            </StackPanel>
+          </DockPanel>
         </TabItem>
       <TabItem x:Name="Terminal" Header="_Terminal">
         <ContentControl Style="{StaticResource DesktopAppFrame}" Tag="Terminal">
@@ -74,7 +95,7 @@
                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="PC terminal output"/>
           <DockPanel Grid.Row="2" Margin="0,6,0,4">
             <TextBlock DockPanel.Dock="Left" x:Name="Prompt" FontFamily="Cascadia Mono, Consolas"
-                       Foreground="{StaticResource Accent}" Margin="0,0,8,0" MaxWidth="148"
+                       Foreground="{DynamicResource Accent}" Margin="0,0,8,0" MaxWidth="148"
                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             <Button x:Name="HelpButton" DockPanel.Dock="Right" Click="HelpClick" Content="Help" Margin="6,0,0,0"/>
             <Button x:Name="RunButton" DockPanel.Dock="Right" Click="RunClick" Content="Run"
@@ -298,28 +319,58 @@
         </ContentControl>
       </TabItem>
       </TabControl>
-      <Border x:Name="StartPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Width="288" MaxHeight="340"
-              Background="#162B47" BorderBrush="#799CCB" BorderThickness="1" CornerRadius="12" Margin="0,0,0,10" Padding="15">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel>
-            <TextBlock Text="Start" FontSize="21" FontWeight="SemiBold"/>
-            <TextBlock Text="Pinned apps" Style="{StaticResource Caption}" Margin="0,3,0,11"/>
-            <UniformGrid Columns="2">
-              <Button Click="OpenBrowserClick" AutomationProperties.Name="Open Web Browser"><StackPanel><Path Data="{StaticResource WebGlyph}" Stroke="#7ADBE9" StrokeThickness="2" Width="21" Height="21" Stretch="Uniform"/><TextBlock Text="Browser" Margin="0,4"/></StackPanel></Button>
-              <Button Click="OpenTerminalClick" AutomationProperties.Name="Open Terminal"><StackPanel><Path Data="{StaticResource PromptGlyph}" Stroke="#B4D5FF" StrokeThickness="2" Width="21" Height="21" Stretch="Uniform"/><TextBlock Text="Terminal" Margin="0,4"/></StackPanel></Button>
-              <Button Click="OpenMailClick" AutomationProperties.Name="Open Email"><StackPanel><Path Data="{StaticResource MailGlyph}" Stroke="#C5B3FF" StrokeThickness="2" Width="21" Height="21" Stretch="Uniform"/><TextBlock Text="Email" Margin="0,4"/></StackPanel></Button>
-              <Button Click="OpenDrivesClick" AutomationProperties.Name="Open File Explorer"><StackPanel><Path Data="{StaticResource FolderGlyph}" Stroke="#FFCE78" StrokeThickness="2" Width="21" Height="21" Stretch="Uniform"/><TextBlock Text="File Explorer" Margin="0,4"/></StackPanel></Button>
-            </UniformGrid>
-            <Button x:Name="OpenSettings" Click="OpenSettingsClick" Content="Control Panel" HorizontalAlignment="Left" Margin="0,10,0,4"/>
-            <Button Click="DriveSignOutClick" Content="Sign out / Switch user" HorizontalAlignment="Left"/>
-          </StackPanel>
-        </ScrollViewer>
+      <Border x:Name="StartPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Width="560" MaxHeight="520"
+              Background="#F3F3F3" BorderBrush="#D0D0D0" BorderThickness="1" CornerRadius="8" Margin="0,0,0,8" Padding="22,16,22,12">
+        <Border.Resources>
+          <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#1B1B1B"/></Style>
+          <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#1B1B1B"/>
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+          </Style>
+        </Border.Resources>
+        <DockPanel>
+          <Border DockPanel.Dock="Bottom" BorderBrush="#E5E5E5" BorderThickness="0,1,0,0" Margin="0,12,0,0" Padding="4,10,4,2">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" Click="DriveSignOutClick" Content="Sign out" AutomationProperties.Name="Sign out"
+                      ToolTip="Sign out of this simulated PC"/>
+              <TextBlock x:Name="StartUser" VerticalAlignment="Center" Text="Signed-in lab account"/>
+            </DockPanel>
+          </Border>
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+              <Grid Height="36" Margin="0,0,0,16">
+                <TextBox x:Name="StartSearch" Background="White" Foreground="#1B1B1B" CaretBrush="#1B1B1B" BorderBrush="#0078D4"
+                         Padding="28,6,8,6" TextChanged="StartSearchChanged" AutomationProperties.Name="Search is not simulated"/>
+                <TextBlock x:Name="StartSearchHint" IsHitTestVisible="False" Margin="30,0,8,0" VerticalAlignment="Center" Foreground="#6B6B6B"
+                           Text="Search for apps, settings, and documents"/>
+              </Grid>
+              <DockPanel Margin="0,0,0,8">
+                <Button DockPanel.Dock="Right" Content="All apps ›" Click="NotSimulatedClick" Tag="All apps"
+                        AutomationProperties.Name="All apps is not simulated"/>
+                <TextBlock Text="Pinned" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+              </DockPanel>
+              <UniformGrid Columns="3">
+                <Button Click="OpenBrowserClick" AutomationProperties.Name="Open Web Browser"><StackPanel><Path Data="{StaticResource WebGlyph}" Stroke="#0F6CBD" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Browser" HorizontalAlignment="Center" Margin="0,6,0,0"/></StackPanel></Button>
+                <Button Click="OpenTerminalClick" AutomationProperties.Name="Open Terminal"><StackPanel><Path Data="{StaticResource PromptGlyph}" Stroke="#1B1B1B" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Terminal" HorizontalAlignment="Center" Margin="0,6,0,0"/></StackPanel></Button>
+                <Button Click="OpenMailClick" AutomationProperties.Name="Open Email"><StackPanel><Path Data="{StaticResource MailGlyph}" Stroke="#0F6CBD" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Mail" HorizontalAlignment="Center" Margin="0,6,0,0"/></StackPanel></Button>
+                <Button Click="OpenDrivesClick" AutomationProperties.Name="Open File Explorer"><StackPanel><Path Data="{StaticResource FolderGlyph}" Stroke="#C19C00" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="File Explorer" HorizontalAlignment="Center" Margin="0,6,0,0"/></StackPanel></Button>
+                <Button Click="NotSimulatedClick" Tag="Settings" AutomationProperties.Name="Settings is not simulated"><StackPanel><TextBlock Text="⚙" FontSize="22" HorizontalAlignment="Center"/><TextBlock Text="Settings" HorizontalAlignment="Center" Margin="0,4,0,0"/><TextBlock Text="Not simulated" FontSize="11" HorizontalAlignment="Center"/></StackPanel></Button>
+                <Button x:Name="OpenSettings" Click="OpenSettingsClick" AutomationProperties.Name="Open Control Panel"><StackPanel><TextBlock Text="▣" FontSize="22" HorizontalAlignment="Center"/><TextBlock Text="Control Panel" HorizontalAlignment="Center" Margin="0,4,0,0"/></StackPanel></Button>
+              </UniformGrid>
+              <TextBlock Text="Recommended" FontWeight="SemiBold" FontSize="15" Margin="0,16,0,6"/>
+              <TextBlock TextWrapping="Wrap" Text="Not simulated. This PC has no recommended files."/>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
       </Border>
-      <Border x:Name="LockScreen" Background="{StaticResource WorkspaceBlue}">
+      <Border x:Name="LockScreen" Background="{DynamicResource WorkspaceBlue}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Width="380" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
             <TextBlock Text="Sign in" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{StaticResource Muted}"/>
+            <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{DynamicResource Muted}"/>
             <UniformGrid x:Name="SignInTiles" Rows="1" Margin="0,0,0,12" KeyboardNavigation.TabNavigation="Local">
               <Button x:Name="StudentTile" Content="Student" Margin="4" TabIndex="0" Click="StudentTileClick" AutomationProperties.Name="Student"/>
               <Button x:Name="AdministratorTile" Content="Administrator" Margin="4" TabIndex="1" Click="AdministratorTileClick" AutomationProperties.Name="Administrator"/>
@@ -330,7 +381,7 @@
               <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" KeyDown="UserKey" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
               <TextBlock x:Name="PcLoginPasswordLabel" Text="Lab password" Margin="0,0,0,3"/>
               <PasswordBox x:Name="DrivePassword" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginPasswordLabel}" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
-                 Background="{StaticResource Raised}" Foreground="{StaticResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
+                 Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
               <Button x:Name="DriveSignIn" Content="Sign in" Click="DriveSignInClick" Style="{StaticResource Primary}" HorizontalAlignment="Stretch"/>
             </StackPanel>
             <TextBlock x:Name="LoginFeedback" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
@@ -338,14 +389,26 @@
         </ScrollViewer>
       </Border>
     </Grid>
-    <Border Grid.Row="2" x:Name="Taskbar" Background="#111F34" Padding="9,6">
-      <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-        <Button x:Name="StartButton" Click="StartClick" ToolTip="Start" AutomationProperties.Name="Start" Style="{StaticResource LauncherButton}"><Path Width="18" Height="18" Stretch="Uniform" Fill="#83B8FF" Data="{StaticResource StartGlyph}"/></Button>
-        <Button x:Name="OpenBrowser" Click="OpenBrowserClick" ToolTip="Browser" AutomationProperties.Name="Browser" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#7ADBE9" StrokeThickness="2" Data="{StaticResource WebGlyph}"/></Button>
-        <Button x:Name="OpenTerminal" Click="OpenTerminalClick" ToolTip="Terminal" AutomationProperties.Name="Terminal" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#B4D5FF" StrokeThickness="2" Data="{StaticResource PromptGlyph}"/></Button>
-        <Button x:Name="OpenMail" Click="OpenMailClick" ToolTip="Email" AutomationProperties.Name="Email" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#C5B3FF" StrokeThickness="2" Data="{StaticResource MailGlyph}"/></Button>
-        <Button x:Name="OpenDrives" Click="OpenDrivesClick" ToolTip="File Explorer" AutomationProperties.Name="File Explorer" Style="{StaticResource LauncherButton}"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#FFCE78" StrokeThickness="2" Data="{StaticResource FolderGlyph}"/></Button>
-      </StackPanel>
+    <Border Grid.Row="2" x:Name="Taskbar" Background="#F3F3F3" Padding="8,6" BorderBrush="#E1E1E1" BorderThickness="0,1,0,0">
+      <Border.Resources>
+        <Style TargetType="Button" BasedOn="{StaticResource LauncherButton}">
+          <Setter Property="Background" Value="Transparent"/>
+          <Setter Property="BorderBrush" Value="Transparent"/>
+          <Setter Property="Foreground" Value="#1B1B1B"/>
+        </Style>
+      </Border.Resources>
+      <Grid>
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+          <Button x:Name="StartButton" Click="StartClick" ToolTip="Start" AutomationProperties.Name="Start"><Path Width="18" Height="18" Stretch="Uniform" Fill="#0078D4" Data="{StaticResource StartGlyph}"/></Button>
+          <Button x:Name="TaskbarSearch" Click="NotSimulatedClick" Tag="Search" ToolTip="Search is not simulated" AutomationProperties.Name="Search is not simulated"><Path Width="18" Height="18" Stretch="Uniform" Stroke="#1B1B1B" StrokeThickness="1.6" Data="M10,4 A5,5 0 1 1 5,9 A5,5 0 1 1 10,4 M13,13 L17,17"/></Button>
+          <Button x:Name="TaskView" Click="NotSimulatedClick" Tag="Task view" ToolTip="Task view is not simulated" AutomationProperties.Name="Task view is not simulated"><Path Width="18" Height="18" Stretch="Uniform" Stroke="#1B1B1B" StrokeThickness="1.4" Data="M3,5 H12 V14 H3 Z M7,8 H16 V17 H7 Z"/></Button>
+          <Button x:Name="OpenDrives" Click="OpenDrivesClick" ToolTip="File Explorer" AutomationProperties.Name="File Explorer"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#C19C00" StrokeThickness="1.6" Data="{StaticResource FolderGlyph}"/></Button>
+          <Button x:Name="OpenBrowser" Click="OpenBrowserClick" ToolTip="Browser" AutomationProperties.Name="Browser"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#0F6CBD" StrokeThickness="1.6" Data="{StaticResource WebGlyph}"/></Button>
+          <Button x:Name="OpenMail" Click="OpenMailClick" ToolTip="Mail" AutomationProperties.Name="Email"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#0F6CBD" StrokeThickness="1.6" Data="{StaticResource MailGlyph}"/></Button>
+          <Button x:Name="OpenTerminal" Click="OpenTerminalClick" ToolTip="Terminal" AutomationProperties.Name="Terminal"><Path Width="20" Height="20" Stretch="Uniform" Stroke="#1B1B1B" StrokeThickness="1.6" Data="{StaticResource PromptGlyph}"/></Button>
+        </StackPanel>
+        <TextBlock x:Name="TaskbarNote" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="#5A5A5A" Text="Tray is not simulated"/>
+      </Grid>
     </Border>
     <Border x:Name="PcDnsApproval" Grid.RowSpan="3" Visibility="Collapsed" Background="#B0172438"
             PreviewKeyDown="DnsApprovalKey" KeyboardNavigation.TabNavigation="Cycle"
