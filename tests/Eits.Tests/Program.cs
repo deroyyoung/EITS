@@ -6333,6 +6333,11 @@ static void CapstoneGoalChecks()
         .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).ToDictionary(c=>c[1].Replace("**",""),c=>$"{c[3]} {c[6]} {c[7]}");
     T(gaps.Count==variants.Length,"variant count");
     foreach(var v in variants)T(gaps[v.Name]==v.Expect,$"{v.Name}: inventory says {gaps[v.Name]}");
+    // And the same answers in the instructor key's candidate-check table, in variant order.
+    var key=File.ReadAllLines(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")))
+        .SkipWhile(s=>!s.StartsWith("| Variant | Adjacency |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
+        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(c[1].Replace("**",""),$"{c[2]} {c[3]} {c[4]}")).ToArray();
+    T(key.SequenceEqual(variants.Select(v=>(v.Name,v.Expect))),string.Join("; ",key));
 
     // Expected peer, not any neighbor: with the carrier back, BR1 is FULL with HQ-RTR, not BR2-RTR.
     var carrier=variants[3].Lab;

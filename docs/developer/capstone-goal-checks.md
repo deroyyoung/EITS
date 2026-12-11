@@ -1,6 +1,6 @@
 # Capstone goal checks: OSPF adjacency, reach after reload, passive toward
 
-Status: **Core and tests only.** This adds three Lab Builder goal kinds to `GoalKind`. They are the top three goal types ranked in the [capstone grading-gap inventory](capstone-grading-gaps.md#ranked-goal-types). There's no WPF change, so the desktop *Goal type* list can't add them yet. That's Windows-lane work. The shipped capstone lab, its goals, ticket and answer key are unchanged.
+Status: **Core and tests only.** This adds three Lab Builder goal kinds to `GoalKind`. They are the top three goal types ranked in the [capstone grading-gap inventory](capstone-grading-gaps.md#ranked-goal-types). There's no WPF change, so the desktop *Goal type* list can't add them yet. That's Windows-lane work. The shipped capstone lab, its goals and ticket are unchanged. The answer key has a [candidate-checks section](../instructor/capstone-failover-answer-key.md#candidate-grade-checks-piloted-not-in-the-shipped-lab) with the pilot results, but its rubric stays manual until the kinds are reviewed.
 
 ## The three kinds
 
@@ -16,7 +16,7 @@ All three keep today's `LabGoal(Kind, Source, Target)` with two different device
 
 ## What it catches in the capstone
 
-`CapstoneGoalChecks` grades each kind against every variant in the [instructor answer key](../instructor/capstone-failover-answer-key.md#variants-what-grade-shows-and-how-to-tell-them-apart). It fails unless every answer equals the matching prototype column (*Adjacency*, *After reload*, *Passive*) in the inventory's [evidence matrix](capstone-grading-gaps.md#evidence-matrix).
+`CapstoneGoalChecks` grades each kind against every variant in the [instructor answer key](../instructor/capstone-failover-answer-key.md#variants-what-grade-shows-and-how-to-tell-them-apart). It fails unless every answer equals the matching prototype column (*Adjacency*, *After reload*, *Passive*) in the inventory's [evidence matrix](capstone-grading-gaps.md#evidence-matrix), and the answer key's candidate-check table.
 
 | False 4 / 4 today | Caught by |
 | --- | --- |
