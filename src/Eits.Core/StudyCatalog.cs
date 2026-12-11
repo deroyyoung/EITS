@@ -139,7 +139,7 @@ public static class StudyCatalog
             """),
         new("Troubleshoot the DNS/DHCP lab","scope lease renew DNS nslookup grading","Tutorial · works offline",
             """
-            1. Click DNS/DHCP lab and read the incident in Practice lab. Click Grade.
+            1. Choose Labs → DNS/DHCP and read the incident in Practice lab. Click Grade.
             Expected: 0 / 3.
             2. Select PC01. In Console, run ipconfig /all.
             Expected: every value is (not set).
@@ -200,7 +200,7 @@ public static class StudyCatalog
             """),
         new("Build the Sales onboarding domain","sales lab promote OU user group DHCP join DriveMap share","Tutorial · works offline",
             """
-            1. Click Sales lab, then Grade.
+            1. Choose Labs → Sales onboarding, then click Grade.
             Expected: 0 / 6.
             2. Promote SRV01 to corp.test: double-click SRV01, sign in as .\Administrator with Practice123! (Send Ctrl+Alt+Del → Administrator), choose Yes on the UAC prompt for Server Manager, then Add Roles and Features (Server Roles: Active Directory Domain Services; AD DS: corp.test; Install); or select SRV01 and run domain new corp.test.
             Expected: Domain corp.test ready.
@@ -217,7 +217,7 @@ public static class StudyCatalog
             """),
         new("Bring the help desk services online","services lab firewall DNS HTTP SMTP POP3 default deny","Tutorial · works offline",
             """
-            1. Click Services lab, then Grade.
+            1. Choose Labs → Services, then click Grade.
             Expected: 1 / 6 (only FW01 blocks client pings already passes). FW01 has no rules, so it blocks everything else.
             2. On PC01 (student / Practice123!) run nslookup helpdesk.corp.test.
             Expected: ERROR: The configured DNS server is unreachable.
@@ -243,7 +243,7 @@ public static class StudyCatalog
             """),
         new("Troubleshoot the branch outage incident","branch outage trunk VLAN DHCP scope DNS portal handoff","Tutorial · works offline",
             """
-            1. Click Branch outage and read the brief and change record in Practice lab. Click Grade to see the starting score.
+            1. Choose Labs → Branch outage and read the brief and change record in Practice lab. Click Grade to see the starting score.
             2. On PC01, compare ping, ipconfig /renew, nslookup and browsing by IP versus by name. Typical first failure: renew fails until SW01's trunk to SW02 carries both VLAN 10 and VLAN 30 (Ports tab, Trunk VLANs 10,30, or switchport trunk allowed vlan add 10).
             Expected: after the trunk fix, ipconfig /renew gives DHCP lease: 10.66.10.100 and Grade shows 4 / 6.
             3. If names still fail, check the DNS address the scope hands out. The change record says DNS is 10.66.20.10; a wrong scope DNS such as 10.66.20.99 causes ERROR: No unique simulated DNS server at that address. Fix with dhcp scope 10.66.10.100 10.66.10.119 24 10.66.10.1 10.66.20.10, then renew PC01.

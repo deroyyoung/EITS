@@ -12,7 +12,7 @@
 | **Labs → Branch outage** | Branch outage after switch cutover | `branch-outage-01` | 6 | [07](../tutorials/07-branch-outage-lab.md) |
 | **Practice lab → Start / replay DNS variant** | Portal DNS outage | `dns-outage-01a` / `-01b` | 4 | [06](../tutorials/06-dns-outage-lab.md) |
 
-Each button loads a fresh, unsolved copy with no file name. The brief appears in **Practice lab**; you can select and copy it.
+Each command loads a fresh, unsolved copy with no file name. The brief appears in **Practice lab**; you can select and copy it.
 
 ## Grading
 **Grade** checks the current lab and lists `N / M objectives met` with one `PASS` or `TODO` line per objective. Grading:

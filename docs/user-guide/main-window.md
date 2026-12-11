@@ -9,11 +9,11 @@ The main window has seven areas. Controls are listed by label; *Layout 0.1.0* gi
 | --- | --- |
 | **New** | Empty free-build lab. |
 | **Open** / **Save** | Open or save an `.eits.json` lab file. See [Saving and lab files](saving-and-files.md). |
-| **Sales lab**, **Routing lab**, **DNS/DHCP lab**, **Services lab**, **Drive lab**, **Branch outage** | Load a fresh copy of that practice lab. |
+| **Labs → Sales onboarding**, **Labs → Routing**, **Labs → DNS/DHCP**, **Labs → Services**, **Labs → Mapped drive (Sales)**, **Labs → Branch outage** | Load a fresh copy of that practice lab. |
 | **Tickets** | This lab's offline ticket queue. |
 | **Grade** | Check the current lab's objectives. A result card opens in the middle of the window (**Passed** or **Not passed yet**). The full PASS and TODO lines stay in **Practice lab**. |
 
-If the current lab has unsaved changes, any button that replaces it asks first. Save your work first, or choose **No** to stay in your lab. Closing the window asks the same.
+If the current lab has unsaved changes, anything that replaces it asks first. Save your work first, or choose **No** to stay in your lab. Closing the window asks the same.
 
 **Help → Start Here**, and the **Start Here** button at the top of the DEVICES rail, reopen the First Steps lab through that same question. **Labs → First Steps** is the same command. **Help → User Guide** opens this guide inside EITS, offline; **Help → Documentation** and **Help → Tutorials** are unchanged. **Grade** stays at the top right, beside the canvas. **Address Plan** stays on the canvas toolbar, on the canvas right-click menu, and on the A key while the canvas has focus.
 
