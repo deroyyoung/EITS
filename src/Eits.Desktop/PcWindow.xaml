@@ -3,13 +3,18 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="PC desktop" Width="880" Height="620" MinWidth="465" MinHeight="410"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Background="{StaticResource Bg}" Foreground="{StaticResource Text}">
+        Background="#0C111B" Foreground="#E6EFFA">
   <Window.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.MergedDictionaries>
+        <!-- Simulated desktop, taskbar and sign-in stay on their own colors and do not follow Appearance. -->
+        <ResourceDictionary Source="Themes/Dark.xaml"/>
+      </ResourceDictionary.MergedDictionaries>
     <Style x:Key="DesktopAppFrame" TargetType="ContentControl">
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="ContentControl">
-            <Border Background="{StaticResource Bg}" BorderBrush="#5C789C" BorderThickness="1" CornerRadius="9" Margin="22,38,22,12">
+            <Border Background="{DynamicResource Bg}" BorderBrush="#5C789C" BorderThickness="1" CornerRadius="9" Margin="22,38,22,12">
               <DockPanel>
                 <Border DockPanel.Dock="Top" Background="#1A3659" CornerRadius="8,8,0,0" Padding="10,3">
                   <DockPanel>
@@ -26,6 +31,7 @@
       </Setter>
     </Style>
     <Style x:Key="LauncherButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Foreground" Value="#E6EFFA"/>
       <Setter Property="MinWidth" Value="38"/><Setter Property="Padding" Value="8,4"/><Setter Property="Margin" Value="3,0"/>
       <Style.Triggers>
         <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="Active">
@@ -38,6 +44,7 @@
     <Geometry x:Key="MailGlyph">M2,5 H22 V19 H2 Z M2,5 L12,13 L22,5</Geometry>
     <Geometry x:Key="FolderGlyph">M2,7 H8 L11,4 H22 V20 H2 Z M2,9 H22</Geometry>
     <Geometry x:Key="PromptGlyph">M2,4 H22 V20 H2 Z M6,8 L10,12 L6,16 M12,16 H18</Geometry>
+    </ResourceDictionary>
   </Window.Resources>
   <Grid>
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
@@ -88,7 +95,7 @@
                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="PC terminal output"/>
           <DockPanel Grid.Row="2" Margin="0,6,0,4">
             <TextBlock DockPanel.Dock="Left" x:Name="Prompt" FontFamily="Cascadia Mono, Consolas"
-                       Foreground="{StaticResource Accent}" Margin="0,0,8,0" MaxWidth="148"
+                       Foreground="{DynamicResource Accent}" Margin="0,0,8,0" MaxWidth="148"
                        TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
             <Button x:Name="HelpButton" DockPanel.Dock="Right" Click="HelpClick" Content="Help" Margin="6,0,0,0"/>
             <Button x:Name="RunButton" DockPanel.Dock="Right" Click="RunClick" Content="Run"
@@ -194,39 +201,39 @@
             <Grid Margin="16" PreviewKeyDown="NetworkSettingsKey">
               <StackPanel x:Name="NetworkConnections">
                 <TextBlock Text="Network Connections" FontSize="20" FontWeight="SemiBold"/>
-                <TextBlock Text="Control Panel &gt; Network and Internet &gt; Network Connections" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,12"/>
+                <TextBlock Text="Control Panel &gt; Network and Internet &gt; Network Connections" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,12"/>
                 <Button x:Name="Ethernet0" HorizontalContentAlignment="Left" Click="EthernetPropertiesClick" AutomationProperties.Name="Ethernet0 Properties">
                   <StackPanel>
                     <TextBlock Text="Ethernet0" FontWeight="SemiBold"/>
-                    <TextBlock Text="EITS virtual Ethernet" Foreground="{StaticResource Muted}"/>
+                    <TextBlock Text="EITS virtual Ethernet" Foreground="{DynamicResource Muted}"/>
                   </StackPanel>
                 </Button>
               </StackPanel>
-              <Border x:Name="EthernetProperties" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Border x:Name="EthernetProperties" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="16" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                   <TextBlock Text="Ethernet0 Properties" FontSize="18" FontWeight="SemiBold"/>
-                  <TextBlock Text="This connection uses the following items:" TextWrapping="Wrap" Margin="0,10,0,6" Foreground="{StaticResource Muted}"/>
-                  <TextBlock Text="Internet Protocol Version 4 (TCP/IPv4)" Padding="8" TextWrapping="Wrap" Background="{StaticResource Raised}"/>
+                  <TextBlock Text="This connection uses the following items:" TextWrapping="Wrap" Margin="0,10,0,6" Foreground="{DynamicResource Muted}"/>
+                  <TextBlock Text="Internet Protocol Version 4 (TCP/IPv4)" Padding="8" TextWrapping="Wrap" Background="{DynamicResource Raised}"/>
                   <DockPanel Margin="0,14,0,0">
                     <Button x:Name="Ipv4Properties" Content="Properties" Click="Ipv4PropertiesClick" DockPanel.Dock="Right" AutomationProperties.Name="IPv4 properties"/>
                     <Button Content="Cancel" Click="CloseEthernetClick" HorizontalAlignment="Left"/>
                   </DockPanel>
                 </StackPanel>
               </Border>
-              <Border x:Name="Ipv4Dialog" Visibility="Collapsed" Background="{StaticResource Panel}" BorderBrush="{StaticResource Stroke}" BorderThickness="1" Padding="16" MaxWidth="440" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Border x:Name="Ipv4Dialog" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="16" MaxWidth="440" HorizontalAlignment="Center" VerticalAlignment="Center">
                 <StackPanel>
                   <TextBlock Text="Internet Protocol Version 4 (TCP/IPv4) Properties" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                  <TextBlock Text="The address, mask, and gateway come from DHCP or the topology and are read-only here." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{StaticResource Muted}"/>
+                  <TextBlock Text="The address, mask, and gateway come from DHCP or the topology and are read-only here." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{DynamicResource Muted}"/>
                   <TextBlock Text="IPv4 address"/>
-                  <TextBox x:Name="SettingsAddress" IsReadOnly="True" AutomationProperties.Name="IPv4 address" Margin="0,2,0,6" Foreground="{StaticResource Muted}"/>
+                  <TextBox x:Name="SettingsAddress" IsReadOnly="True" AutomationProperties.Name="IPv4 address" Margin="0,2,0,6" Foreground="{DynamicResource Muted}"/>
                   <TextBlock Text="Subnet mask"/>
-                  <TextBox x:Name="SettingsMask" IsReadOnly="True" AutomationProperties.Name="Subnet mask" Margin="0,2,0,6" Foreground="{StaticResource Muted}"/>
+                  <TextBox x:Name="SettingsMask" IsReadOnly="True" AutomationProperties.Name="Subnet mask" Margin="0,2,0,6" Foreground="{DynamicResource Muted}"/>
                   <TextBlock Text="Default gateway"/>
-                  <TextBox x:Name="SettingsGateway" IsReadOnly="True" AutomationProperties.Name="Default gateway" Margin="0,2,0,8" Foreground="{StaticResource Muted}"/>
+                  <TextBox x:Name="SettingsGateway" IsReadOnly="True" AutomationProperties.Name="Default gateway" Margin="0,2,0,8" Foreground="{DynamicResource Muted}"/>
                   <TextBlock Text="Use the following DNS server address" TextWrapping="Wrap" FontWeight="SemiBold"/>
                   <TextBlock Text="Preferred DNS server" Margin="0,6,0,0"/>
                   <TextBox x:Name="SettingsDns" MaxLength="45" AutomationProperties.Name="Preferred DNS server" Margin="0,2,0,6"/>
-                  <TextBlock x:Name="SettingsRights" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{StaticResource Muted}"/>
+                  <TextBlock x:Name="SettingsRights" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Muted}"/>
                   <DockPanel>
                     <Button x:Name="ApplyDns" Click="ApplyDnsClick" Content="OK" DockPanel.Dock="Right" AutomationProperties.Name="Save DNS server"/>
                     <Button x:Name="CancelIpv4" Content="Cancel" Click="CancelIpv4Click" HorizontalAlignment="Left"/>
@@ -288,11 +295,11 @@
           </ScrollViewer>
         </DockPanel>
       </Border>
-      <Border x:Name="LockScreen" Background="{StaticResource WorkspaceBlue}">
+      <Border x:Name="LockScreen" Background="{DynamicResource WorkspaceBlue}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Width="380" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
             <TextBlock Text="Sign in" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{StaticResource Muted}"/>
+            <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{DynamicResource Muted}"/>
             <UniformGrid x:Name="SignInTiles" Rows="1" Margin="0,0,0,12" KeyboardNavigation.TabNavigation="Local">
               <Button x:Name="StudentTile" Content="Student" Margin="4" TabIndex="0" Click="StudentTileClick" AutomationProperties.Name="Student"/>
               <Button x:Name="AdministratorTile" Content="Administrator" Margin="4" TabIndex="1" Click="AdministratorTileClick" AutomationProperties.Name="Administrator"/>
@@ -303,7 +310,7 @@
               <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" KeyDown="UserKey" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
               <TextBlock x:Name="PcLoginPasswordLabel" Text="Lab password" Margin="0,0,0,3"/>
               <PasswordBox x:Name="DrivePassword" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginPasswordLabel}" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
-                 Background="{StaticResource Raised}" Foreground="{StaticResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
+                 Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
               <Button x:Name="DriveSignIn" Content="Sign in" Click="DriveSignInClick" Style="{StaticResource Primary}" HorizontalAlignment="Stretch"/>
             </StackPanel>
             <TextBlock x:Name="LoginFeedback" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>

@@ -57,6 +57,9 @@ public sealed class AppSettings
 {
     public int TourVersionCompleted { get; set; }
 
+    /// <summary>Workspace appearance for this PC. Dark when missing or unrecognized. Not stored in the lab file.</summary>
+    public string Theme { get; set; } = AppTheme.Dark;
+
     public bool ShouldShowTour => TourVersionCompleted < FirstRunTour.Version;
 
     const int MaxBytes = 16 * 1024;
@@ -77,7 +80,9 @@ public sealed class AppSettings
             var info = new FileInfo(path);
             if (!info.Exists || info.Length > MaxBytes) return new();
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path, Encoding.UTF8));
-            return settings is null || settings.TourVersionCompleted < 0 ? new() : settings;
+            if (settings is null || settings.TourVersionCompleted < 0) return new();
+            settings.Theme = AppTheme.Normalize(settings.Theme);
+            return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or System.Security.SecurityException)
         {
@@ -88,6 +93,7 @@ public sealed class AppSettings
     /// <summary>Writes via a temporary file so a crash never leaves a half-written settings file.</summary>
     public void Save(string path)
     {
+        Theme = AppTheme.Normalize(Theme);
         var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         Directory.CreateDirectory(folder);
         var temp = Path.Combine(folder, $".settings-{Guid.NewGuid():N}.tmp");

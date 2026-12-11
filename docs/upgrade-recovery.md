@@ -15,7 +15,7 @@ This procedure has **not** been run end to end on Windows. In particular, instal
 | --- | --- | --- | --- |
 | App files | `%LOCALAPPDATA%\Programs\EITS` | The installer | Replaces them. Uninstall removes the files the **current** version installed. |
 | Your labs (`*.eits.json`) | Wherever you saved them; **Documents** by default | You | Never touches them |
-| Settings | `%LOCALAPPDATA%\EITS\settings.json` | You | Never touches it. It only remembers that you finished the first-run tour. |
+| Settings | `%LOCALAPPDATA%\EITS\settings.json` | You | Never touches it. It remembers the first-run tour and the Light or Dark appearance for this PC. |
 | A lab you saved **inside** the app folder | `%LOCALAPPDATA%\Programs\EITS\…` | You, but it's in the installer's folder | Leaves it, but it's easy to lose. Keep labs elsewhere. |
 
 ## Before any upgrade
@@ -51,4 +51,4 @@ This isn't tested. If you must, uninstall the newer version first (steps 1–5),
 
 ## Settings
 
-`settings.json` holds no lab data. If it's missing or damaged, EITS starts with defaults and shows the first-run tour again. Nothing else is lost.
+`settings.json` holds no lab data. If it's missing or damaged, EITS starts with defaults, shows the first-run tour again, and uses Dark. Nothing else is lost.

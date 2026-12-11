@@ -10,11 +10,14 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
     ("First Steps does not credit a reply from 10.77.1.200 as the 10.77.1.20 ping",FirstStepsRejectsPrefixMatch),
+    ("First Steps text in Tutorial 11 and the observer scorecard matches the lab, its exact results and save/reopen",FirstStepsMatchesTutorialText),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("minimizing a workspace says how to bring it back, and only a running PC promises its session",WorkspaceMinimizeStatus),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
     ("Start Here opens First Steps and will not replace an unsaved lab without a yes",StartHereEntry),
     ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
+    ("light and dark themes share brush keys and meet WCAG AA",LightAndDarkThemeContrast),
+    ("theme preference defaults to Dark and round-trips without clearing the tour",ThemePreferenceRoundTrip),
     ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
     ("Address Plan flags conflicts without editing the lab",AddressPlanInventory),
@@ -132,6 +135,8 @@ var tests = new (string Name,Action Test)[] {
     ("router ACLs and static NAT follow IOS order: inbound before outside-to-inside NAT, outbound after inside-to-outside NAT",RouterAclNatOrder),
     ("shared product version: Core and tests use the versions declared in Directory.Build.props",SharedProductVersion),
     ("DNS-result goal: correct name and wrong IP, unreachable DNS, save/reopen, validation and older labs unchanged",DnsResultGoal),
+    ("capstone goal checks: FULL adjacency with the expected peer, reach after reload on a copy, passive toward a LAN",CapstoneGoalChecks),
+    ("capstone goal kinds: older labs re-save byte-identical, numbers are stable, and unknown kinds are refused",CapstoneGoalCompatibility),
     ("lab catalog: every shipped lab links existing files and opens at the grade it lists",LabCatalog),
     ("enterprise capstone baseline: HQ and two branches reach HQ services over OSPF, with relayed DHCP and DNS, and survive save/reopen",EnterpriseCapstoneBaseline),
     ("Capstone grading-gap matrix: candidate goal checks against every saved variant match the developer doc",CapstoneGradingGaps),
@@ -197,7 +202,10 @@ var tests = new (string Name,Action Test)[] {
     ("console does not invoke shell or echo credentials",ShellSafety),
     ("event log retention and grade is read-only",Events),
     ("pinned signed update manifest and SHA-256 verify exact installer bytes",UpdateManifestVerification),
-    ("upgrade notice requires confirmed newer version and signed release notes",UpdateNoticePolicy)
+    ("upgrade notice requires confirmed newer version and signed release notes",UpdateNoticePolicy),
+    ("user guide bundles every docs/user-guide chapter in contents order",UserGuideCoverage),
+    ("user guide links and anchors resolve inside the bundle or are flagged",UserGuideLinks),
+    ("user guide keeps code, tables, lists and emphasis without raw Markdown",UserGuideRendering)
 };
 int failed=0;
 foreach(var test in tests)
@@ -6145,6 +6153,7 @@ static void QaCleanProfileFixtures()
     Eq("PASS  NOTE-PC02 replied from 192.168.50.2.",Ping(note,"NOTE-PC01","192.168.50.2"));
     var settings=AppSettings.Load(Path.Combine(dir,"settings.json"));
     T(settings.TourVersionCompleted==1&&!settings.ShouldShowTour);
+    Eq(AppTheme.Dark,settings.Theme);
     // A missing settings file is the failure the checklist looks for: the tour comes back.
     T(AppSettings.Load(Path.Combine(dir,"missing-settings.json")).ShouldShowTour);
 }
@@ -6272,6 +6281,174 @@ static void CapstoneGradingGaps()
         .SkipWhile(s=>!s.StartsWith("| Variant |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
         .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(Name:c[1].Replace("**",""),Grade:c[3].Split(' ')[0]+" / 4")).ToArray();
     T(key.Length==rows.Length&&key.All(k=>rows.Any(r=>r.StartsWith($"| {k.Name} |")||r.StartsWith($"| {k.Name.Split(' ')[0]} "))),string.Join(",",key.Select(k=>k.Name)));
+}
+
+static void CapstoneGoalChecks()
+{
+    // docs/developer/capstone-goal-checks.md. The three goal kinds against every capstone variant in the answer key;
+    // each column must equal the matching prototype column in docs/developer/capstone-grading-gaps.md.
+    var path=RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json"));
+    Device D(LabState lab,string name)=>lab.Devices.Single(d=>d.Name==name);
+    string[] Cfg(params string[] lines)=>["enable","configure terminal",..lines,"end"];
+    const string Save="copy running-config startup-config";
+    LabState Submit(LabState lab)
+    {
+        var tmp=Path.Combine(Path.GetTempPath(),$"eits-goalchecks-{Guid.NewGuid():N}.json");
+        try{Persistence.Write(tmp,lab);return Persistence.Read(tmp);}finally{File.Delete(tmp);}
+    }
+    LabState Fresh()=>Persistence.Read(path);
+    LabState Do(Action<LabState> change){var l=Fresh();change(l);return Submit(l);}
+    LabGoal Goal(LabState l,GoalKind k,string a,string b)=>new(k,D(l,a).Id,D(l,b).Id);
+    bool Pass(LabState l,GoalKind k,string a,string b)
+    {
+        var c=new CustomLab("Checks","Read-only goal checks.",[Goal(l,k,a,b)],[]);
+        LabBuilder.Check(l,c);
+        var before=Persistence.Encode(l);
+        var pass=LabBuilder.Grade(l,c).Single().Pass;
+        T(Persistence.Encode(l)==before,$"{k} changed the lab it graded");   // read-only, including after-reload
+        return pass;
+    }
+    string Y(bool b)=>b?"yes":"no";
+    string Row(LabState l)=>$"{Y(Pass(l,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR"))} {Y(Pass(l,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"))} {Y(Pass(l,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01"))}";
+    var fix=Cfg("router ospf 1","no passive-interface Gi0/1");
+    var variants=new (string Name,LabState Lab,string Expect)[]
+    {
+        ("Unattempted",Fresh(),"no no yes"),
+        ("Solved",Do(l=>RCli(l,D(l,"BR2-RTR"),[..fix,Save])),"yes yes yes"),
+        ("Not saved",Do(l=>RCli(l,D(l,"BR2-RTR"),fix)),"yes no yes"),
+        ("Carrier cable re-enabled",Do(l=>l.Links.Single(k=>!k.Enabled).Enabled=true),"no yes yes"),
+        ("Static routes around the outage",Do(l=>{
+            RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save]);
+            RCli(l,D(l,"BR2-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.9"),Save]);
+            RCli(l,D(l,"HQ-RTR"),[..Cfg("ip route 10.20.10.0 255.255.255.0 10.255.0.6"),Save]);}),"no yes yes"),
+        ("Static default on BR1 only",Do(l=>RCli(l,D(l,"BR1-RTR"),[..Cfg("ip route 0.0.0.0 0.0.0.0 10.255.0.10"),Save])),"no no yes"),
+        ("Wrong end of the link",Do(l=>RCli(l,D(l,"BR1-RTR"),[..fix,Save])),"no no yes"),
+        ("Wrong interface",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/2"),Save])),"no no no"),
+        ("Solved, but noisy",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("router ospf 1","no passive-interface Gi0/1","no passive-interface Gi0/2"),Save])),"yes yes no"),
+        ("Over-correction",Do(l=>RCli(l,D(l,"BR2-RTR"),[..Cfg("no router ospf 1"),Save])),"no no no"),
+    };
+    foreach(var v in variants)T(Row(v.Lab)==v.Expect,$"{v.Name}: {Row(v.Lab)}, expected {v.Expect}");
+
+    // The same answers as the prototype matrix in the grading-gap inventory (columns Adjacency, After reload, Passive).
+    var gaps=File.ReadAllLines(RepoFile(Path.Combine("docs","developer","capstone-grading-gaps.md")))
+        .SkipWhile(s=>!s.StartsWith("| Variant | Grade |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
+        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).ToDictionary(c=>c[1].Replace("**",""),c=>$"{c[3]} {c[6]} {c[7]}");
+    T(gaps.Count==variants.Length,"variant count");
+    foreach(var v in variants)T(gaps[v.Name]==v.Expect,$"{v.Name}: inventory says {gaps[v.Name]}");
+    // And the same answers in the instructor key's candidate-check table, in variant order.
+    var key=File.ReadAllLines(RepoFile(Path.Combine("docs","instructor","capstone-failover-answer-key.md")))
+        .SkipWhile(s=>!s.StartsWith("| Variant | Adjacency |")).Skip(2).TakeWhile(s=>s.StartsWith('|'))
+        .Select(s=>s.Split('|',StringSplitOptions.TrimEntries)).Select(c=>(c[1].Replace("**",""),$"{c[2]} {c[3]} {c[4]}")).ToArray();
+    T(key.SequenceEqual(variants.Select(v=>(v.Name,v.Expect))),string.Join("; ",key));
+
+    // Expected peer, not any neighbor: with the carrier back, BR1 is FULL with HQ-RTR, not BR2-RTR.
+    var carrier=variants[3].Lab;
+    T(Pass(carrier,GoalKind.OspfAdjacency,"BR1-RTR","HQ-RTR")&&!Pass(carrier,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR"));
+    // The neighbor table says FULL for the peer the goal credits, from both ends.
+    var solved=variants[1].Lab;
+    T(RShow(solved,D(solved,"BR1-RTR"),"show ip ospf neighbor").Contains("3.3.3.3         FULL     10.255.0.10     Gi0/1"));
+    T(Pass(solved,GoalKind.OspfAdjacency,"BR2-RTR","BR1-RTR"));
+    // A powered-off peer is not a neighbor.
+    var off=Submit(solved);D(off,"BR2-RTR").Online=false;
+    T(!Pass(off,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR"));
+
+    // After reload pins the unsaved fix: plain reach passes on the running state, the reload check doesn't,
+    // and the open lab still has the running fix afterwards.
+    var unsaved=variants[2].Lab;
+    T(Pass(unsaved,GoalKind.ReachIPv4,"BR1-PC01","HQ-SRV01")&&!Pass(unsaved,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"));
+    T(!RShow(unsaved,D(unsaved,"BR2-RTR"),"show running-config").Contains("passive-interface Gi0/1"));
+    T(RShow(unsaved,D(unsaved,"BR1-RTR"),"show ip ospf neighbor").Contains("3.3.3.3         FULL"));
+
+    // A reload the simulator refuses is TODO for the after-reload goal, not an error. Solved file, then BR2-RTR is renamed in
+    // the Inspector without saving and HQ-PC01 takes its saved hostname: reloading BR2-RTR would collide. Grade and Preview still list every
+    // goal, the others grade as before, and the live lab is unchanged.
+    var clash=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"BR2-RTR").Name="BR2-NEW";D(l,"HQ-PC01").Name="BR2-RTR";});
+    LabGoal G2(LabState l,GoalKind k,string a,string b)=>new(k,D(l,a).Id,D(l,b).Id);
+    var mixed=new CustomLab("Checks","Read-only goal checks.",[
+        G2(clash,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"),
+        G2(clash,GoalKind.ReachIPv4,"BR1-PC01","HQ-SRV01"),
+        G2(clash,GoalKind.OspfAdjacency,"BR1-RTR","BR2-NEW"),
+        G2(clash,GoalKind.OspfPassiveToward,"BR2-NEW","BR2-PC01")],[]);
+    LabBuilder.Check(clash,mixed);
+    var clashBefore=Persistence.Encode(clash);
+    var probe=Persistence.Decode(clashBefore);
+    try{new StartupConfiguration(probe,D(probe,"BR2-NEW")).Reload();T(false,"expected a refusal");}
+    catch(StartupReloadRefusedException e){T(e.Message.Contains("already in use"),e.Message);}
+    T(LabBuilder.Grade(clash,mixed).Select(x=>x.Pass).SequenceEqual(new[]{false,true,true,true}));
+    T(LabBuilder.Preview(clash,mixed).Select(x=>x.Pass).SequenceEqual(new[]{false,true,true,true}));
+    Eq(clashBefore,Persistence.Encode(clash));
+    // A router that is switched off doesn't reload, and doesn't abort the goal either.
+    var hostOff=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"HQ-PC01").Online=false;});
+    T(Pass(hostOff,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"));
+    var offRouter=Do(l=>{RCli(l,D(l,"BR2-RTR"),[..fix,Save]);D(l,"BR2-RTR").Online=false;});
+    T(!Pass(offRouter,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"));
+
+    // Passive separates the noisy fix from the intended one on the same adjacency.
+    var noisy=variants[8].Lab;
+    T(Pass(noisy,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR")&&!Pass(noisy,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01"));
+    T(Pass(solved,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01"));
+    // A host on no OSPF network gives no credit: there is nothing passive toward it.
+    T(!Pass(solved,GoalKind.OspfPassiveToward,"BR1-RTR","BR2-PC01"));
+
+    // Device rules: adjacency is router to router; passive is router to host; switches are never goal ends.
+    bool Refused(LabState l,LabGoal g){try{LabBuilder.Check(l,new("T","Ticket.",[g],[]));return false;}catch(InvalidOperationException){return true;}}
+    var f=Fresh();
+    T(Refused(f,Goal(f,GoalKind.OspfAdjacency,"BR1-PC01","BR2-RTR"))&&Refused(f,Goal(f,GoalKind.OspfAdjacency,"BR1-RTR","HQ-SRV01")));
+    T(Refused(f,Goal(f,GoalKind.OspfPassiveToward,"BR2-RTR","BR1-RTR"))&&Refused(f,Goal(f,GoalKind.OspfPassiveToward,"BR2-PC01","BR2-RTR")));
+    var sw=f.Devices.First(d=>d.Kind==DeviceKind.Switch);
+    T(Refused(f,new(GoalKind.ReachIPv4AfterReload,D(f,"BR1-PC01").Id,sw.Id)));
+    T(!Refused(f,Goal(f,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01")));
+
+    // Descriptions, and the goals survive Apply, save/reopen and a learner copy with the same answers.
+    var goals=new List<LabGoal>{Goal(solved,GoalKind.OspfAdjacency,"BR1-RTR","BR2-RTR"),Goal(solved,GoalKind.ReachIPv4AfterReload,"BR1-PC01","HQ-SRV01"),Goal(solved,GoalKind.OspfPassiveToward,"BR2-RTR","BR2-PC01")};
+    T(goals.Select(g=>LabBuilder.Describe(solved,g)).SequenceEqual(new[]{
+        "BR1-RTR has a FULL OSPF neighbor BR2-RTR",
+        "BR1-PC01 reaches HQ-SRV01 over IPv4 after saved configs reload",
+        "BR2-RTR keeps OSPF passive toward BR2-PC01"}));
+    var authored=Submit(solved);
+    LabBuilder.Apply(authored,new("Capstone checks","Keep the backup path, saved, with user LANs passive.",goals,[]));
+    var reopened=Submit(authored);
+    T(reopened.CustomExercise!.Goals.SequenceEqual(goals)&&LabBuilder.Grade(reopened,reopened.CustomExercise).All(x=>x.Pass));
+    T(Persistence.Encode(authored).Contains("\"OspfAdjacency\"")&&!Persistence.Encode(Fresh()).Contains("OspfAdjacency"));
+    var start=Fresh();
+    LabBuilder.Apply(start,new("Capstone checks","Fix it.",[..goals.Select(g=>g with{})],[]));
+    var learner=LabBuilder.LearnerCopy(start,start.CustomExercise!,false);
+    T(LabBuilder.Grade(learner,learner.CustomExercise!).Select(x=>x.Pass).SequenceEqual(new[]{false,false,true}));
+}
+
+static void CapstoneGoalCompatibility()
+{
+    // docs/developer/capstone-goal-checks.md#compatibility-matrix. Rows 1-2: every shipped lab and the pre-DNS-goal fixture
+    // re-saves byte-identical (LF text) and uses none of the new kind names.
+    string Lf(string t)=>t.Replace("\r\n","\n").TrimEnd();
+    var files=Directory.GetFiles(RepoFile(Path.Combine("docs","labs")),"*.eits.json").Order()
+        .Append(RepoFile(Path.Combine("tests","Eits.Tests","Fixtures","pre-dns-goal","all-older-goal-kinds.eits.json"))).ToList();
+    T(files.Count>=9,$"{files.Count} files");
+    string[] added=["OspfAdjacency","ReachIPv4AfterReload","OspfPassiveToward"];
+    foreach(var f in files)
+    {
+        var text=File.ReadAllText(f);
+        T(added.All(k=>!text.Contains(k)),f);
+        Eq(Lf(text),Lf(Persistence.Encode(Persistence.Decode(text))));
+    }
+    // Row 3: the kinds are appended; existing numbers (the desktop list maps by index) don't move.
+    T(Enum.GetNames<GoalKind>().SequenceEqual(["ReachIPv4","ReachIPv6","DomainMembership","ResolveName",..added]),string.Join(",",Enum.GetNames<GoalKind>()));
+    // Rows 4-5: a lab using a new kind saves it by name. A kind this build doesn't know, which is what an older build sees in such
+    // a file, is refused on open, as is a number in place of the name.
+    var lab=Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-failover.eits.json")));
+    Guid Id(string n)=>lab.Devices.Single(d=>d.Name==n).Id;
+    LabBuilder.Apply(lab,new("Compat","Probe.",[new(GoalKind.ReachIPv4,Id("HQ-PC01"),Id("HQ-SRV01")),new(GoalKind.OspfPassiveToward,Id("BR2-RTR"),Id("BR2-PC01"))],[]));
+    var json=Persistence.Encode(lab);
+    T(json.Contains("\"Kind\": \"OspfPassiveToward\""));
+    bool Refused(string t){try{Persistence.Decode(t);return false;}catch(Exception e) when(e is InvalidDataException or System.Text.Json.JsonException){return true;}}
+    foreach(var bad in new[]{"\"OspfPassiveTowardV2\"","6"})
+    {
+        var edited=json.Replace("\"OspfPassiveToward\"",bad);
+        T(edited!=json&&Refused(edited),bad);
+    }
+    // Row 6: removing the new goal again leaves no trace of it in the saved file.
+    LabBuilder.Apply(lab,new("Compat","Probe.",[new(GoalKind.ReachIPv4,Id("HQ-PC01"),Id("HQ-SRV01"))],[]));
+    T(!Persistence.Encode(lab).Contains("OspfPassiveToward"));
 }
 
 static void TracertTtlLimits()
@@ -7727,7 +7904,7 @@ static void LacpSpanningTree()
 
 static void WorkspaceThemeContrast()
 {
-    var theme=ThemeBrushes();
+    var theme=ThemeBrushes("Themes/Dark.xaml");
     // Text, Muted (captions) and Accent (CLI prompt) on the dark surfaces those windows actually use.
     foreach(var fg in new[]{"Text","Muted","Accent"})
         foreach(var bg in new[]{"WorkspaceBlue","Bg","Panel"})
@@ -7735,33 +7912,117 @@ static void WorkspaceThemeContrast()
     // The old bug: the same light text on the default white window.
     T(ColorContrast.Ratio(theme["Text"],"#FFFFFF")<1.5);
     T(ColorContrast.Ratio(theme["Muted"],"#FFFFFF")<ColorContrast.MinimumText);
-    // Read each window's own Background and Foreground. A missing Background fails here, before the ratio check.
-    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow","AddRolesWizardWindow"})
-    {
-        var (background,foreground)=WindowChrome(window,theme);
-        Eq(theme["WorkspaceBlue"],background);
-        Eq(theme["Text"],foreground);
-        T(ColorContrast.Ratio(theme["Text"],background)>=ColorContrast.MinimumText,$"{window} heading on its background");
-        T(ColorContrast.Ratio(theme["Muted"],background)>=ColorContrast.MinimumText,$"{window} caption on its background");
-    }
+    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow"})
+        AssertWindowChrome(window,theme,"dark");
+    // The Add Roles wizard is pinned to the dark simulated colors.
+    var (wizardBg,wizardFg)=WindowChrome("AddRolesWizardWindow",theme);
+    Eq(theme["WorkspaceBlue"],wizardBg);
+    Eq(theme["Text"],wizardFg);
     Eq(21.0,Math.Round(ColorContrast.Ratio("#000000","#FFFFFF"),2));
     Eq(1.0,ColorContrast.Ratio("#123456","#123456"));
     try{ColorContrast.Ratio("white","#000000");T(false,"Expected a format error.");}catch(FormatException){}
 }
 
-static Dictionary<string,string> ThemeBrushes()
+static void LightAndDarkThemeContrast()
+{
+    var dark=ThemeBrushes("Themes/Dark.xaml");
+    var light=ThemeBrushes("Themes/Light.xaml");
+    var darkKeys=dark.Keys.Order(StringComparer.Ordinal).ToArray();
+    var lightKeys=light.Keys.Order(StringComparer.Ordinal).ToArray();
+    T(darkKeys.SequenceEqual(lightKeys,StringComparer.Ordinal));
+    T(darkKeys.SequenceEqual(AppTheme.BrushKeys.Order(StringComparer.Ordinal),StringComparer.Ordinal));
+    T(AppTheme.HighContrastRoles.Keys.Order(StringComparer.Ordinal).SequenceEqual(darkKeys,StringComparer.Ordinal));
+    foreach(var role in AppTheme.HighContrastRoles.Values.Distinct(StringComparer.Ordinal))
+        T(role is "Window" or "WindowText" or "Control" or "ControlText" or "Highlight" or "HighlightText",role);
+    AssertReadable(dark,"dark");
+    AssertReadable(light,"light");
+    // Light text has to stay readable on white; dark text was the old unreadable pair.
+    T(ColorContrast.Ratio(light["Text"],"#FFFFFF")>=ColorContrast.MinimumText);
+    T(ColorContrast.Ratio(light["Muted"],"#FFFFFF")>=ColorContrast.MinimumText);
+    T(ColorContrast.Ratio(dark["Text"],"#FFFFFF")<1.5);
+    foreach(var window in new[]{"SwitchWindow","RouterWindow","FirewallWindow"})
+        AssertWindowChrome(window,light,"light");
+    Eq("#E6EFFA",dark["Text"]);
+    Eq("#0C111B",dark["Bg"]);
+    T(light["Text"]!=dark["Text"]&&light["Bg"]!=dark["Bg"]);
+}
+
+static void AssertReadable(IReadOnlyDictionary<string,string> theme,string name)
+{
+    foreach(var fg in new[]{"Text","Muted","Accent","SelectedText"})
+        foreach(var bg in new[]{"WorkspaceBlue","Bg","Panel","Raised","ControlHover","ControlSelected","CanvasFill"})
+            T(ColorContrast.Ratio(theme[fg],theme[bg])>=ColorContrast.MinimumText,$"{name} {fg} on {bg}: {ColorContrast.Ratio(theme[fg],theme[bg]):0.00}");
+    T(ColorContrast.Ratio(theme["PrimaryText"],theme["PrimaryFill"])>=ColorContrast.MinimumText,$"{name} primary");
+    T(ColorContrast.Ratio(theme["Accent"],theme["LogoFill"])>=ColorContrast.MinimumText,$"{name} logo");
+    foreach(var fg in new[]{"Danger","DeviceRouter","DeviceSwitch","DeviceFirewall","DeviceServer","DeviceComputer","DevicePrinter"})
+        T(ColorContrast.Ratio(theme[fg],theme["Raised"])>=ColorContrast.MinimumText,$"{name} {fg}");
+    foreach(var (fg,bg) in new[]{("TicketComboText","TicketComboSurface"),("TicketComboText","TicketComboSelected"),("TicketComboDisabled","TicketComboSurface"),("TicketComboDisabled","TicketComboSelected"),("TraceComboText","TraceComboSurface"),("TraceComboText","TraceComboSelected"),("TraceComboPrompt","TraceComboSurface")})
+        T(ColorContrast.Ratio(theme[fg],theme[bg])>=ColorContrast.MinimumText,$"{name} {fg} on {bg}");
+    foreach(var (fg,bg) in new[]{("Accent","Bg"),("Accent","Raised"),("LinkUp","CanvasFill"),("LinkDown","CanvasFill"),("PacketFail","CanvasFill")})
+        T(ColorContrast.Ratio(theme[fg],theme[bg])>=3,$"{name} {fg} on {bg}: {ColorContrast.Ratio(theme[fg],theme[bg]):0.00}");
+    // Light borders have to stay visible on pale surfaces. Dark keeps its existing low-contrast strokes.
+    if(name=="light")
+        foreach(var bg in new[]{"Bg","Raised","Panel"})
+            T(ColorContrast.Ratio(theme["Stroke"],theme[bg])>=3,$"{name} Stroke on {bg}: {ColorContrast.Ratio(theme["Stroke"],theme[bg]):0.00}");
+}
+
+static void AssertWindowChrome(string window,IReadOnlyDictionary<string,string> theme,string name)
+{
+    var (background,foreground)=WindowChrome(window,theme);
+    Eq(theme["WorkspaceBlue"],background);
+    Eq(theme["Text"],foreground);
+    T(ColorContrast.Ratio(foreground,background)>=ColorContrast.MinimumText,$"{name} {window} heading");
+    T(ColorContrast.Ratio(theme["Muted"],background)>=ColorContrast.MinimumText,$"{name} {window} caption");
+}
+
+static void ThemePreferenceRoundTrip()
+{
+    Eq(AppTheme.Dark,AppTheme.Normalize(null));
+    Eq(AppTheme.Dark,AppTheme.Normalize("  "));
+    Eq(AppTheme.Dark,AppTheme.Normalize("neon"));
+    Eq(AppTheme.Light,AppTheme.Normalize(" light "));
+    Eq(AppTheme.Light,AppTheme.Normalize("LIGHT"));
+    var folder=Path.Combine(Path.GetTempPath(),"eits-theme-"+Guid.NewGuid().ToString("N"));
+    try
+    {
+        var file=Path.Combine(folder,"settings.json");
+        Eq(AppTheme.Dark,AppSettings.Load(file).Theme);
+        T(AppSettings.Load(file).ShouldShowTour);
+        new AppSettings{Theme="LIGHT",TourVersionCompleted=0}.Save(file);
+        var saved=AppSettings.Load(file);
+        Eq(AppTheme.Light,saved.Theme);
+        T(saved.ShouldShowTour);
+        T(File.ReadAllText(file).Contains("\"Theme\": \"Light\"",StringComparison.Ordinal));
+        saved.TourVersionCompleted=FirstRunTour.Version;
+        saved.Save(file);
+        var kept=AppSettings.Load(file);
+        Eq(AppTheme.Light,kept.Theme);
+        T(!kept.ShouldShowTour);
+        File.WriteAllText(file,"{\"TourVersionCompleted\":1}");
+        var old=AppSettings.Load(file);
+        Eq(AppTheme.Dark,old.Theme);
+        T(!old.ShouldShowTour);
+        File.WriteAllText(file,"{\"TourVersionCompleted\":0,\"Theme\":\"neon\"}");
+        Eq(AppTheme.Dark,AppSettings.Load(file).Theme);
+        File.WriteAllText(file,"{\"TourVersionCompleted\":0,\"Theme\":null}");
+        Eq(AppTheme.Dark,AppSettings.Load(file).Theme);
+    }
+    finally { if(Directory.Exists(folder)) Directory.Delete(folder,true); }
+}
+
+static Dictionary<string,string> ThemeBrushes(string relative)
 {
     XNamespace xaml="http://schemas.microsoft.com/winfx/2006/xaml";
     var brushes=new Dictionary<string,string>(StringComparer.Ordinal);
-    foreach(var brush in XDocument.Load(Path.Combine(DesktopDir(),"App.xaml")).Descendants())
+    foreach(var brush in XDocument.Load(Path.Combine(DesktopDir(),relative.Replace('/',Path.DirectorySeparatorChar))).Descendants())
     {
         if(brush.Name.LocalName!="SolidColorBrush")continue;
         var key=(string?)brush.Attribute(xaml+"Key");
         var color=(string?)brush.Attribute("Color");
-        if(key is {Length:>0} && color is {Length:>0})brushes[key]=color;
+        if(key is not {Length:>0} || key.StartsWith("{",StringComparison.Ordinal) || color is not {Length:>0})continue;
+        brushes[key]=color;
     }
-    foreach(var name in new[]{"Text","Muted","Accent","WorkspaceBlue","Bg","Panel"})
-        if(!brushes.ContainsKey(name))throw new InvalidOperationException("App.xaml is missing "+name);
+    if(brushes.Count==0)throw new InvalidOperationException(relative+" has no brushes.");
     return brushes;
 }
 
@@ -7779,9 +8040,9 @@ static (string Background,string Foreground) WindowChrome(string window,IReadOnl
 
 static string ResolveBrush(string window,string property,string declared,IReadOnlyDictionary<string,string> theme)
 {
-    const string mark="{StaticResource ";
-    if(declared.StartsWith(mark,StringComparison.Ordinal)&&declared.EndsWith('}'))
+    foreach(var mark in new[]{"{StaticResource ","{DynamicResource "})
     {
+        if(!declared.StartsWith(mark,StringComparison.Ordinal)||!declared.EndsWith('}'))continue;
         var key=declared[mark.Length..^1].Trim();
         if(!theme.TryGetValue(key,out var color))
             throw new InvalidOperationException($"{window} {property} uses unknown brush {key}.");
@@ -7824,6 +8085,45 @@ static void FirstSteps()
     Eq(4,done.Count(x=>x.Pass));
     var solved=Exercises.Create(FirstStepsLab.Id,solved:true);
     Eq(4,Exercises.Grade(solved).Count(x=>x.Pass));
+}
+
+static void FirstStepsMatchesTutorialText()
+{
+    // Tutorial 11 and the uncoached observer scorecard quote these exact strings; keep them true on main.
+    var tutorial=File.ReadAllText(RepoFile(Path.Combine("docs","tutorials","11-first-steps-lab.md")));
+    var observer=File.ReadAllText(RepoFile(Path.Combine("docs","qa","uncoached-classroom-acceptance.md")));
+    const string reply="PASS  PC02 replied from 10.77.1.20.";
+    foreach(var text in new[]{"Not passed yet","0 / 4 objectives met","4 / 4 objectives met","`10.77.1.10`","PASS  PC02 replied from 10.77.1.20"})
+        T(tutorial.Contains(text,StringComparison.Ordinal),"Tutorial 11 no longer says: "+text);
+    foreach(var text in new[]{"0 / 4 objectives met","4 / 4 objectives met","*Not passed yet*","*Passed*",reply})
+        T(observer.Contains(text,StringComparison.Ordinal),"uncoached acceptance no longer says: "+text);
+
+    // Starter: PC01 at 10.77.1.10/24 cabled to SW01, nothing else.
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var pc1=lab.Find("PC01")!;var sw=lab.Find("SW01")!;
+    Eq(2,lab.Devices.Count);Eq(1,lab.Links.Count);T(lab.Links[0].Has(pc1.Id)&&lab.Links[0].Has(sw.Id));
+    Eq("10.77.1.10",pc1.Network.IPv4);Eq(24,pc1.Network.Prefix4);
+    var start=GradeReport.Of(lab);
+    Eq("Not passed yet",start.Headline);Eq("0/4",start.Score);
+    var lines=start.PaneText.Split('\n');
+    Eq("0 / 4 objectives met",lines[0]);Eq(4,lines.Skip(1).Count(x=>x.StartsWith("TODO  ",StringComparison.Ordinal)));
+
+    // Steps 3-7 through the engine, then the exact reply and final card.
+    var pc2=lab.Add(DeviceKind.Computer,525,142);Eq("PC02",pc2.Name);
+    lab.Connect(pc2,sw);pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=24;
+    var output=new LabShell(lab).Run(pc1,"ping 10.77.1.20");
+    T(output.StartsWith(reply,StringComparison.Ordinal),output);
+    var done=GradeReport.Of(lab);
+    Eq("Passed",done.Headline);Eq("4/4",done.Score);T(done.PaneText.StartsWith("4 / 4 objectives met\n",StringComparison.Ordinal));
+
+    // Save, reopen: three devices, two cables, PC02's address and 4/4 survive.
+    var file=Path.Combine(Path.GetTempPath(),$"eits-firststeps-{Guid.NewGuid():N}.eits.json");
+    try{
+        Persistence.Write(file,lab);var copy=Persistence.Read(file);
+        Eq(3,copy.Devices.Count);Eq(2,copy.Links.Count);
+        Eq("10.77.1.20",copy.Find("PC02")!.Network.IPv4);Eq(24,copy.Find("PC02")!.Network.Prefix4);
+        Eq("4/4",GradeReport.Of(copy).Score);
+    }finally{File.Delete(file);}
 }
 
 static void FirstStepsGrading()
@@ -7941,6 +8241,94 @@ static void WorkspaceMinimizeStatus()
     T(!WorkspaceMinimize.Status(pc).Contains("where you left it",StringComparison.Ordinal));
 }
 
+static void UserGuideCoverage()
+{
+    var folder=RepoFile(Path.Combine("docs","user-guide"));
+    var onDisk=Directory.GetFiles(folder,"*.md").Select(Path.GetFileName).Order(StringComparer.Ordinal).ToArray();
+    T(onDisk.Length>=15,$"Expected the guide chapters on disk; found {onDisk.Length}.");
+    Eq(string.Join(",",onDisk),string.Join(",",UserGuide.EmbeddedFiles()));
+    var chapters=UserGuide.Chapters;
+    Eq(UserGuide.IndexFile,chapters[0].File);
+    Eq(onDisk.Length,chapters.Count);
+    // Every chapter is reachable from the contents page, in the order it lists them.
+    var listed=chapters[0].Blocks.SelectMany(GuideMarkdown.Links).Select(l=>UserGuide.Resolve(UserGuide.IndexFile,l))
+        .Where(l=>l.Kind==GuideLinkKind.Chapter&&l.File!=UserGuide.IndexFile).Select(l=>l.File).Distinct().ToArray();
+    Eq(string.Join(",",listed),string.Join(",",chapters.Skip(1).Select(c=>c.File)));
+    foreach(var chapter in chapters)
+    {
+        T(chapter.Title.Length>0&&!chapter.Title.Contains('#'),$"{chapter.File} needs a title.");
+        Eq(File.ReadAllText(Path.Combine(folder,chapter.File)).Replace("\r\n","\n").Length>0,true);
+    }
+    // The embedded text is the file on disk, not a copy.
+    var main=GuideMarkdown.Parse("x.md",File.ReadAllText(Path.Combine(folder,"main-window.md")));
+    Eq(main.Blocks.Count,UserGuide.Find("main-window.md")!.Blocks.Count);
+}
+static void UserGuideLinks()
+{
+    int chapterLinks=0,external=0,outside=0;
+    foreach(var chapter in UserGuide.Chapters)
+    foreach(var target in chapter.Blocks.SelectMany(GuideMarkdown.Links))
+    {
+        var link=UserGuide.Resolve(chapter.File,target);
+        switch(link.Kind)
+        {
+            case GuideLinkKind.Chapter:
+                var to=UserGuide.Find(link.File);
+                T(to is not null,$"{chapter.File}: {target} names a page that is not bundled.");
+                T(to!.HasAnchor(link.Anchor),$"{chapter.File}: {target} names a heading that does not exist.");
+                chapterLinks++;break;
+            case GuideLinkKind.External:
+                T(link.Address.StartsWith("https://",StringComparison.Ordinal),$"{chapter.File}: {target} is not https.");
+                external++;break;
+            case GuideLinkKind.OutsideGuide:
+                T(File.Exists(RepoFile(link.Address.Replace('/',Path.DirectorySeparatorChar))),$"{chapter.File}: {target} leads to a missing file {link.Address}.");
+                T(UserGuide.OutsideMessage(link).Contains(link.Address,StringComparison.Ordinal));
+                outside++;break;
+            default: throw new Exception($"{chapter.File}: {target} cannot be followed.");
+        }
+    }
+    T(chapterLinks>20&&external>0&&outside>0,$"Expected every link kind; got {chapterLinks}/{external}/{outside}.");
+    // Same-page, cross-page with anchor, outside and unsafe links.
+    var same=UserGuide.Resolve("routers.md","#ospf");Eq(GuideLinkKind.Chapter,same.Kind);Eq("routers.md",same.File);Eq("ospf",same.Anchor);
+    var cross=UserGuide.Resolve("glossary.md","routers.md#static-nat");Eq("routers.md",cross.File);Eq("static-nat",cross.Anchor);
+    var tutorial=UserGuide.Resolve("limitations.md","../tutorials/00-getting-started.md");
+    Eq(GuideLinkKind.OutsideGuide,tutorial.Kind);Eq("docs/tutorials/00-getting-started.md",tutorial.Address);
+    T(UserGuide.OutsideMessage(tutorial).Contains("Help → Tutorials"));
+    Eq(GuideLinkKind.OutsideGuide,UserGuide.Resolve("limitations.md","../PROGRESS.md").Kind);
+    foreach(var unsafeLink in new[]{"http://example.com","file:///C:/Windows","javascript:alert(1)","mailto:a@b.c","//host/share",""})
+        T(UserGuide.Resolve("routers.md",unsafeLink).Kind is GuideLinkKind.Broken or GuideLinkKind.OutsideGuide&&UserGuide.Resolve("routers.md",unsafeLink).Kind!=GuideLinkKind.External,$"{unsafeLink} must not open.");
+    // Duplicate headings get GitHub's -1 suffix.
+    var dup=GuideMarkdown.Parse("d.md","# T\n## Notes\n## Notes\n");
+    Eq("notes-1",dup.Blocks.OfType<GuideHeading>().Last().Anchor);
+}
+static void UserGuideRendering()
+{
+    var all=UserGuide.Chapters.SelectMany(c=>c.Blocks).ToList();
+    var fences=Directory.GetFiles(RepoFile(Path.Combine("docs","user-guide")),"*.md").SelectMany(File.ReadLines).Count(l=>l.TrimStart().StartsWith("```",StringComparison.Ordinal));
+    T(fences>0);Eq(fences/2,all.OfType<GuideCode>().Count());
+    T(all.OfType<GuideTable>().Any(),"Expected tables.");
+    T(all.OfType<GuideQuote>().Any(),"Expected block quotes.");
+    T(all.OfType<GuideList>().Any(l=>l.Ordered)&&all.OfType<GuideList>().Any(l=>l.Items.Any(i=>i.Depth>0)),"Expected numbered and nested lists.");
+    // An escaped pipe stays inside its cell, as text.
+    var table=GuideMarkdown.Parse("t.md","| A | B |\n|---|---|\n| `x \\| y` | one \\| two |\n").Blocks.OfType<GuideTable>().Single();
+    Eq(2,table.Rows[0].Count);Eq("x | y",GuideMarkdown.Plain(table.Rows[0][0]));Eq("one | two",GuideMarkdown.Plain(table.Rows[0][1]));
+    // No raw Markdown markers survive outside code.
+    foreach(var chapter in UserGuide.Chapters)
+    foreach(var block in chapter.Blocks)
+    {
+        IEnumerable<IReadOnlyList<GuideInline>> texts=block switch{
+            GuideHeading h=>[h.Text],GuideParagraph p=>[p.Text],GuideQuote q=>[q.Text],
+            GuideList l=>l.Items.Select(i=>i.Text),GuideTable t=>t.Header.Concat(t.Rows.SelectMany(r=>r)),_=>[]};
+        foreach(var run in texts.SelectMany(x=>x).Where(r=>r.Style!=GuideStyle.Code))
+            T(!run.Text.Contains("**")&&!run.Text.Contains("](")&&!run.Text.Contains('`'),$"{chapter.File}: raw Markdown in \"{run.Text}\".");
+    }
+    var inline=GuideMarkdown.Inline("Use **bold `code`**, *italic*, snake_case and [a link](routers.md#ospf).");
+    T(inline.Any(r=>r.Style==GuideStyle.Bold&&r.Text=="bold "));T(inline.Any(r=>r.Style==GuideStyle.Code&&r.Text=="code"));
+    T(inline.Any(r=>r.Style==GuideStyle.Italic&&r.Text=="italic"));T(inline.Any(r=>r.Text.Contains("snake_case")));
+    T(inline.Any(r=>r.Link=="routers.md#ospf"&&r.Text=="a link"));
+    Reject(()=>GuideMarkdown.Parse("bad.md","# T\n```\nopen fence\n"));
+}
+
 sealed class FakeTime : TimeProvider
 {
     long ticks;
@@ -7948,3 +8336,4 @@ sealed class FakeTime : TimeProvider
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     public void Advance(TimeSpan by) => ticks += by.Ticks;
 }
+

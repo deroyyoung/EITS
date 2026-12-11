@@ -1,12 +1,12 @@
 <Window x:Class="Eits.Desktop.LabBuilderWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Title="EITS Lab Builder" Width="860" Height="640"
         MinWidth="380" MinHeight="440" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="CanResize"
-        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}"
+        Background="{DynamicResource WorkspaceBlue}" Foreground="{DynamicResource Text}"
         KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="BuilderKey" SizeChanged="BuilderSizeChanged"
         AutomationProperties.Name="Lab Builder">
   <Window.Resources>
     <Style x:Key="StepLink" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="HorizontalContentAlignment" Value="Left"/>
@@ -20,9 +20,9 @@
           <ContentPresenter HorizontalAlignment="Left" RecognizesAccessKey="False"/>
         </Border>
         <ControlTemplate.Triggers>
-          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
-          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource ControlHover}"/></Trigger>
-          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{StaticResource Muted}"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource ControlHover}"/></Trigger>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{DynamicResource ControlHover}"/></Trigger>
+          <Trigger Property="IsEnabled" Value="False"><Setter Property="Foreground" Value="{DynamicResource Muted}"/></Trigger>
         </ControlTemplate.Triggers>
       </ControlTemplate></Setter.Value></Setter>
     </Style>
@@ -94,7 +94,7 @@
           </StackPanel>
           <StackPanel x:Name="GradePanel" Grid.Column="1" Margin="14,0,0,0">
             <TextBlock Text="LIVE GRADE" Style="{StaticResource Caption}"/>
-            <TextBlock TextWrapping="Wrap" Margin="0,3,0,6" Foreground="{StaticResource Muted}"
+            <TextBlock TextWrapping="Wrap" Margin="0,3,0,6" Foreground="{DynamicResource Muted}"
                        Text="Each goal, as the lab is now. This does not change the lab."/>
             <TextBox x:Name="GoalResults" IsReadOnly="True" TextWrapping="Wrap" MinHeight="96" MaxHeight="240"
                      VerticalScrollBarVisibility="Auto" Padding="8" AcceptsReturn="False"
@@ -104,9 +104,9 @@
       </ScrollViewer>
     </Grid>
 
-    <Border Grid.Row="2" BorderBrush="{StaticResource Stroke}" BorderThickness="0,1,0,0" Padding="18,10" KeyboardNavigation.TabIndex="1">
+    <Border Grid.Row="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,1,0,0" Padding="18,10" KeyboardNavigation.TabIndex="1">
       <DockPanel>
-        <TextBlock x:Name="BuilderMessage" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{StaticResource Accent}" Margin="0,0,0,6"
+        <TextBlock x:Name="BuilderMessage" DockPanel.Dock="Top" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,0,0,6"
                    Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive" AutomationProperties.Name="Lab Builder message"/>
         <WrapPanel>
           <Button x:Name="PreviousButton" Content="&lt; _Previous" Click="PreviousClick" AutomationProperties.Name="Previous"/>

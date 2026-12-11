@@ -1,0 +1,45 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <!-- Light workspace palette. Brush keys match Dark.xaml. Text pairs are aimed at WCAG AA 4.5:1. -->
+  <SolidColorBrush x:Key="Bg" Color="#F4F7FB"/>
+  <SolidColorBrush x:Key="Panel" Color="#E6EEF6"/>
+  <SolidColorBrush x:Key="Raised" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="Stroke" Color="#5E738C"/>
+  <SolidColorBrush x:Key="Text" Color="#122033"/>
+  <SolidColorBrush x:Key="Muted" Color="#3A4E66"/>
+  <SolidColorBrush x:Key="Accent" Color="#0B5C54"/>
+  <SolidColorBrush x:Key="WorkspaceBlue" Color="#E3EDF7"/>
+  <SolidColorBrush x:Key="ControlHover" Color="#D3E2F2"/>
+  <SolidColorBrush x:Key="ControlSelected" Color="#C5D6EA"/>
+  <SolidColorBrush x:Key="SelectedText" Color="#122033"/>
+  <SolidColorBrush x:Key="PrimaryFill" Color="#0B5C54"/>
+  <SolidColorBrush x:Key="PrimaryStroke" Color="#084840"/>
+  <SolidColorBrush x:Key="PrimaryText" Color="#F7FFFD"/>
+  <SolidColorBrush x:Key="CanvasFill" Color="#F7F9FC"/>
+  <SolidColorBrush x:Key="CanvasDot" Color="#C3CEDB"/>
+  <SolidColorBrush x:Key="CanvasScrim" Color="#F2FFFFFF"/>
+  <SolidColorBrush x:Key="LogoFill" Color="#D5F3EF"/>
+  <SolidColorBrush x:Key="Danger" Color="#9B1C1C"/>
+  <SolidColorBrush x:Key="LinkUp" Color="#1A4F86"/>
+  <SolidColorBrush x:Key="LinkDown" Color="#9B1C1C"/>
+  <SolidColorBrush x:Key="PacketFail" Color="#9B1C1C"/>
+  <SolidColorBrush x:Key="DeviceRouter" Color="#553896"/>
+  <SolidColorBrush x:Key="DeviceSwitch" Color="#0B5C54"/>
+  <SolidColorBrush x:Key="DeviceFirewall" Color="#8A410E"/>
+  <SolidColorBrush x:Key="DeviceServer" Color="#1A4E92"/>
+  <SolidColorBrush x:Key="DeviceComputer" Color="#1A6832"/>
+  <SolidColorBrush x:Key="DevicePrinter" Color="#862E64"/>
+  <SolidColorBrush x:Key="TicketComboSurface" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="TicketComboText" Color="#122033"/>
+  <SolidColorBrush x:Key="TicketComboSelected" Color="#C5D6EA"/>
+  <SolidColorBrush x:Key="TicketComboDisabled" Color="#3A4E66"/>
+  <SolidColorBrush x:Key="TraceComboSurface" Color="#FFFFFF"/>
+  <SolidColorBrush x:Key="TraceComboText" Color="#122033"/>
+  <SolidColorBrush x:Key="TraceComboSelected" Color="#C5D6EA"/>
+  <SolidColorBrush x:Key="TraceComboAccent" Color="#0B5C54"/>
+  <SolidColorBrush x:Key="TraceComboPrompt" Color="#3A4E66"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#C5D6EA"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#122033"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#D3E2F2"/>
+  <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightTextBrushKey}" Color="#122033"/>
+</ResourceDictionary>
