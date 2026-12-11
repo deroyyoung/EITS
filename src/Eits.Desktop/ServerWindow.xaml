@@ -1,6 +1,7 @@
 <Window x:Class="Eits.Desktop.ServerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Eits.Desktop"
         Title="Server desktop" Width="860" Height="620" MinWidth="470" MinHeight="390"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
         Background="#0C111B" Foreground="#E6EFFA">
@@ -306,29 +307,33 @@
           <TextBlock TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0" Foreground="{DynamicResource Muted}"
                      Text="This simulated server is locked. Send Ctrl+Alt+Del is a button in EITS. It does not send that shortcut to Windows."/>
         </StackPanel>
-        <Grid x:Name="ServerSignIn" Grid.Row="1" Visibility="Collapsed" Margin="24">
-          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360">
-            <TextBlock Text="Other user" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="ServerSignInHint" Margin="0,8,0,16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center"
-                       Text="Sign in with .\Administrator, the server name, a domain name, or a user@domain name. This is simulated."/>
-            <TextBlock Text="User name" Foreground="{DynamicResource Muted}"/>
-            <TextBox x:Name="ServerUser" Margin="0,4,0,10" TextChanged="ServerUserChanged" AutomationProperties.Name="Server user name"/>
-            <TextBlock Text="Password" Foreground="{DynamicResource Muted}"/>
-            <PasswordBox x:Name="ServerPassword" Margin="0,4,0,8" Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}"
-                         BorderBrush="{DynamicResource Stroke}" AutomationProperties.Name="Server password"/>
-            <TextBlock x:Name="ServerSignInTo" Margin="0,0,0,12" Foreground="{DynamicResource Accent}" Text="Sign in to: "/>
-            <Button x:Name="ServerSignInButton" Content="Sign in" Click="ServerSignInClick" HorizontalAlignment="Stretch"
-                    AutomationProperties.Name="Sign in to the simulated server"/>
-            <TextBlock x:Name="ServerSignInError" Margin="0,10,0,0" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"
-                       AutomationProperties.LiveSetting="Assertive"/>
-          </StackPanel>
-          <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom" HorizontalAlignment="Left">
-            <Button x:Name="AdministratorTile" Content="Administrator" Margin="0,0,8,0" Click="AdministratorTileClick"
-                    Style="{StaticResource TaskButton}" AutomationProperties.Name="Administrator"/>
-            <Button x:Name="OtherUserTile" Content="Other user" Click="OtherUserTileClick" Style="{StaticResource TaskButton}"
-                    AutomationProperties.Name="Other user"/>
-          </StackPanel>
-        </Grid>
+        <local:SignInStage x:Name="ServerSignIn" Grid.Row="1" Visibility="Collapsed" ShowAvatar="True">
+          <local:SignInStage.Body>
+            <StackPanel Width="360">
+              <TextBlock Text="Other user" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+              <TextBlock x:Name="ServerSignInHint" Margin="0,8,0,16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center"
+                         Text="Sign in with .\Administrator, the server name, a domain name, or a user@domain name. This is simulated."/>
+              <TextBlock Text="User name" Foreground="{DynamicResource Muted}"/>
+              <TextBox x:Name="ServerUser" Margin="0,4,0,10" TextChanged="ServerUserChanged" AutomationProperties.Name="Server user name"/>
+              <TextBlock Text="Password" Foreground="{DynamicResource Muted}"/>
+              <PasswordBox x:Name="ServerPassword" Margin="0,4,0,8" Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}"
+                           BorderBrush="{DynamicResource Stroke}" AutomationProperties.Name="Server password"/>
+              <TextBlock x:Name="ServerSignInTo" Margin="0,0,0,12" Foreground="{DynamicResource Accent}" Text="Sign in to: "/>
+              <Button x:Name="ServerSignInButton" Content="Sign in" Click="ServerSignInClick" HorizontalAlignment="Stretch"
+                      AutomationProperties.Name="Sign in to the simulated server"/>
+              <TextBlock x:Name="ServerSignInError" Margin="0,10,0,0" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"
+                         AutomationProperties.LiveSetting="Assertive"/>
+            </StackPanel>
+          </local:SignInStage.Body>
+          <local:SignInStage.Tiles>
+            <StackPanel Orientation="Horizontal">
+              <Button x:Name="AdministratorTile" Content="Administrator" Margin="0,0,8,0" Click="AdministratorTileClick"
+                      Style="{StaticResource TaskButton}" AutomationProperties.Name="Administrator"/>
+              <Button x:Name="OtherUserTile" Content="Other user" Click="OtherUserTileClick" Style="{StaticResource TaskButton}"
+                      AutomationProperties.Name="Other user"/>
+            </StackPanel>
+          </local:SignInStage.Tiles>
+        </local:SignInStage>
       </Grid>
     </Border>
     <Border x:Name="UacPrompt" Grid.RowSpan="4" Visibility="Collapsed" Background="{DynamicResource WorkspaceBlue}">

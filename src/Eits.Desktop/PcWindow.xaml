@@ -1,6 +1,7 @@
 <Window x:Class="Eits.Desktop.PcWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Eits.Desktop"
         Title="PC desktop" Width="880" Height="620" MinWidth="465" MinHeight="410"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
         Background="#0C111B" Foreground="#E6EFFA">
@@ -251,27 +252,31 @@
           </StackPanel>
         </ScrollViewer>
       </Border>
-      <Border x:Name="LockScreen" Background="{DynamicResource WorkspaceBlue}">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel Width="380" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
-            <TextBlock Text="Sign in" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-            <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{DynamicResource Muted}"/>
-            <UniformGrid x:Name="SignInTiles" Rows="1" Margin="0,0,0,12" KeyboardNavigation.TabNavigation="Local">
+      <Border x:Name="LockScreen">
+        <local:SignInStage ShowAvatar="True">
+          <local:SignInStage.Body>
+            <StackPanel>
+              <TextBlock Text="Sign in" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+              <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{DynamicResource Muted}"/>
+              <StackPanel x:Name="CredentialPanel" Visibility="Collapsed">
+                <TextBlock x:Name="PcLoginUserLabel" Text="Lab username" Margin="0,0,0,3"/>
+                <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" KeyDown="UserKey" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
+                <TextBlock x:Name="PcLoginPasswordLabel" Text="Lab password" Margin="0,0,0,3"/>
+                <PasswordBox x:Name="DrivePassword" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginPasswordLabel}" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
+                   Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
+                <Button x:Name="DriveSignIn" Content="Sign in" Click="DriveSignInClick" Style="{StaticResource Primary}" HorizontalAlignment="Stretch"/>
+              </StackPanel>
+              <TextBlock x:Name="LoginFeedback" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            </StackPanel>
+          </local:SignInStage.Body>
+          <local:SignInStage.Tiles>
+            <UniformGrid x:Name="SignInTiles" Rows="1" KeyboardNavigation.TabNavigation="Local">
               <Button x:Name="StudentTile" Content="Student" Margin="4" TabIndex="0" Click="StudentTileClick" AutomationProperties.Name="Student"/>
               <Button x:Name="AdministratorTile" Content="Administrator" Margin="4" TabIndex="1" Click="AdministratorTileClick" AutomationProperties.Name="Administrator"/>
               <Button x:Name="DomainOption" Content="Other user" Margin="4" TabIndex="2" Click="OtherUserTileClick" AutomationProperties.Name="Other user"/>
             </UniformGrid>
-            <StackPanel x:Name="CredentialPanel" Visibility="Collapsed">
-              <TextBlock x:Name="PcLoginUserLabel" Text="Lab username" Margin="0,0,0,3"/>
-              <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" KeyDown="UserKey" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
-              <TextBlock x:Name="PcLoginPasswordLabel" Text="Lab password" Margin="0,0,0,3"/>
-              <PasswordBox x:Name="DrivePassword" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginPasswordLabel}" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
-                 Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
-              <Button x:Name="DriveSignIn" Content="Sign in" Click="DriveSignInClick" Style="{StaticResource Primary}" HorizontalAlignment="Stretch"/>
-            </StackPanel>
-            <TextBlock x:Name="LoginFeedback" Margin="0,7,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-          </StackPanel>
-        </ScrollViewer>
+          </local:SignInStage.Tiles>
+        </local:SignInStage>
       </Border>
     </Grid>
     <Border Grid.Row="2" x:Name="Taskbar" Background="#111F34" Padding="9,6">
