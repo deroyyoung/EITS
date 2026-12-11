@@ -331,29 +331,48 @@
         </Grid>
       </Grid>
     </Border>
-    <Border x:Name="UacPrompt" Grid.RowSpan="4" Visibility="Collapsed" Background="{DynamicResource WorkspaceBlue}">
-      <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="20"
-              MaxWidth="440" HorizontalAlignment="Center" VerticalAlignment="Center">
+    <Border x:Name="UacPrompt" Grid.RowSpan="4" Visibility="Collapsed" Background="#CC0B1E33">
+      <Border Background="White" BorderBrush="#BFBFBF" BorderThickness="1" MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center">
+        <Border.Resources>
+          <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#1B1B1B"/></Style>
+        </Border.Resources>
         <StackPanel>
-          <TextBlock Text="User Account Control" FontSize="18" FontWeight="SemiBold"/>
-          <TextBlock TextWrapping="Wrap" Margin="0,8,0,4" Text="Do you want to allow this app to make changes to this simulated server?"/>
-          <TextBlock x:Name="UacProgram" FontWeight="SemiBold" Margin="0,0,0,8"/>
-          <TextBlock x:Name="UacNotice" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,12"
-                     Text="Simulation only. This does not change your real computer or ask Windows for permission. No leaves the lab as it was."/>
-          <StackPanel x:Name="UacConsent" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="UacYes" Content="Yes" Margin="0,0,8,0" Click="UacYesClick" AutomationProperties.Name="Allow simulated change"/>
-            <Button x:Name="UacNo" Content="No" Click="UacNoClick" AutomationProperties.Name="Deny simulated change"/>
-          </StackPanel>
-          <StackPanel x:Name="UacCredentials" Visibility="Collapsed">
-            <TextBlock Text="An administrator password is required. The signed-in account stays the same." TextWrapping="Wrap" Margin="0,0,0,8"/>
-            <TextBox x:Name="UacUser" Margin="0,0,0,6" AutomationProperties.Name="Administrator user name"/>
-            <PasswordBox x:Name="UacPassword" Margin="0,0,0,8" Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}"
-                         BorderBrush="{DynamicResource Stroke}" AutomationProperties.Name="Administrator password"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-              <Button x:Name="UacSubmit" Content="Yes" Margin="0,0,8,0" Click="UacSubmitClick" AutomationProperties.Name="Submit administrator credentials"/>
-              <Button Content="No" Click="UacNoClick"/>
+          <Border Background="#0078D4" Padding="16,14">
+            <StackPanel>
+              <TextBlock Text="User Account Control" Foreground="White" FontSize="12"/>
+              <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" FontSize="18" Foreground="White"
+                         Text="Do you want to allow this app to make changes to your device?"/>
             </StackPanel>
-            <TextBlock x:Name="UacError" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{DynamicResource Accent}"/>
+          </Border>
+          <StackPanel Margin="16,12,16,14">
+            <TextBlock Text="Lab simulation only" FontWeight="SemiBold"/>
+            <TextBlock x:Name="UacProgram" FontWeight="SemiBold" Margin="0,6,0,0"/>
+            <TextBlock TextWrapping="Wrap" Margin="0,2,0,6" Text="Not a verified Windows publisher. This prompt never checks or stores a real password."/>
+            <Button x:Name="UacDetailsButton" Content="Show more details" Click="UacDetailsClick" HorizontalAlignment="Left" Margin="0,0,0,8"
+                    AutomationProperties.Name="Show more details"/>
+            <StackPanel x:Name="UacDetails" Visibility="Collapsed" Margin="0,0,0,8">
+              <TextBlock x:Name="UacNotice" TextWrapping="Wrap"
+                         Text="Simulation only. Do not type a password from your real computer. This checks a lab administrator account and does not ask Windows for permission. No leaves the lab as it was."/>
+            </StackPanel>
+            <StackPanel x:Name="UacConsent" Orientation="Horizontal" HorizontalAlignment="Right">
+              <Button x:Name="UacYes" Content="Yes" Margin="0,0,8,0" Click="UacYesClick" AutomationProperties.Name="Allow simulated change"/>
+              <Button x:Name="UacNo" Content="No" Click="UacNoClick" AutomationProperties.Name="Deny simulated change"/>
+            </StackPanel>
+            <StackPanel x:Name="UacCredentials" Visibility="Collapsed">
+              <TextBlock TextWrapping="Wrap" Margin="0,0,0,8" Text="To continue, enter a lab administrator user name and password. The signed-in account stays the same."/>
+              <TextBlock Text="User name"/>
+              <TextBox x:Name="UacUser" Margin="0,2,0,6" Background="White" Foreground="#1B1B1B" CaretBrush="#1B1B1B" BorderBrush="#8A8A8A"
+                       AutomationProperties.Name="Lab administrator user name"/>
+              <TextBlock Text="Password"/>
+              <PasswordBox x:Name="UacPassword" Margin="0,2,0,6" Background="White" Foreground="#1B1B1B" CaretBrush="#1B1B1B" BorderBrush="#8A8A8A"
+                           AutomationProperties.Name="Lab administrator password"/>
+              <TextBlock x:Name="UacDomain" Margin="0,0,0,10" Text="Domain: this simulated server"/>
+              <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button x:Name="UacSubmit" Content="Yes" Margin="0,0,8,0" Click="UacSubmitClick" AutomationProperties.Name="Submit administrator credentials"/>
+                <Button Content="No" Click="UacNoClick" AutomationProperties.Name="Deny simulated change"/>
+              </StackPanel>
+              <TextBlock x:Name="UacError" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="#A4262C"/>
+            </StackPanel>
           </StackPanel>
         </StackPanel>
       </Border>
