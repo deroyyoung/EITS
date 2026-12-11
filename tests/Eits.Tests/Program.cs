@@ -10,6 +10,7 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
     ("First Steps does not credit a reply from 10.77.1.200 as the 10.77.1.20 ping",FirstStepsRejectsPrefixMatch),
+    ("First Steps text in Tutorial 11 and the observer scorecard matches the lab, its exact results and save/reopen",FirstStepsMatchesTutorialText),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("minimizing a workspace says how to bring it back, and only a running PC promises its session",WorkspaceMinimizeStatus),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
@@ -7914,6 +7915,45 @@ static void FirstSteps()
     Eq(4,done.Count(x=>x.Pass));
     var solved=Exercises.Create(FirstStepsLab.Id,solved:true);
     Eq(4,Exercises.Grade(solved).Count(x=>x.Pass));
+}
+
+static void FirstStepsMatchesTutorialText()
+{
+    // Tutorial 11 and the uncoached observer scorecard quote these exact strings; keep them true on main.
+    var tutorial=File.ReadAllText(RepoFile(Path.Combine("docs","tutorials","11-first-steps-lab.md")));
+    var observer=File.ReadAllText(RepoFile(Path.Combine("docs","qa","uncoached-classroom-acceptance.md")));
+    const string reply="PASS  PC02 replied from 10.77.1.20.";
+    foreach(var text in new[]{"Not passed yet","0 / 4 objectives met","4 / 4 objectives met","`10.77.1.10`","PASS  PC02 replied from 10.77.1.20"})
+        T(tutorial.Contains(text,StringComparison.Ordinal),"Tutorial 11 no longer says: "+text);
+    foreach(var text in new[]{"0 / 4 objectives met","4 / 4 objectives met","*Not passed yet*","*Passed*",reply})
+        T(observer.Contains(text,StringComparison.Ordinal),"uncoached acceptance no longer says: "+text);
+
+    // Starter: PC01 at 10.77.1.10/24 cabled to SW01, nothing else.
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var pc1=lab.Find("PC01")!;var sw=lab.Find("SW01")!;
+    Eq(2,lab.Devices.Count);Eq(1,lab.Links.Count);T(lab.Links[0].Has(pc1.Id)&&lab.Links[0].Has(sw.Id));
+    Eq("10.77.1.10",pc1.Network.IPv4);Eq(24,pc1.Network.Prefix4);
+    var start=GradeReport.Of(lab);
+    Eq("Not passed yet",start.Headline);Eq("0/4",start.Score);
+    var lines=start.PaneText.Split('\n');
+    Eq("0 / 4 objectives met",lines[0]);Eq(4,lines.Skip(1).Count(x=>x.StartsWith("TODO  ",StringComparison.Ordinal)));
+
+    // Steps 3-7 through the engine, then the exact reply and final card.
+    var pc2=lab.Add(DeviceKind.Computer,525,142);Eq("PC02",pc2.Name);
+    lab.Connect(pc2,sw);pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=24;
+    var output=new LabShell(lab).Run(pc1,"ping 10.77.1.20");
+    T(output.StartsWith(reply,StringComparison.Ordinal),output);
+    var done=GradeReport.Of(lab);
+    Eq("Passed",done.Headline);Eq("4/4",done.Score);T(done.PaneText.StartsWith("4 / 4 objectives met\n",StringComparison.Ordinal));
+
+    // Save, reopen: three devices, two cables, PC02's address and 4/4 survive.
+    var file=Path.Combine(Path.GetTempPath(),$"eits-firststeps-{Guid.NewGuid():N}.eits.json");
+    try{
+        Persistence.Write(file,lab);var copy=Persistence.Read(file);
+        Eq(3,copy.Devices.Count);Eq(2,copy.Links.Count);
+        Eq("10.77.1.20",copy.Find("PC02")!.Network.IPv4);Eq(24,copy.Find("PC02")!.Network.Prefix4);
+        Eq("4/4",GradeReport.Of(copy).Score);
+    }finally{File.Delete(file);}
 }
 
 static void FirstStepsGrading()
