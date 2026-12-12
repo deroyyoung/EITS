@@ -6,6 +6,9 @@ namespace Eits.Core;
 
 public sealed record DhcpLeaseResult(string Address,bool Relayed,IReadOnlyList<string> Trace);
 
+/// <summary>How the adapter address was recorded. DHCP only when a scope lease matches the current address. Anything else, including a missing lease, is unknown. Static addressing is not inferred.</summary>
+public enum Ipv4AddressSource { Unknown, Dhcp, Static }
+
 public sealed partial class WindowsServices
 {
     const int MaxScopes=32;
@@ -130,6 +133,16 @@ public sealed partial class WindowsServices
     }
 
     public string Renew(Device client)=>AcquireLease(client).Address;
+
+    /// <summary>DHCP only when a scope lease still holds this device's current IPv4. A missing lease is not evidence of a static address, including after the DHCP server is removed and the client keeps the address. Static is not inferred.</summary>
+    public static Ipv4AddressSource Ipv4Source(LabState lab, Device device)
+    {
+        var address=device.Network.IPv4;
+        if(address.Length==0)return Ipv4AddressSource.Unknown;
+        foreach(var scope in lab.Devices.Where(d=>d.Kind==DeviceKind.Server).SelectMany(d=>d.Server.DhcpScopes))
+            if(scope.Leases.TryGetValue(device.Id,out var leased)&&leased==address)return Ipv4AddressSource.Dhcp;
+        return Ipv4AddressSource.Unknown;
+    }
 
     public DhcpLeaseResult AcquireLease(Device client)
     {

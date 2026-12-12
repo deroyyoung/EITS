@@ -62,6 +62,7 @@ var tests = new (string Name,Action Test)[] {
     ("ADUC: Domain Admins and the local administrator manage users and groups; standard and Dns Admins sign-ins change nothing",AducRightsMatrix),
     ("a host record type has to match the address family",HostRecordTypeMatchesAddress),
     ("DHCP address leases list the client and the reservation",DhcpLeaseReportNamesTheClient),
+    ("IPv4 properties select DHCP only from a matching lease",Ipv4PropertiesSelectDhcpOrStatic),
     ("DHCP address leases show a renewed reservation once, as active, sorted by address",DhcpLeaseReportMergesActiveReservations),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
@@ -2788,6 +2789,33 @@ static void HostRecordTypeMatchesAddress()
     T(!WindowsServices.HostAddressMatches("AAAA","10.1.0.10"));
     T(!WindowsServices.HostAddressMatches("A","not-an-address"));
     T(!WindowsServices.HostAddressMatches("CNAME","10.1.0.10"));
+}
+static void Ipv4PropertiesSelectDhcpOrStatic()
+{
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,0,0);
+    var server=lab.Add(DeviceKind.Server,80,0);server.Network.IPv4="10.1.0.10";
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(lab,pc));
+    pc.Network.IPv4="10.1.0.20";pc.Network.Prefix4=24;pc.Network.Gateway4="10.1.0.1";
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(lab,pc));
+    var scope=new DhcpScope{Start="10.1.0.20",End="10.1.0.40",Prefix=24,Gateway="10.1.0.1",Dns="10.1.0.10"};
+    server.Server.Scope=scope;
+    scope.Leases[pc.Id]="10.1.0.50";
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(lab,pc));
+    scope.Leases[pc.Id]=pc.Network.IPv4;
+    Eq(Ipv4AddressSource.Dhcp,WindowsServices.Ipv4Source(lab,pc));
+    pc.Network.IPv4="";
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(lab,pc));
+    // Renew, then delete the DHCP server. The client keeps the address, and the mode is unknown.
+    var(office,client,dhcp,_)=Happy();
+    new LabShell(office).Run(client,"ipconfig /renew");
+    T(client.Network.IPv4.Length>0);
+    Eq(Ipv4AddressSource.Dhcp,WindowsServices.Ipv4Source(office,client));
+    var leased=client.Network.IPv4;
+    office.Links.RemoveAll(x=>x.Has(dhcp.Id));
+    office.Devices.Remove(dhcp);
+    Eq(leased,client.Network.IPv4);
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(office,client));
 }
 static void DhcpLeaseReportNamesTheClient()
 {
