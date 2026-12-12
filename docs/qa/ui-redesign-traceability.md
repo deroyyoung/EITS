@@ -15,15 +15,16 @@ Only evidence recorded in this repo or reported in review is listed.
 - Hosted Windows [run 48228308999](https://github.com/deroyyoung/EITS/actions/runs/48228308999) for the #124 candidate `06f00aae`: 135/135 tests, Release build, install, WPF startup and uninstall.
 - Native `--smoke` on a Windows VM on 2026-12-09 for the S06 commit `c799188` (190/190 tests) and the A09 commit `5c3533b` (186/186 tests).
 - A focused narrow-toolbar check at 150% (#138), and the historical 100% checks of First Steps, Grade and Address Plan fit on a previous installer, as recorded in the [native execution checklist](ui-release-acceptance.md).
-- #183, #184, #187 and #188: Windows acceptance was reported by the reviewer in review on the combined commit `d96a348` (SDK 10.0.405, Release build with 0 warnings, 203/203 tests, normal-desktop spot checks). Desktop `--smoke` exited at the known short-window assertion below. These results are not recorded in this repo beyond this note.
+- #183, #184, #187 and #188: Windows acceptance was reported by the reviewer in review on the combined commit `d96a348` (SDK 10.0.405, Release build with 0 warnings, 203/203 tests, normal-desktop spot checks). The portable desktop `--smoke` exited at the known 84 DIP short-window assertion below. These results are not recorded in this repo beyond this note.
 
 ### 2. Automated consent and Guide smoke
 
 Desktop `--smoke` (WPF, Windows only) and the console test project. These prove behavior, not appearance.
 
 - Consent: `MainWindow` runs `ServerWindow.SmokeElevationPerSession`, which checks that a standard user must supply lab administrator credentials, that an administrator gets Yes/No, and that consent does not carry across sessions. `ServerWindow.RequireConsent` gates the elevated server tools. `SmokeServerWrongPassword` checks the wrong-password path.
-- Guide: `UserGuideWindow.Smoke()`, run from the Help → User Guide check, requires at least 15 chapters, renders every chapter with its anchors and links, and checks that the guide follows the theme brushes.
+- Guide: `UserGuideWindow.Smoke()`, run from the Help → User Guide check, requires 15 contents entries (Contents + 14 chapters), renders every entry with its anchors and links, and checks that the guide follows the theme brushes.
 - Onboarding: `SmokeTour` and `SmokeStartHere`.
+- Installed smoke on `d96a348`: the reviewer later reported a standard-account run of `--smoke` against the installed app that exited 0, including the Guide and consent checks. This is automated evidence only, not a manual or visual pass, and it does not replace the earlier portable 84 DIP failure, which stays recorded below.
 - Unit tests: 203/203 on `9b7a3f2` with this document change (Release, SDK 10.0.405, Linux; WPF smoke cannot run there).
 
 ### 3. Visual fidelity still open
