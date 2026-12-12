@@ -2109,9 +2109,10 @@ static void ServerManagerDashboardTiles()
     T(ServerManagerDashboard.RoleEvents(lab,srv,"dns")>=1);
     T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dhcp"));
     T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dns"));
-    lab.Log(srv.Name,"DHCP scope critical failure");
-    T(ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dhcp"));
-    T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dns"));
+    lab.Log(srv.Name,"Created user critical");
+    lab.Log(srv.Name,"Created user error-name");
+    T(ServerManagerDashboard.RoleEvents(lab,srv,"ad")>=1);
+    T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"ad"));
     Eq(0,ServerManagerDashboard.RoleEvents(lab,srv,"files"));
     T(ServerManagerDashboard.Navigation(srv).Count(n=>n.RoleKey is not null)==4);
     T(!ServerManagerDashboard.Roles(srv).Any(r=>r.Name.Contains("event",StringComparison.OrdinalIgnoreCase)));

@@ -50,15 +50,17 @@ public static class ServerManagerDashboard
         lab.Events.Count(e => e.Source == server.Name && MatchesRole(roleKey, e.Message));
 
     /// <summary>
-    /// A role log line states an error or critical failure. Ordinary records such as "Created domain" or "DHCP scope"
-    /// are not alerts. <see cref="LabEvent"/> has no severity field, so the words in the message are the evidence.
+    /// Alert styling needs an explicit severity of error or critical on the event.
+    /// <see cref="LabEvent"/> stores only time, source and message, so a role count stays neutral.
+    /// Words such as "error" or "critical" inside a successful message are not severity.
     /// </summary>
-    public static bool RoleHasSevereEvent(LabState lab, Device server, string roleKey) =>
-        lab.Events.Any(e => e.Source == server.Name && MatchesRole(roleKey, e.Message) && IsSevere(e.Message));
-
-    static bool IsSevere(string message) =>
-        message.Contains("error", StringComparison.OrdinalIgnoreCase)
-        || message.Contains("critical", StringComparison.OrdinalIgnoreCase);
+    public static bool RoleHasSevereEvent(LabState lab, Device server, string roleKey)
+    {
+        _ = lab;
+        _ = server;
+        _ = roleKey;
+        return false;
+    }
 
     static bool MatchesRole(string roleKey, string message) => roleKey switch
     {
