@@ -235,6 +235,11 @@ public partial class PcWindow : Window
         SmokeLocalSignIn();
         Click(StartButton);
         if(StartPanel.Visibility!=Visibility.Visible)throw new InvalidOperationException("Start did not open.");
+        if(!StartUser.Text.Contains(pc.SignedIn,StringComparison.Ordinal))
+            throw new InvalidOperationException("Start did not show the signed-in lab account.");
+        Click(TaskbarSearch);
+        if(!TaskbarNote.Text.Contains("not simulated",StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("An unwired Start or taskbar item did not say it is not simulated.");
         Click(OpenTerminal);
         if(Apps.SelectedItem!=Terminal || StartPanel.Visibility!=Visibility.Collapsed)throw new InvalidOperationException("PC desktop did not open Terminal.");
         Click(HelpButton);

@@ -15,7 +15,7 @@ public partial class PcWindow
     void RefreshDriveSession()
     {
         OpenDrives.IsEnabled=DrivesTab.IsEnabled=Ready;
-        DesktopSession.Text=WorkstationAccounts.Identity(pc);
+        DesktopSession.Text=StartUser.Text=WorkstationAccounts.Identity(pc);
         DriveSession.Text=pc.Domain.Length==0?"Not joined to a simulated domain.":pc.Domain;
         var joined=PcSignIn.Tiles(pc).Contains(PcSignInTile.OtherUser);
         DomainOption.Visibility=joined?Visibility.Visible:Visibility.Collapsed;

@@ -19,6 +19,16 @@ public partial class PcWindow
     {
         if(Ready)StartPanel.Visibility=StartPanel.Visibility==Visibility.Visible?Visibility.Collapsed:Visibility.Visible;
     }
+    void NotSimulatedClick(object sender,RoutedEventArgs e)
+    {
+        var what=(sender as FrameworkElement)?.Tag as string ?? "That item";
+        TaskbarNote.Text=what+" is not simulated.";
+    }
+    void StartSearchChanged(object sender,TextChangedEventArgs e)
+    {
+        StartSearchHint.Visibility=StartSearch.Text.Length==0?Visibility.Visible:Visibility.Collapsed;
+        if(StartSearch.Text.Length>0)TaskbarNote.Text="Search is not simulated. Nothing was opened.";
+    }
     void MinimizeAppClick(object sender,RoutedEventArgs e) => Apps.SelectedIndex=0;
     void CloseAppClick(object sender,RoutedEventArgs e)
     {
