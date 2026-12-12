@@ -1,0 +1,198 @@
+using Eits.Core;
+
+static class TransportOsiTests
+{
+    static void T(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
+
+    static void Eq<TValue>(TValue expected, TValue actual, string? message = null)
+    {
+        if (!EqualityComparer<TValue>.Default.Equals(expected, actual))
+            throw new Exception(message ?? $"Expected {expected}, got {actual}.");
+    }
+
+    static (LabState lab, Device pc, Device fw, Device srv) BuildRoutedFirewallLab()
+    {
+        var lab = new LabState { Name = "Transport Lab" };
+        var pc = lab.Add(DeviceKind.Computer, 100, 100);
+        pc.Name = "PC1";
+        pc.Network.IPv4 = "10.10.1.10";
+        pc.Network.Prefix4 = 24;
+        pc.Network.Gateway4 = "10.10.1.1";
+
+        var fw = lab.Add(DeviceKind.Firewall, 300, 100);
+        fw.Name = "FW1";
+
+        var srv = lab.Add(DeviceKind.Server, 500, 100);
+        srv.Name = "SRV1";
+        srv.Network.IPv4 = "10.20.1.10";
+        srv.Network.Prefix4 = 24;
+        srv.Network.Gateway4 = "10.20.1.1";
+        srv.Server.WebHome = new WebPage("Intranet", "Welcome to EITS");
+        srv.Server.DnsEnabled = true;
+
+        var left = lab.Connect(pc, fw);
+        left.At(fw.Id).Network.IPv4 = "10.10.1.1";
+        left.At(fw.Id).Network.Prefix4 = 24;
+
+        var right = lab.Connect(fw, srv);
+        right.At(fw.Id).Network.IPv4 = "10.20.1.1";
+        right.At(fw.Id).Network.Prefix4 = 24;
+
+        return (lab, pc, fw, srv);
+    }
+
+    public static void TcpHandshakeRefusedAndClose()
+    {
+        var (lab, pc, fw, srv) = BuildRoutedFirewallLab();
+        fw.Rules.Add(new FirewallRule("*", "*", null, true));
+
+        var transport = new TransportEngine(lab);
+        var res = transport.ConnectTcp(pc, "10.20.1.10", 80, learnArp: true);
+
+        T(res.Success, $"Expected TCP/80 to succeed, got: {res.Message}");
+        Eq(TransportOutcome.Established, res.Outcome);
+        Eq(TcpState.Closed, res.FinalState);
+        Eq(srv.Id, res.ResponderId);
+        T(res.SourcePort is >= TransportEngine.EphemeralMin and <= TransportEngine.EphemeralMax, "Ephemeral port out of range.");
+        Eq(80, res.DestinationPort);
+        // Full lifecycle: SYN -> SYN, ACK -> ACK -> FIN, ACK -> FIN, ACK -> ACK.
+        Eq(6, res.Segments.Count, "Expected 6 TCP segments (3-way handshake + graceful close).");
+        Eq("SYN", res.Segments[0].Flags);
+        Eq("SYN, ACK", res.Segments[1].Flags);
+        Eq("ACK", res.Segments[2].Flags);
+        Eq("FIN, ACK", res.Segments[3].Flags);
+        Eq("FIN, ACK", res.Segments[4].Flags);
+        Eq("ACK", res.Segments[5].Flags);
+
+        // Deterministic ephemeral port across repeated calls.
+        var res2 = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        Eq(res.SourcePort, res2.SourcePort, "Ephemeral source port should be deterministic.");
+
+        // Reachable host with no listener on TCP/443 -> Refused (RST, ACK).
+        var refused = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        T(!refused.Success, "Expected TCP/443 with no listener to fail.");
+        Eq(TransportOutcome.Refused, refused.Outcome);
+        Eq(TcpState.Refused, refused.FinalState);
+        T(refused.Message.Contains("refused", StringComparison.OrdinalIgnoreCase), refused.Message);
+        T(refused.Segments.Any(s => s.Flags == "RST, ACK"), "Expected RST, ACK segment on refused port.");
+    }
+
+    public static void FirewallDistinguishesTransportAndPortAndReturnPath()
+    {
+        var (lab, pc, fw, srv) = BuildRoutedFirewallLab();
+        // Allow TCP/80 in both directions; allow UDP/53 in both directions; block everything else (including TCP/53 and TCP/443).
+        fw.Rules.Add(new FirewallRule("10.10.1.0/24", "10.20.1.10/32", null, true, TransportProtocol.Tcp, 80));
+        fw.Rules.Add(new FirewallRule("10.20.1.10/32", "10.10.1.0/24", null, true, TransportProtocol.Tcp, 80));
+        fw.Rules.Add(new FirewallRule("10.10.1.0/24", "10.20.1.10/32", null, true, TransportProtocol.Udp, 53));
+        fw.Rules.Add(new FirewallRule("10.20.1.10/32", "10.10.1.0/24", null, true, TransportProtocol.Udp, 53));
+
+        var transport = new TransportEngine(lab);
+
+        // TCP/80 passes.
+        var http = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        T(http.Success && http.Outcome == TransportOutcome.Established, $"TCP/80 should succeed: {http.Message}");
+
+        // UDP/53 passes, while TCP/53 (same port, different transport) is blocked and times out!
+        var dnsUdp = transport.SendUdp(pc, "10.20.1.10", 53);
+        T(dnsUdp.Success && dnsUdp.Outcome == TransportOutcome.Delivered, $"UDP/53 should succeed: {dnsUdp.Message}");
+
+        var dnsTcp = transport.ConnectTcp(pc, "10.20.1.10", 53);
+        T(!dnsTcp.Success && dnsTcp.Outcome == TransportOutcome.TimedOut, $"TCP/53 should time out when only UDP/53 is allowed: {dnsTcp.Message}");
+        T(dnsTcp.Message.Contains("blocked", StringComparison.OrdinalIgnoreCase), dnsTcp.Message);
+
+        // Asymmetric return path: remove reverse rule for TCP/80 -> SYN reaches server, SYN-ACK blocked -> TimedOut!
+        fw.Rules.RemoveAt(1);
+        var asym = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        T(!asym.Success && asym.Outcome == TransportOutcome.TimedOut, $"Expected return-path timeout: {asym.Message}");
+        T(asym.Message.Contains("return path", StringComparison.OrdinalIgnoreCase), asym.Message);
+        T(asym.Segments.Any(s => s.Flags == "SYN, ACK"), "Server should have generated SYN, ACK before return path dropped it.");
+
+        // Save/reopen preserves Transport and Port on FirewallRule, and rejects invalid ports.
+        var json = Persistence.Encode(lab);
+        var reopened = Persistence.Decode(json);
+        var fwReopened = reopened.Find("FW1")!;
+        Eq(TransportProtocol.Tcp, fwReopened.Rules[0].Transport);
+        Eq(80, fwReopened.Rules[0].Port);
+
+        var badJson = json.Replace("\"Port\": 80", "\"Port\": 70000");
+        bool rejected = false;
+        try { Persistence.Decode(badJson); }
+        catch (InvalidDataException) { rejected = true; }
+        T(rejected, "Expected Persistence.Decode to reject out-of-range firewall port 70000.");
+    }
+
+    public static void UdpExchangeOneWayAndPortUnreachable()
+    {
+        var (lab, pc, fw, srv) = BuildRoutedFirewallLab();
+        fw.Rules.Add(new FirewallRule("*", "*", null, true));
+        var transport = new TransportEngine(lab);
+
+        // UDP/53 listening -> Delivered with reply.
+        var dns = transport.SendUdp(pc, "10.20.1.10", 53);
+        T(dns.Success && dns.Outcome == TransportOutcome.Delivered, dns.Message);
+        Eq(TcpState.Stateless, dns.FinalState);
+        Eq(2, dns.Segments.Count);
+
+        // UDP/514 Syslog -> one-way Delivered without requiring return path.
+        fw.Rules.Clear();
+        fw.Rules.Add(new FirewallRule("10.10.1.0/24", "10.20.1.10/32", null, true, TransportProtocol.Udp, 514));
+        var syslog = transport.SendUdp(pc, "10.20.1.10", 514);
+        T(syslog.Success && syslog.Outcome == TransportOutcome.Delivered, $"One-way UDP/514 should succeed: {syslog.Message}");
+        Eq(1, syslog.Segments.Count);
+
+        // UDP/161 not listening on server -> Refused (ICMP Port Unreachable) when return path allows it.
+        fw.Rules.Add(new FirewallRule("*", "*", null, true));
+        var snmp = transport.SendUdp(pc, "10.20.1.10", 161);
+        T(!snmp.Success && snmp.Outcome == TransportOutcome.Refused, $"Expected UDP/161 refused: {snmp.Message}");
+        T(snmp.Segments.Any(s => s.Flags == "ICMP Port Unreachable"), "Expected ICMP Port Unreachable segment.");
+    }
+
+    public static void OsiSevenLayerBreakdownPinpointsFailureLayer()
+    {
+        var (lab, pc, fw, srv) = BuildRoutedFirewallLab();
+        fw.Rules.Add(new FirewallRule("*", "*", null, true));
+        var transport = new TransportEngine(lab);
+
+        // Healthy TCP/80: all 7 layers OK.
+        var ok = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        Eq(7, ok.Osi.Layers.Count);
+        T(ok.Osi.Layers.All(l => l.Status == "OK"), $"Expected all 7 OSI layers OK:\n{ok.Osi.Format()}");
+
+        // Refused port (TCP/443): L1-L3 OK, L4 FAIL, L5-L7 SKIP.
+        var l4Fail = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        Eq("OK", l4Fail.Osi.Layers[0].Status);
+        Eq("OK", l4Fail.Osi.Layers[1].Status);
+        Eq("OK", l4Fail.Osi.Layers[2].Status);
+        Eq("FAIL", l4Fail.Osi.Layers[3].Status);
+        Eq("SKIP", l4Fail.Osi.Layers[6].Status);
+
+        // Powered-off client: L1 FAIL, L2-L7 SKIP.
+        pc.Online = false;
+        var l1Fail = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        Eq("FAIL", l1Fail.Osi.Layers[0].Status);
+        Eq("SKIP", l1Fail.Osi.Layers[1].Status);
+    }
+
+    public static void ConsoleCommandsNetstatTncAndOsi()
+    {
+        var (lab, pc, fw, srv) = BuildRoutedFirewallLab();
+        fw.Rules.Add(new FirewallRule("*", "*", null, true));
+        var shell = new LabShell(lab);
+
+        var netstat = shell.Run(srv, "netstat -ano");
+        T(netstat.Contains("TCP") && netstat.Contains(":80") && netstat.Contains("HTTP"), netstat);
+        T(netstat.Contains("UDP") && netstat.Contains(":53") && netstat.Contains("DNS"), netstat);
+
+        var tnc = shell.Run(pc, "tnc 10.20.1.10 -port 80");
+        T(tnc.Contains("PASS") && tnc.Contains("SYN, ACK") && tnc.Contains("L4 Transport"), tnc);
+
+        var tncUdp = shell.Run(pc, "test-netconnection 10.20.1.10 -port 53 -udp");
+        T(tncUdp.Contains("PASS") && tncUdp.Contains("UDP") && tncUdp.Contains("L7 Application"), tncUdp);
+
+        var osi = shell.Run(pc, "osi 10.20.1.10 tcp 80");
+        T(osi.Contains("L1 Physical") && osi.Contains("L7 Application"), osi);
+    }
+}

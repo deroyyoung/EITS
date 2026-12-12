@@ -153,7 +153,13 @@ public sealed class Link
     public bool Has(Guid id) => A == id || B == id;
 }
 public record StaticRoute(string Network, string NextHop);
-public record FirewallRule(string Source, string Destination, Traffic? Protocol, bool Allow);
+public record FirewallRule(
+    string Source,
+    string Destination,
+    Traffic? Protocol,
+    bool Allow,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TransportProtocol? Transport = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Port = null);
 public record LabEvent(DateTimeOffset Time, string Source, string Message)
 {
     public override string ToString() => $"{Time.ToLocalTime():HH:mm:ss}  {Source}  {Message}";

@@ -248,7 +248,7 @@ public sealed class NetworkEngine(LabState lab)
     /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
     /// <param name="hopLimit">The packet's TTL: how many layer 3 hops it may take. It stops where the TTL runs out, so nothing past that point learns from it.</param>
     /// <param name="arrivalSources">Collects the packet's source address as each hop received it; NAT may have translated it on the way.</param>
-    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null)
+    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null, TransportFilter? transport = null)
     {
         var current = start;
         var visited = new HashSet<Guid>();
@@ -312,10 +312,14 @@ public sealed class NetworkEngine(LabState lab)
             // Firewall rules filter traffic to the firewall itself as well as traffic through it.
             if (current.Kind == DeviceKind.Firewall)
             {
-                var rule = current.Rules.FirstOrDefault(r => (r.Protocol is null || r.Protocol == protocol) &&
+                var rule = current.Rules.FirstOrDefault(r =>
+                    (r.Protocol is null || r.Protocol == protocol) &&
+                    (r.Transport is null || (transport is { } tf && r.Transport == tf.Protocol)) &&
+                    (r.Port is null || (transport is { } tp && (r.Port == tp.DestinationPort || r.Port == tp.SourcePort))) &&
                     MatchRule(r.Source, origin) && MatchRule(r.Destination, target));
-                if (rule?.Allow != true) return (null, $"{current.Name} blocked {protocol} ({(rule is null ? "default deny" : "matched deny")}).",current.Id,origin,target);
-                trace.Add($"{current.Name}: allowed {protocol}");
+                var label = transport is { } t ? $"{t.Protocol.ToString().ToUpperInvariant()}/{t.DestinationPort} ({protocol})" : protocol.ToString();
+                if (rule?.Allow != true) return (null, $"{current.Name} blocked {label} ({(rule is null ? "default deny" : "matched deny")}).",current.Id,origin,target);
+                trace.Add($"{current.Name}: allowed {label}");
             }
             if (delivered) return (current, "", null, origin, target);
             steps.Add(new(PacketStage.Forward,current.Id,null,$"{current.Name}: routing toward {target}."));

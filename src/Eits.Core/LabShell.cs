@@ -34,6 +34,7 @@ public sealed class LabShell(LabState lab)
              signout                           gpresult
         FILES: pwd | ls [path] | cd <path> | mkdir <path> | touch <file> | cp <from> <to> | cat <file>
         SNMP (PC or server): snmpget -v2c -c <community> <router> <oid> | snmpwalk -v2c -c <community> <router> [oid]
+        TRANSPORT & OSI: netstat [-ano] | tnc <IP|device> -port <1-65535> [-udp] | osi <IP|device> [tcp|udp <port>]
         OTHER: roles | subnet <ip/prefix> | subnet <IPv4> <mask> | help
         Use invented credentials only. Passwords are never echoed in the console.
         """;
@@ -207,6 +208,37 @@ public sealed class LabShell(LabState lab)
                 case "syslog" when p.Count==1:
                     if (d.Kind!=DeviceKind.Server) return "Select a lab server: servers collect router Syslog messages.";
                     return List(new Syslog(lab).Collected(d).TakeLast(30).Reverse());
+                case "netstat" when p.Count == 1 || p.Count == 2 && Token(1) is "-ano" or "-an" or "-a":
+                    var listeners = new TransportEngine(lab).Listeners(d);
+                    return listeners.Count == 0
+                        ? "No active TCP/UDP listeners on this device."
+                        : "Proto Local Address            State       Service" + Environment.NewLine + List(listeners);
+                case "tnc" or "test-netconnection" when p.Count is 4 or 5 && Token(2) == "-port" && int.TryParse(p[3], out var tncPort):
+                    bool udp = p.Count == 5 && Token(4) == "-udp";
+                    if (p.Count == 5 && !udp) return "Usage: tnc <IP|device> -port <1-65535> [-udp]";
+                    var tr = udp
+                        ? new TransportEngine(lab).SendUdp(d, p[1], tncPort, learnArp: true)
+                        : new TransportEngine(lab).ConnectTcp(d, p[1], tncPort, learnArp: true);
+                    lab.Log(d.Name, tr.ToString());
+                    return tr
+                        + (tr.Segments.Count > 0 ? Environment.NewLine + "Transport:" + Environment.NewLine + List(tr.Segments) : "")
+                        + Environment.NewLine + "OSI Model (L1-L7):" + Environment.NewLine + tr.Osi.Format();
+                case "osi" when p.Count is 2 or 4:
+                    TransportProtocol? osiProto = null;
+                    int? osiPort = null;
+                    if (p.Count == 4)
+                    {
+                        osiProto = Token(2) switch
+                        {
+                            "tcp" => TransportProtocol.Tcp,
+                            "udp" => TransportProtocol.Udp,
+                            _ => throw new InvalidOperationException("Use osi <IP|device> or osi <IP|device> <tcp|udp> <1-65535>.")
+                        };
+                        if (!int.TryParse(p[3], out var parsedPort) || parsedPort is < 1 or > 65535)
+                            throw new InvalidOperationException("Port must be between 1 and 65535.");
+                        osiPort = parsedPort;
+                    }
+                    return "OSI Model (L1-L7):" + Environment.NewLine + new TransportEngine(lab).InspectOsi(d, p[1], osiProto, osiPort, learnArp: false).Format();
                 case "roles" when p.Count==1:
                     return $"Domain controller: {d.Server.Directory?.Name??"(none)"} | DNS: {d.Server.DnsEnabled} | DHCP: {d.Server.DhcpScopes.Any()} | Shares: {d.Server.Shares.Count} | Joined: {(d.Domain==""?"(none)":d.Domain)}";
                 default: return "Command or arguments not supported. Enter help for the simulated command list.";
