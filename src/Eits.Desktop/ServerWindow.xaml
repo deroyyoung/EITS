@@ -19,6 +19,38 @@
       <Setter Property="Background" Value="{DynamicResource Raised}"/><Setter Property="CornerRadius" Value="6"/>
       <Setter Property="Padding" Value="12,9"/><Setter Property="Margin" Value="0,0,8,8"/><Setter Property="Width" Value="182"/>
     </Style>
+    <!-- Light Windows Server Manager chrome, local to this window so the shared theme dictionary stays untouched. -->
+    <SolidColorBrush x:Key="SmPage" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="SmInk" Color="#1B1B1B"/>
+    <SolidColorBrush x:Key="SmMutedInk" Color="#605E5C"/>
+    <SolidColorBrush x:Key="SmNav" Color="#F3F3F3"/>
+    <SolidColorBrush x:Key="SmNavOn" Color="#D6E8F7"/>
+    <SolidColorBrush x:Key="SmBlue" Color="#0063B1"/>
+    <SolidColorBrush x:Key="SmLink" Color="#0078D4"/>
+    <SolidColorBrush x:Key="SmLine" Color="#E1E1E1"/>
+    <SolidColorBrush x:Key="SmOk" Color="#107C10"/>
+    <SolidColorBrush x:Key="SmAlert" Color="#A4262C"/>
+    <Style x:Key="SmNavButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{StaticResource SmInk}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="HorizontalAlignment" Value="Stretch"/>
+      <Setter Property="Padding" Value="10,6"/>
+      <Setter Property="Margin" Value="0"/>
+    </Style>
+    <Style x:Key="SmLinkButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{StaticResource SmLink}"/>
+      <Setter Property="HorizontalContentAlignment" Value="Left"/>
+      <Setter Property="Padding" Value="0,3"/>
+      <Setter Property="Margin" Value="0"/>
+    </Style>
+    <Style x:Key="SmMenu" TargetType="Menu">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Foreground" Value="{StaticResource SmInk}"/>
+    </Style>
     </ResourceDictionary>
   </Window.Resources>
   <Grid>
@@ -54,28 +86,156 @@
       </Grid>
       <TabControl x:Name="WorkspaceTabs" Visibility="Collapsed" AutomationProperties.Name="Server Manager tools">
       <TabItem x:Name="OverviewTab" Header="Dash_board">
-        <ScrollViewer VerticalScrollBarVisibility="Auto">
-          <StackPanel Margin="12">
+        <DockPanel Background="{StaticResource SmPage}">
+          <Border DockPanel.Dock="Top" Background="{StaticResource SmPage}" BorderBrush="{StaticResource SmLine}" BorderThickness="0,0,0,1" Padding="8,6">
             <DockPanel>
-              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                <TextBlock Text="Manage" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                <Button x:Name="AddRolesFeatures" Content="Add _Roles and Features" Click="AddRolesFeaturesClick"
-                        AutomationProperties.Name="Manage: Add Roles and Features"
-                        ToolTip="Open the Add Roles and Features Wizard for this simulated server"/>
+              <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="DashboardRefresh" Content="↻" Click="RefreshDashboardClick" Style="{StaticResource SmNavButton}" Width="32" Padding="0" HorizontalAlignment="Center" ToolTip="Refresh" AutomationProperties.Name="Refresh"/>
+                <Button x:Name="DashboardFlag" Content="⚑" Click="DashboardFlagClick" Style="{StaticResource SmNavButton}" Width="32" Padding="0" HorizontalAlignment="Center" ToolTip="Notifications" AutomationProperties.Name="Notifications"/>
+                <Menu Background="Transparent" VerticalAlignment="Center">
+                  <MenuItem Header="_Manage" Foreground="{StaticResource SmInk}">
+                    <MenuItem Header="Add _Roles and Features" Click="AddRolesFeaturesClick"/>
+                  </MenuItem>
+                  <MenuItem x:Name="DashboardTools" Header="_Tools" Foreground="{StaticResource SmInk}" AutomationProperties.Name="Tools"/>
+                  <MenuItem Header="_View" Foreground="{StaticResource SmInk}">
+                    <MenuItem Header="_Refresh" Click="RefreshDashboardClick"/>
+                  </MenuItem>
+                  <MenuItem Header="_Help" Foreground="{StaticResource SmInk}">
+                    <MenuItem Header="About this _simulation" Click="DashboardHelpClick"/>
+                  </MenuItem>
+                </Menu>
               </StackPanel>
-              <TextBlock Text="Server Manager" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="NavBack" Content="←" Click="DashboardBackClick" Style="{StaticResource SmNavButton}" Width="28" Padding="0" IsEnabled="False" AutomationProperties.Name="Back"/>
+                <Button x:Name="NavForward" Content="→" Click="DashboardForwardClick" Style="{StaticResource SmNavButton}" Width="28" Padding="0" IsEnabled="False" AutomationProperties.Name="Forward"/>
+                <TextBlock x:Name="DashboardBreadcrumb" FontSize="20" Foreground="{StaticResource SmInk}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap"
+                           AutomationProperties.Name="Server Manager breadcrumb"/>
+              </StackPanel>
             </DockPanel>
-            <TextBlock Text="LOCAL SERVER  /  INSTALLED SIMULATED ROLES AND SERVICES" Style="{StaticResource Caption}" Margin="0,2,0,10" TextWrapping="Wrap"/>
-            <WrapPanel>
-              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="Active Directory" FontWeight="SemiBold"/><TextBlock x:Name="DirectoryRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
-              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="DNS Server" FontWeight="SemiBold"/><TextBlock x:Name="DnsRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
-              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="DHCP Server" FontWeight="SemiBold"/><TextBlock x:Name="DhcpRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
-              <Border Style="{StaticResource DesktopTile}"><StackPanel><TextBlock Text="File and Storage Services" FontWeight="SemiBold"/><TextBlock x:Name="SharesRole" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,4,0,0"/></StackPanel></Border>
-            </WrapPanel>
-            <TextBox x:Name="Overview" IsReadOnly="True" TextWrapping="Wrap" Padding="10"
-                     AutomationProperties.Name="Server network and role overview"/>
-          </StackPanel>
-        </ScrollViewer>
+          </Border>
+          <Grid>
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="188"/>
+              <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border Background="{StaticResource SmNav}" BorderBrush="{StaticResource SmLine}" BorderThickness="0,0,1,0" Padding="0,8,0,4">
+              <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="DashboardNav" AutomationProperties.Name="Server Manager navigation">
+                  <Button x:Name="NavDashboard" Content="Dashboard" Click="ShowDashboardClick" Style="{StaticResource SmNavButton}" AutomationProperties.Name="Dashboard"/>
+                  <Button x:Name="NavLocalServer" Content="Local Server" Click="ShowLocalServerClick" Style="{StaticResource SmNavButton}" AutomationProperties.Name="Local Server"/>
+                  <Button x:Name="NavAllServers" Content="All Servers" Click="ShowAllServersClick" Style="{StaticResource SmNavButton}" AutomationProperties.Name="All Servers"/>
+                  <StackPanel x:Name="DashboardRoleNav" Margin="0,8,0,0"/>
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Margin="12,0,4,0">
+              <StackPanel>
+                <StackPanel x:Name="DashboardPage" AutomationProperties.Name="Dashboard">
+                  <DockPanel x:Name="WelcomePanel" Margin="0,8,8,12">
+                    <Button x:Name="HideWelcome" DockPanel.Dock="Bottom" Content="Hide" Click="HideWelcomeClick" HorizontalAlignment="Right" Style="{StaticResource SmLinkButton}" AutomationProperties.Name="Hide welcome"/>
+                    <TextBlock Text="WELCOME TO SERVER MANAGER" Foreground="{StaticResource SmMutedInk}" Margin="0,0,0,6"/>
+                    <Border BorderBrush="{StaticResource SmLine}" BorderThickness="1">
+                      <DockPanel>
+                        <StackPanel DockPanel.Dock="Left" Background="{StaticResource SmBlue}" Width="168">
+                          <Button x:Name="WelcomeQuickStart" Content="QUICK START" Click="ShowQuickStartClick" Foreground="White" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left" Padding="14,10" FontWeight="SemiBold" AutomationProperties.Name="Quick start"/>
+                          <Button x:Name="WelcomeWhatsNew" Content="WHAT'S NEW" Click="ShowWhatsNewClick" Foreground="White" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left" Padding="14,8" AutomationProperties.Name="What's new"/>
+                          <Button x:Name="WelcomeLearnMore" Content="LEARN MORE" Click="ShowLearnMoreClick" Foreground="White" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Left" Padding="14,8" AutomationProperties.Name="Learn more"/>
+                        </StackPanel>
+                        <Grid MinHeight="148" Background="{StaticResource SmPage}">
+                          <StackPanel x:Name="QuickStartList" Margin="16,12,12,8">
+                            <DockPanel Margin="0,2"><TextBlock Text="1" Foreground="{StaticResource SmLink}" Width="22"/><Button x:Name="ConfigureLocalServer" Content="Configure this local server" Click="ShowLocalServerClick" Style="{StaticResource SmLinkButton}" AutomationProperties.Name="Configure this local server"/></DockPanel>
+                            <DockPanel Margin="0,2"><TextBlock Text="2" Foreground="{StaticResource SmLink}" Width="22"/><Button x:Name="AddRolesFeatures" Content="Add _Roles and Features" Click="AddRolesFeaturesClick" Style="{StaticResource SmLinkButton}" AutomationProperties.Name="Manage: Add Roles and Features" ToolTip="Open the Add Roles and Features Wizard for this simulated server"/></DockPanel>
+                            <DockPanel Margin="0,2"><TextBlock Text="3" Foreground="{StaticResource SmLink}" Width="22"/><Button x:Name="AddOtherServers" Content="Add other servers to manage" Click="NotSimulatedQuickStartClick" Style="{StaticResource SmLinkButton}" Tag="Add other servers to manage" AutomationProperties.Name="Add other servers to manage"/></DockPanel>
+                            <DockPanel Margin="0,2"><TextBlock Text="4" Foreground="{StaticResource SmLink}" Width="22"/><Button x:Name="CreateServerGroup" Content="Create a server group" Click="NotSimulatedQuickStartClick" Style="{StaticResource SmLinkButton}" Tag="Create a server group" AutomationProperties.Name="Create a server group"/></DockPanel>
+                            <DockPanel Margin="0,2"><TextBlock Text="5" Foreground="{StaticResource SmLink}" Width="22"/><Button x:Name="ConnectCloud" Content="Connect this server to cloud services" Click="NotSimulatedQuickStartClick" Style="{StaticResource SmLinkButton}" Tag="Connect this server to cloud services" AutomationProperties.Name="Connect this server to cloud services"/></DockPanel>
+                          </StackPanel>
+                          <TextBlock x:Name="WelcomeNote" Visibility="Collapsed" Margin="16" TextWrapping="Wrap" Foreground="{StaticResource SmInk}"/>
+                        </Grid>
+                      </DockPanel>
+                    </Border>
+                  </DockPanel>
+                  <Button x:Name="ShowWelcome" Content="Show welcome" Click="ShowWelcomeClick" Visibility="Collapsed" HorizontalAlignment="Right" Style="{StaticResource SmLinkButton}" AutomationProperties.Name="Show welcome"/>
+                  <TextBlock Text="ROLES AND SERVER GROUPS" Foreground="{StaticResource SmMutedInk}" Margin="0,4,0,2"/>
+                  <TextBlock x:Name="RolesSummary" Foreground="{StaticResource SmInk}" Margin="0,0,0,8" AutomationProperties.Name="Roles and server groups summary"/>
+                  <WrapPanel>
+                    <Border x:Name="DirectoryRoleHost" Width="210" Margin="0,0,10,10" Background="{StaticResource SmPage}" BorderBrush="{StaticResource SmLine}" BorderThickness="1">
+                      <DockPanel>
+                        <Border Width="4" Background="{StaticResource SmOk}" DockPanel.Dock="Left"/>
+                        <StackPanel Margin="8,6">
+                          <DockPanel><TextBlock Text="1" DockPanel.Dock="Right" Foreground="{StaticResource SmInk}"/><TextBlock Text="AD DS" FontWeight="SemiBold" Foreground="{StaticResource SmInk}"/></DockPanel>
+                          <TextBlock Text="Manageability  Not simulated" Foreground="{StaticResource SmMutedInk}" Margin="0,6,0,0"/>
+                          <Button x:Name="DirectoryEvents" Tag="ad" Click="OpenRoleEventsClick" Style="{StaticResource SmLinkButton}" HorizontalAlignment="Left" AutomationProperties.Name="AD DS events"/>
+                          <TextBlock Text="Services  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock Text="Performance  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock Text="BPA results  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock x:Name="DirectoryRole" Foreground="{StaticResource SmMutedInk}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                    <Border x:Name="DhcpRoleHost" Width="210" Margin="0,0,10,10" Background="{StaticResource SmPage}" BorderBrush="{StaticResource SmLine}" BorderThickness="1">
+                      <DockPanel>
+                        <Border Width="4" Background="{StaticResource SmOk}" DockPanel.Dock="Left"/>
+                        <StackPanel Margin="8,6">
+                          <DockPanel><TextBlock Text="1" DockPanel.Dock="Right" Foreground="{StaticResource SmInk}"/><TextBlock Text="DHCP" FontWeight="SemiBold" Foreground="{StaticResource SmInk}"/></DockPanel>
+                          <TextBlock Text="Manageability  Not simulated" Foreground="{StaticResource SmMutedInk}" Margin="0,6,0,0"/>
+                          <Button x:Name="DhcpEvents" Tag="dhcp" Click="OpenRoleEventsClick" Style="{StaticResource SmLinkButton}" HorizontalAlignment="Left" AutomationProperties.Name="DHCP events"/>
+                          <TextBlock Text="Services  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock Text="Performance  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock Text="BPA results  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock x:Name="DhcpRole" Foreground="{StaticResource SmMutedInk}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                    <Border x:Name="DnsRoleHost" Width="210" Margin="0,0,10,10" Background="{StaticResource SmPage}" BorderBrush="{StaticResource SmLine}" BorderThickness="1">
+                      <DockPanel>
+                        <Border Width="4" Background="{StaticResource SmOk}" DockPanel.Dock="Left"/>
+                        <StackPanel Margin="8,6">
+                          <DockPanel><TextBlock Text="1" DockPanel.Dock="Right" Foreground="{StaticResource SmInk}"/><TextBlock Text="DNS" FontWeight="SemiBold" Foreground="{StaticResource SmInk}"/></DockPanel>
+                          <TextBlock Text="Manageability  Not simulated" Foreground="{StaticResource SmMutedInk}" Margin="0,6,0,0"/>
+                          <Button x:Name="DnsEvents" Tag="dns" Click="OpenRoleEventsClick" Style="{StaticResource SmLinkButton}" HorizontalAlignment="Left" AutomationProperties.Name="DNS events"/>
+                          <TextBlock Text="Services  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock Text="Performance  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock Text="BPA results  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock x:Name="DnsRole" Foreground="{StaticResource SmMutedInk}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                    <Border x:Name="SharesRoleHost" Width="210" Margin="0,0,10,10" Background="{StaticResource SmPage}" BorderBrush="{StaticResource SmLine}" BorderThickness="1">
+                      <DockPanel>
+                        <Border Width="4" Background="{StaticResource SmOk}" DockPanel.Dock="Left"/>
+                        <StackPanel Margin="8,6">
+                          <DockPanel><TextBlock Text="1" DockPanel.Dock="Right" Foreground="{StaticResource SmInk}"/><TextBlock Text="File and Storage Services" FontWeight="SemiBold" Foreground="{StaticResource SmInk}" TextWrapping="Wrap"/></DockPanel>
+                          <TextBlock Text="Manageability  Not simulated" Foreground="{StaticResource SmMutedInk}" Margin="0,6,0,0"/>
+                          <Button x:Name="SharesEvents" Tag="files" Click="OpenRoleEventsClick" Style="{StaticResource SmLinkButton}" HorizontalAlignment="Left" AutomationProperties.Name="File and Storage events"/>
+                          <TextBlock Text="Services  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock Text="Performance  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock Text="BPA results  Not simulated" Foreground="{StaticResource SmMutedInk}"/>
+                          <TextBlock x:Name="SharesRole" Foreground="{StaticResource SmMutedInk}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                        </StackPanel>
+                      </DockPanel>
+                    </Border>
+                  </WrapPanel>
+                  <TextBlock x:Name="ServerGroupTitle" Text="All Servers" Visibility="Collapsed"/>
+                  <TextBlock x:Name="ServerGroupDetail" Visibility="Collapsed" AutomationProperties.Name="Server group"/>
+                </StackPanel>
+                <StackPanel x:Name="LocalServerPage" Visibility="Collapsed" AutomationProperties.Name="Local Server">
+                  <TextBlock Text="Local server properties" FontWeight="SemiBold" Foreground="{StaticResource SmInk}" Margin="0,8,0,6"/>
+                  <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SmMutedInk}" Margin="0,0,0,8"
+                             Text="Windows Update, Remote Management, NIC Teaming and Customer Experience Improvement Program are not simulated."/>
+                  <TextBox x:Name="Overview" IsReadOnly="True" TextWrapping="Wrap" Padding="10" Background="{StaticResource SmPage}" Foreground="{StaticResource SmInk}" BorderBrush="{StaticResource SmLine}"
+                           AutomationProperties.Name="Server network and role overview"/>
+                </StackPanel>
+                <StackPanel x:Name="AllServersPage" Visibility="Collapsed" AutomationProperties.Name="All Servers">
+                  <TextBlock Text="Managed servers" FontWeight="SemiBold" Foreground="{StaticResource SmInk}" Margin="0,8,0,6"/>
+                  <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SmMutedInk}" Margin="0,0,0,8"
+                             Text="EITS manages only this simulated server. Manageability, events and performance counters are not simulated."/>
+                  <TextBox x:Name="AllServersList" IsReadOnly="True" TextWrapping="Wrap" Padding="10" Background="{StaticResource SmPage}" Foreground="{StaticResource SmInk}" BorderBrush="{StaticResource SmLine}"
+                           AutomationProperties.Name="Managed servers"/>
+                </StackPanel>
+              </StackPanel>
+            </ScrollViewer>
+          </Grid>
+        </DockPanel>
       </TabItem>
       <TabItem x:Name="DnsTab" Header="_DNS">
         <Grid Margin="12">
