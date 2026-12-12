@@ -23,14 +23,14 @@ public static class FirstRunTour
     public static IReadOnlyList<TourStep> Steps { get; } =
     [
         new("welcome", null, "Welcome to Enterprise IT Simulator",
-            "This is an offline practice lab: nothing here touches your real computer or network. This short tour shows where everything is."),
+            "This offline practice lab never touches your real computer or network. Appearance, on the menu bar, switches this workspace between Light and Dark."),
         new("labs", "LabsMenu", "Practice labs",
             "The Labs menu opens a ready-made network with a problem to fix. First Steps is first, Sales is listed there too, and File has New, Open and Save."),
-        new("palette", "Palette", "Device palette",
-            "Click a device to add it to the canvas, or drag it where you want it. Routers, switches, firewalls, Windows Server and Windows PCs are all simulated.",
-            ["DevicesPanelRail", "DevicesPanelHeader"], "Open the Devices panel at the left edge, then click a device to add it to the canvas, or drag it where you want it."),
+        new("palette", "Palette", "DEVICES",
+            "On the DEVICES rail, click a device to add it to the canvas, or drag it where you want it. Routers, switches, firewalls, Windows Server and Windows PCs are all simulated.",
+            ["DevicesPanelRail", "DevicesPanelHeader"], "Open the DEVICES rail at the left edge, then click a device to add it to the canvas, or drag it where you want it."),
         new("cable", "CableModeButton", "Connect cable",
-            "Click Connect cable on the canvas toolbar, then click two devices to join them. Click a cable on the canvas to set its ports or disconnect it.",
+            "Click Connect cable on the canvas toolbar, or press C while the canvas has focus, then click two devices. Click a cable to set its ports or disconnect it.",
             ["EditMenu"], "Connect cable is also under Edit. Click it, then click two devices to join them."),
         new("canvas", "Viewport", "The canvas",
             "Your network drawing: click a device to see its settings in the Inspector. Double-click it to open its console or Windows desktop."),
@@ -44,9 +44,9 @@ public static class FirstRunTour
         new("trace", "PacketsTab", "Packet trace",
             "Send a ping here and replay it hop by hop to see exactly where a packet stops."),
         new("grade", "GradeButton", "Grade your work",
-            "When you think the problem is fixed, click Grade at the top right. Each objective shows PASS or TODO, and grading never changes your lab."),
+            "Click Grade at the top right to open a result card that says Passed or Not passed yet. The Practice lab tab lists each objective as PASS or TODO, and grading never changes your lab."),
         new("help", "HelpMenu", "Help",
-            "Start Here opens the First Steps lab any time. Documentation, tutorials and Show tour again are here too."),
+            "Start Here opens the First Steps lab any time. User Guide, Documentation, Tutorials and Show tour again are here too."),
         new("finish", null, "Ready for your first lab?",
             "First Steps is a five-minute lab: add a PC, cable it, give it an address and ping it. Its tutorial opens beside it.")
     ];

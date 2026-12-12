@@ -43,6 +43,7 @@ var tests = new (string Name,Action Test)[] {
     ("signin-local is a local account and signin is a domain account",SignInLocalIsNotDomain),
     ("a failed domain sign-in leaves the current session in place",FailedDomainSignInKeepsTheSession),
     ("PC sign-in tiles: local tiles on every PC, Other user only when joined",PcSignInTiles),
+    ("Server Manager dashboard lists installed roles and does not invent health data",ServerManagerDashboardTiles),
     ("Add Roles and Features: Cancel on any page leaves the lab unchanged",AddRolesWizardCancelChangesNothing),
     ("Add Roles and Features installs only the selected roles through the existing role paths",AddRolesWizardInstallsSelectedRoles),
     ("Add Roles and Features installs DNS and DHCP on a fresh server with no scope",AddRolesWizardFreshDnsAndDhcp),
@@ -53,6 +54,7 @@ var tests = new (string Name,Action Test)[] {
     ("a server sign-in name selects local or domain",ServerLogonChoosesLocalOrDomain),
     ("the server console signs in a local administrator or a directory account",ServerConsoleSignsInLocalAndDomain),
     ("joined member server console signs in domain users through its controller",MemberServerConsoleSignsInDomainUsers),
+    ("the credential prompt names a member server's joined domain",CredentialPromptNamesJoinedMemberDomain),
     ("a wrong server password starts no session",ServerWrongPasswordStartsNoSession),
     ("a wrong server password keeps the other kind of session on a DC and a member server",ServerWrongPasswordKeepsOtherSession),
     ("simulated elevation checks an administrator and leaves the session",ServerElevationLeavesTheSession),
@@ -62,6 +64,7 @@ var tests = new (string Name,Action Test)[] {
     ("ADUC: Domain Admins and the local administrator manage users and groups; standard and Dns Admins sign-ins change nothing",AducRightsMatrix),
     ("a host record type has to match the address family",HostRecordTypeMatchesAddress),
     ("DHCP address leases list the client and the reservation",DhcpLeaseReportNamesTheClient),
+    ("IPv4 properties select DHCP only from a matching lease",Ipv4PropertiesSelectDhcpOrStatic),
     ("DHCP address leases show a renewed reservation once, as active, sorted by address",DhcpLeaseReportMergesActiveReservations),
     ("Simulated files share model state, persist, and reject invalid paths", WorkstationDisk),
     ("Fresh simulated disk counts default folders before mutation at the lab limit", WorkstationDiskLimit),
@@ -1873,6 +1876,8 @@ static void FirstRunTourSettings()
     T(movable.Select(x=>x.Id).Intersect(["palette","cable","inspector"]).Count()==3);
     T(!steps.First(x=>x.Id=="labs").Target!.Equals("LabToolbar") && steps.First(x=>x.Id=="labs").Target=="LabsMenu");
     T(steps.First(x=>x.Id=="grade").Target=="GradeButton");
+    T(steps.First(x=>x.Id=="welcome").Body.Contains("Light",StringComparison.Ordinal)&&steps.First(x=>x.Id=="welcome").Body.Contains("Dark",StringComparison.Ordinal));
+    T(steps.First(x=>x.Id=="help").Body.Contains("User Guide",StringComparison.Ordinal));
     T(movable.All(x=>x.Target is not null&&x.MenuTargets!.Length>0&&x.MenuTargets.All(n=>n.Length>0&&n!=x.Target)));
     T(movable.All(x=>x.MenuBody is {Length:>0 and <=200} m&&m!=x.Body&&m.Count(c=>c=='.'||c=='?'||c=='!')<=2));
     T(steps.Where(x=>x.MenuTargets is null).All(x=>x.MenuBody is null));
@@ -2085,6 +2090,36 @@ static (LabState Lab,Device Dc,Device Pc,WindowsServices Svc) RightsLab()
     svc.AddMember(dc,WindowsRights.DnsAdmins,"dns1");
     pc.Domain="corp.test";
     return (lab,dc,pc,svc);
+}
+static void ServerManagerDashboardTiles()
+{
+    var lab=new LabState();
+    var srv=lab.Add(DeviceKind.Server,0,0);srv.Network.IPv4="10.1.0.10";srv.Network.Prefix4=24;
+    Eq("Server Manager  ▸  Dashboard",ServerManagerDashboard.Breadcrumb(ServerManagerPage.Dashboard));
+    Eq("Server Manager  ▸  Local Server",ServerManagerDashboard.Breadcrumb(ServerManagerPage.LocalServer));
+    Eq("Dashboard|Local Server|All Servers|File and Storage Services",string.Join("|",ServerManagerDashboard.Navigation(srv).Select(n=>n.Title)));
+    T(ServerManagerDashboard.QuickStart.Contains("Configure this local server")&&ServerManagerDashboard.QuickStart.Contains("Add roles and features"));
+    T(ServerManagerDashboard.NotSimulatedQuickStart.Contains("Add other servers to manage")&&ServerManagerDashboard.NotSimulatedQuickStart.Contains("Connect this server to cloud services"));
+    Eq(0,ServerManagerDashboard.RoleEvents(lab,srv,"dhcp"));
+    Eq(ServerManagerDashboard.NotSimulated,"Not simulated");
+    Eq(ServerManagerDashboard.ServerGroup,"All Servers");
+    var svc=new WindowsServices(lab);
+    svc.DnsEnable(srv);
+    svc.AddScope(srv,"10.1.0.50","10.1.0.80",24,"","");
+    svc.CreateDomain(srv,"corp.test");
+    Eq("AD DS|DHCP|DNS|File and Storage Services",
+        string.Join("|",ServerManagerDashboard.Roles(srv).Select(r=>r.Name)));
+    T(ServerManagerDashboard.RoleEvents(lab,srv,"dhcp")>=1);
+    T(ServerManagerDashboard.RoleEvents(lab,srv,"dns")>=1);
+    T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dhcp"));
+    T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"dns"));
+    lab.Log(srv.Name,"Created user critical");
+    lab.Log(srv.Name,"Created user error-name");
+    T(ServerManagerDashboard.RoleEvents(lab,srv,"ad")>=1);
+    T(!ServerManagerDashboard.RoleHasSevereEvent(lab,srv,"ad"));
+    Eq(0,ServerManagerDashboard.RoleEvents(lab,srv,"files"));
+    T(ServerManagerDashboard.Navigation(srv).Count(n=>n.RoleKey is not null)==4);
+    T(!ServerManagerDashboard.Roles(srv).Any(r=>r.Name.Contains("event",StringComparison.OrdinalIgnoreCase)));
 }
 static void AddRolesWizardCancelChangesNothing()
 {
@@ -2491,6 +2526,26 @@ static void MemberServerConsoleSignsInDomainUsers()
     var down=Rejected(()=>svc.SignInConsole(m,"sales1","Demo-Sales-1"));
     T(down!=WindowsServices.IncorrectSignIn);Eq(LocalPcRole.Administrator,m.LocalRole);
 }
+static void CredentialPromptNamesJoinedMemberDomain()
+{
+    var lab=new LabState();
+    var alone=lab.Add(DeviceKind.Server,0,0);alone.Network.IPv4="10.1.0.10";
+    Eq("",ServerLogonName.PromptDomain(alone));
+    Eq("Domain: this simulated server",ServerLogonName.PromptDomainLabel(alone));
+    var svc=new WindowsServices(lab);
+    svc.CreateDomain(alone,"corp.test");
+    Eq("corp.test",ServerLogonName.PromptDomain(alone));
+    Eq("Domain: corp.test",ServerLogonName.PromptDomainLabel(alone));
+
+    var(l,_,b,msvc)=Happy();
+    var member=l.Add(DeviceKind.Server,0,0);l.Connect(member,l.Find("SW01")!);
+    member.Network.IPv4="10.77.10.41";member.Network.Dns=b.Network.IPv4;
+    msvc.Join(member,"corp.test");
+    T(member.Server.Directory is null);
+    Eq("corp.test",member.Domain);
+    Eq("corp.test",ServerLogonName.PromptDomain(member));
+    Eq("Domain: corp.test",ServerLogonName.PromptDomainLabel(member));
+}
 static void ServerConsoleSignsInLocalAndDomain()
 {
     var lab=new LabState();
@@ -2788,6 +2843,33 @@ static void HostRecordTypeMatchesAddress()
     T(!WindowsServices.HostAddressMatches("AAAA","10.1.0.10"));
     T(!WindowsServices.HostAddressMatches("A","not-an-address"));
     T(!WindowsServices.HostAddressMatches("CNAME","10.1.0.10"));
+}
+static void Ipv4PropertiesSelectDhcpOrStatic()
+{
+    var lab=new LabState();
+    var pc=lab.Add(DeviceKind.Computer,0,0);
+    var server=lab.Add(DeviceKind.Server,80,0);server.Network.IPv4="10.1.0.10";
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(lab,pc));
+    pc.Network.IPv4="10.1.0.20";pc.Network.Prefix4=24;pc.Network.Gateway4="10.1.0.1";
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(lab,pc));
+    var scope=new DhcpScope{Start="10.1.0.20",End="10.1.0.40",Prefix=24,Gateway="10.1.0.1",Dns="10.1.0.10"};
+    server.Server.Scope=scope;
+    scope.Leases[pc.Id]="10.1.0.50";
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(lab,pc));
+    scope.Leases[pc.Id]=pc.Network.IPv4;
+    Eq(Ipv4AddressSource.Dhcp,WindowsServices.Ipv4Source(lab,pc));
+    pc.Network.IPv4="";
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(lab,pc));
+    // Renew, then delete the DHCP server. The client keeps the address, and the mode is unknown.
+    var(office,client,dhcp,_)=Happy();
+    new LabShell(office).Run(client,"ipconfig /renew");
+    T(client.Network.IPv4.Length>0);
+    Eq(Ipv4AddressSource.Dhcp,WindowsServices.Ipv4Source(office,client));
+    var leased=client.Network.IPv4;
+    office.Links.RemoveAll(x=>x.Has(dhcp.Id));
+    office.Devices.Remove(dhcp);
+    Eq(leased,client.Network.IPv4);
+    Eq(Ipv4AddressSource.Unknown,WindowsServices.Ipv4Source(office,client));
 }
 static void DhcpLeaseReportNamesTheClient()
 {

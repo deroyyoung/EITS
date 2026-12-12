@@ -13,7 +13,7 @@ public static class StudyCatalog
     static readonly StudyTopic[] Documentation =
     [
         new("IPv4 subnets and CIDR","prefix mask IPv6 default gateway","Supported: addresses, prefixes and gateways",
-            "A prefix length counts network bits. Devices on the same subnet normally exchange frames directly; a device uses a gateway to reach a different network. In EITS, select a device and use Configure to set its address and prefix. For a /24, enter 24 or 255.255.255.0 in the IPv4 prefix field. Open Address Plan above the topology to see the IPv4 inventory and warnings. It does not change your settings.",
+            "A prefix length counts network bits. Devices on the same subnet normally exchange frames directly; a device uses a gateway to reach a different network. In EITS, select a device and use Configure to set its address and prefix. For a /24, enter 24 or 255.255.255.0 in IPv4 prefix or mask. Open Address Plan above the topology to see the IPv4 inventory and warnings. It does not change your settings.",
             new("IETF RFC 4632: CIDR",Rfc+"4632/")),
         new("ARP and IPv6 Neighbor Discovery","IP MAC layer 2 gateway","Supported: simulated IPv4 ARP cache and IPv6 resolution traces",
             "ARP finds the link-layer address for a local IPv4 next hop. A remote destination generally requires resolving the gateway, not the remote host. IPv6 uses Neighbor Discovery instead. Run ping, then arp -a to inspect learned IPv4 neighbors. Use getmac to see the PC’s own simulated MAC. EITS can report conflicting addresses and does not capture physical network frames.",
@@ -122,8 +122,8 @@ public static class StudyCatalog
             """),
         new("Build and ping two PCs","new topology computer cable IPv4 address configure packets","Tutorial · works offline",
             """
-            1. Click New. From the device palette, add two computers to the canvas.
-            2. Select PC01 and open Configure. Set IPv4 address to 10.50.8.10, IPv4 prefix to 24, leave the gateway blank, and click Apply device configuration.
+            1. Click New. On the DEVICES rail, add two computers to the canvas.
+            2. Select PC01 and open Configure. Set IPv4 address to 10.50.8.10, IPv4 prefix or mask to 24, leave the gateway blank, and click Apply device configuration.
             3. Select PC02 and repeat with 10.50.8.20 and prefix 24.
             4. Click Connect cable, then select PC01 and PC02. Turn off Connect cable mode if it is still on.
             5. Select PC01. In Console, enter ping 10.50.8.20 and click Run.
@@ -131,7 +131,7 @@ public static class StudyCatalog
             """),
         new("Configure an access VLAN","switch ports trunk isolate devices ping","Tutorial · works offline",
             """
-            1. Click New. Add PC01, PC02 and a switch. Give the PCs 10.50.8.10 and 10.50.8.20 with IPv4 prefix 24, using Configure → Apply device configuration.
+            1. Click New. Add PC01, PC02 and a switch. Give the PCs 10.50.8.10 and 10.50.8.20 with IPv4 prefix or mask 24, using Configure → Apply device configuration.
             2. Use Connect cable to connect each PC to the switch on its own cable.
             3. Exit cable mode and double-click SW01. On Ports, select the port connected to PC01, choose Access, enter VLAN 10, and click Apply port.
             4. Repeat for the port connected to PC02. Close the switch and ping 10.50.8.20 from PC01 using Console.
