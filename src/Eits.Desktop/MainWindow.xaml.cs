@@ -58,16 +58,18 @@ public partial class MainWindow : Window
     public MainWindow(bool isolatedSettings=false)
     {
         smokeMode=isolatedSettings;
-        InitializeComponent();
-        // CenterScreen centers 1440×900 and does not shrink it, so a smaller work area (or 125%/150%)
-        // opens the window partly off-screen and clips the tour. Fit before the HWND is created.
-        WindowScreen.Fit(this);
         if(isolatedSettings)
         {
             settingsPath=AppSettings.IsolatedSmokePath();
             isolatedSettingsFolder=System.IO.Path.GetDirectoryName(settingsPath);
             Closed+=(_,_)=>CleanupIsolatedSettings();
         }
+        AppThemeHost.Apply(AppSettings.Load(settingsPath).Theme);
+        InitializeComponent();
+        SyncAppearanceChecks();
+        // CenterScreen centers 1440×900 and does not shrink it, so a smaller work area (or 125%/150%)
+        // opens the window partly off-screen and clips the tour. Fit before the HWND is created.
+        WindowScreen.Fit(this);
         foreach (var kind in Enum.GetValues<DeviceKind>())
         {
             string label = kind==DeviceKind.Server?"Windows Server":kind.ToString();
@@ -113,14 +115,37 @@ public partial class MainWindow : Window
         base.OnSourceInitialized(e);
     }
     Brush Theme(string name) => (Brush)FindResource(name);
+    Brush Hue(DeviceKind k) => Theme(k switch {
+        DeviceKind.Router=>"DeviceRouter", DeviceKind.Switch=>"DeviceSwitch", DeviceKind.Firewall=>"DeviceFirewall",
+        DeviceKind.Server=>"DeviceServer", DeviceKind.Computer=>"DeviceComputer", _=>"DevicePrinter"
+    });
+    void SyncAppearanceChecks()
+    {
+        var light=AppThemeHost.Preference==AppTheme.Light;
+        LightThemeItem.IsChecked=light;
+        DarkThemeItem.IsChecked=!light;
+    }
+    void AppearanceClick(object sender,RoutedEventArgs e)=>ApplyAppearance(ReferenceEquals(sender,LightThemeItem)?AppTheme.Light:AppTheme.Dark,persist:true);
+    void ApplyAppearance(string theme,bool persist)
+    {
+        var normalized=AppTheme.Normalize(theme);
+        AppThemeHost.Apply(normalized);
+        SyncAppearanceChecks();
+        Draw();
+        UpdateToolState();
+        if(!persist)return;
+        Guard(()=>{
+            var settings=AppSettings.Load(settingsPath);
+            settings.Theme=normalized;
+            settings.Save(settingsPath);
+        },showDialog:false);
+        Say(normalized==AppTheme.Light?"Appearance set to Light.":"Appearance set to Dark.");
+    }
     Image DeviceIcon(DeviceKind kind,double size) => new()
     {
         Source=(ImageSource)FindResource($"DeviceIcon{kind}"), Width=size, Height=size,
         Stretch=Stretch.Uniform, IsHitTestVisible=false, VerticalAlignment=VerticalAlignment.Center
     };
-    static Brush Hue(DeviceKind k) => new SolidColorBrush((Color)ColorConverter.ConvertFromString(k switch {
-        DeviceKind.Router=>"#BCA4FF",DeviceKind.Switch=>"#73DDCF",DeviceKind.Firewall=>"#FFB781",DeviceKind.Server=>"#8EBFFF",DeviceKind.Computer=>"#A6DF9A",_=>"#EDB5DF"
-    }));
     static string KindLabel(DeviceKind k) => k switch { DeviceKind.Server=>"SERVER 2022",DeviceKind.Computer=>"WORKSTATION",_=>k.ToString().ToUpperInvariant() };
     void Say(string message)=>Status.Text=message;
     void Guard(Action action,bool showDialog=true)
@@ -225,6 +250,14 @@ public partial class MainWindow : Window
 
     void StudyDocumentationClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Documentation);
     void StudyTutorialsClick(object sender,RoutedEventArgs e)=>OpenStudy(StudySection.Tutorials);
+    void UserGuideClick(object sender,RoutedEventArgs e)
+    {
+        var window=new UserGuideWindow{Owner=this};
+        var area=SystemParameters.WorkArea;
+        window.Width=Math.Max(window.MinWidth,Math.Min(window.Width,area.Width-28));
+        window.Height=Math.Max(window.MinHeight,Math.Min(window.Height,area.Height-28));
+        window.ShowDialog();
+    }
     void OpenStudy(StudySection section)
     {
         var window=new StudyWindow(section){Owner=this};
@@ -275,7 +308,11 @@ public partial class MainWindow : Window
         if(!railExpanded)SetRail(true);
         if(AddressPlanOpen)CloseAddressPlan();
     }
-    void RememberTourDone()=>Guard(()=>new AppSettings{TourVersionCompleted=FirstRunTour.Version}.Save(settingsPath),showDialog:false);
+    void RememberTourDone()=>Guard(()=>{
+        var settings=AppSettings.Load(settingsPath);
+        settings.TourVersionCompleted=FirstRunTour.Version;
+        settings.Save(settingsPath);
+    },showDialog:false);
     void StartBeginnerLab()
     {
         if(!CanReplace())return;
@@ -430,7 +467,7 @@ public partial class MainWindow : Window
         foreach(var l in lab.Links)
         {
             var active=l.Enabled&&l.PortA.Enabled&&l.PortB.Enabled&&lab.Get(l.A).Online&&lab.Get(l.B).Online;
-            var stroke=link==l?Theme("Accent"):active?(Brush)new SolidColorBrush(Color.FromRgb(86,124,158)):Brushes.IndianRed;
+            var stroke=link==l?Theme("Accent"):active?Theme("LinkUp"):Theme("LinkDown");
             var visible=new Line{Stroke=stroke,StrokeThickness=link==l?3:2,IsHitTestVisible=false};
             if(!active) visible.StrokeDashArray=new DoubleCollection{5,3};
             var hit=new Line{Stroke=Brushes.Transparent,StrokeThickness=15,Cursor=Cursors.Hand,ToolTip=$"{lab.Get(l.A).Name} ↔ {lab.Get(l.B).Name} · {(active?"up":"down")}"};
@@ -594,7 +631,7 @@ public partial class MainWindow : Window
         {
             var line=lines[l.Id].Visible;
             var active=l.Enabled&&l.PortA.Enabled&&l.PortB.Enabled&&lab.Get(l.A).Online&&lab.Get(l.B).Online;
-            line.Stroke=link==l?Theme("Accent"):active?new SolidColorBrush(Color.FromRgb(86,124,158)):Brushes.IndianRed;
+            line.Stroke=link==l?Theme("Accent"):active?Theme("LinkUp"):Theme("LinkDown");
             line.StrokeThickness=link==l?3:2;
         }
     }
@@ -610,7 +647,7 @@ public partial class MainWindow : Window
         var step=replay[replayIndex];
         ReplayStep.Text=$"{replayIndex+1}/{replay.Count} · {step.Stage}: {step.Description}";
         ReplayPrevious.IsEnabled=replayIndex>0;ReplayNext.IsEnabled=replayIndex+1<replay.Count;
-        var color=step.Stage==PacketStage.Failed?Brushes.OrangeRed:Theme("Accent");
+        var color=step.Stage==PacketStage.Failed?Theme("PacketFail"):Theme("Accent");
         if(step.CableId is Guid edge && lines.TryGetValue(edge,out var wire))
         { wire.Visible.Stroke=color;wire.Visible.StrokeThickness=4; }
         if(step.DeviceId is Guid id && cards.TryGetValue(id,out var card))
@@ -976,15 +1013,50 @@ public partial class MainWindow : Window
         if(combo.Foreground is not SolidColorBrush label || label.Color!=((SolidColorBrush)combo.FindResource("Text")).Color ||
            combo.Template.FindName("ChoicePopup",combo) is not Border {Background:SolidColorBrush popup} ||
            popup.Color!=((SolidColorBrush)combo.FindResource("Raised")).Color)
-            throw new InvalidOperationException("A dropdown did not use both dark field and popup colors.");
+            throw new InvalidOperationException("A dropdown did not use the theme field and popup colors.");
     }
 
     internal static void SmokeWorkspaceContrast(Window window,params string[] comboNames)
     {
         if(window.Background is not SolidColorBrush background ||
            background.Color!=((SolidColorBrush)window.FindResource("WorkspaceBlue")).Color)
-            throw new InvalidOperationException("Workspace did not use its dark blue background: "+window.Title);
+            throw new InvalidOperationException("Workspace did not use its WorkspaceBlue background: "+window.Title);
         foreach(var name in comboNames)SmokeDarkChoice((ComboBox)window.FindName(name));
+    }
+
+    void SmokeAppearance()
+    {
+        try
+        {
+            var before=AppSettings.Load(settingsPath);
+            if(before.Theme!=AppTheme.Dark||!DarkThemeItem.IsChecked||LightThemeItem.IsChecked||!before.ShouldShowTour)
+                throw new InvalidOperationException("Appearance did not start on Dark with the tour still pending.");
+            AppearanceClick(LightThemeItem,new RoutedEventArgs());
+            var light=AppSettings.Load(settingsPath);
+            if(light.Theme!=AppTheme.Light||!LightThemeItem.IsChecked||DarkThemeItem.IsChecked||!light.ShouldShowTour)
+                throw new InvalidOperationException("Light appearance was not saved beside the tour setting.");
+            if(Background is not SolidColorBrush windowBg || FindResource("Bg") is not SolidColorBrush bg || windowBg.Color!=bg.Color)
+                throw new InvalidOperationException("Light appearance did not reach the main window background.");
+            if(FindResource("Text") is not SolidColorBrush text)
+                throw new InvalidOperationException("Light text brush was missing.");
+            var ratio=ColorContrast.Ratio(text.Color.R,text.Color.G,text.Color.B,bg.Color.R,bg.Color.G,bg.Color.B);
+            if(ratio<ColorContrast.MinimumText)
+                throw new InvalidOperationException($"Light text contrast is {ratio:0.00}:1.");
+            var pc=lab.Devices.First(d=>d.Kind==DeviceKind.Computer);
+            var labels=(StackPanel)((DockPanel)((StackPanel)cards[pc.Id].Child).Children[0]).Children.OfType<StackPanel>().Single();
+            if(((TextBlock)labels.Children[0]).Foreground is not SolidColorBrush kind || kind.Color!=((SolidColorBrush)FindResource("DeviceComputer")).Color)
+                throw new InvalidOperationException("A device label did not use the light theme color.");
+            if(lines.Values.First().Visible.Stroke is not SolidColorBrush cable || cable.Color!=((SolidColorBrush)FindResource("LinkUp")).Color)
+                throw new InvalidOperationException("A cable did not use the light theme color.");
+            AppearanceClick(DarkThemeItem,new RoutedEventArgs());
+            var dark=AppSettings.Load(settingsPath);
+            if(dark.Theme!=AppTheme.Dark||!DarkThemeItem.IsChecked||LightThemeItem.IsChecked||!dark.ShouldShowTour)
+                throw new InvalidOperationException("Switching back to Dark did not save.");
+        }
+        finally
+        {
+            ApplyAppearance(AppTheme.Dark,persist:true);
+        }
     }
 
     public void Smoke()
@@ -1004,6 +1076,7 @@ public partial class MainWindow : Window
         if(!Status.Text.Contains("newer version of EITS (lab schema 9)",StringComparison.Ordinal) ||
            !Status.Text.Contains("the file was not changed",StringComparison.Ordinal))
             throw new InvalidOperationException("A future lab did not report the version and safe refusal.");
+        SmokeAppearance();
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");
         Workbench.SelectedItem=ConsoleTab;
@@ -1144,6 +1217,11 @@ public partial class MainWindow : Window
             tutorials.Smoke("OSPF NAT tracert","Small-office routing: repair a link and verify static NAT",false);
         }
         finally { tutorials.Close(); }
+        if(UserGuideMenuItem.Parent!=HelpMenu || HelpMenu.Items.IndexOf(UserGuideMenuItem)<0)
+            throw new InvalidOperationException("Help → User Guide is missing.");
+        var guide=new UserGuideWindow();
+        try { guide.Smoke(); }
+        finally { guide.Close(); }
         var ticketLab=Exercises.Create(Exercises.ServiceDesk);
         var tickets=new TicketWindow(ticketLab);
         try { tickets.Smoke(); }

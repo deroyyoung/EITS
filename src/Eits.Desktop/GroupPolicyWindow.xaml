@@ -3,13 +3,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Group Policy Management • EITS" Width="940" Height="690" MinWidth="580" MinHeight="480"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}">
+        Background="{DynamicResource WorkspaceBlue}" Foreground="{DynamicResource Text}">
   <Grid Margin="20">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel Margin="0,0,0,16">
       <TextBlock Text="SERVER TOOLS  /  DIRECTORY" Style="{StaticResource Caption}"/>
       <TextBlock Text="Group Policy Management" FontSize="27" FontWeight="SemiBold" Margin="0,5,0,4"/>
-      <TextBlock x:Name="DomainLabel" Foreground="{StaticResource Accent}" TextWrapping="Wrap"/>
+      <TextBlock x:Name="DomainLabel" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"/>
     </StackPanel>
     <TabControl Grid.Row="1">
       <TabItem Header="Policy links">
@@ -21,7 +21,7 @@
             <ListBox.ItemTemplate><DataTemplate>
               <StackPanel Margin="6,4">
                 <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
-                <TextBlock Foreground="{StaticResource Muted}" TextWrapping="Wrap">
+                <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap">
                   <Run Text="{Binding Ou, Mode=OneWay}"/><Run Text="  •  "/><Run Text="{Binding Key, Mode=OneWay}"/><Run Text="  •  "/><Run Text="{Binding Value, Mode=OneWay}"/>
                 </TextBlock>
               </StackPanel>
@@ -32,7 +32,7 @@
               <Button x:Name="NewMapping" Content="_New drive mapping" Click="NewClicked"/>
               <Button x:Name="EditMapping" Content="_Edit selected mapping" Click="EditClicked"/>
             </WrapPanel>
-            <TextBlock x:Name="PolicyStatus" Foreground="{StaticResource Muted}" Margin="0,7,0,0" TextWrapping="Wrap"/>
+            <TextBlock x:Name="PolicyStatus" Foreground="{DynamicResource Muted}" Margin="0,7,0,0" TextWrapping="Wrap"/>
           </StackPanel>
         </Grid>
       </TabItem>
@@ -41,20 +41,20 @@
           <StackPanel Margin="12" MaxWidth="670" HorizontalAlignment="Stretch">
             <TextBlock x:Name="EditorHeading" Text="Create drive mapping" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,5"/>
             <TextBlock Text="Link one drive-letter setting to an existing OU. This simulator does not edit Windows policy or mount real drives."
-                       Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
-            <Label Target="{Binding ElementName=PolicyName}" Content="_Policy name" Foreground="{StaticResource Text}" Padding="0,0,0,3"/>
+                       Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+            <Label Target="{Binding ElementName=PolicyName}" Content="_Policy name" Foreground="{DynamicResource Text}" Padding="0,0,0,3"/>
             <TextBox x:Name="PolicyName" MaxLength="64" Margin="0,0,0,10"/>
-            <Label Target="{Binding ElementName=LinkOu}" Content="_Link to OU" Foreground="{StaticResource Text}" Padding="0,0,0,3"/>
+            <Label Target="{Binding ElementName=LinkOu}" Content="_Link to OU" Foreground="{DynamicResource Text}" Padding="0,0,0,3"/>
             <ComboBox x:Name="LinkOu" Margin="0,0,0,10"/>
-            <Label Target="{Binding ElementName=DriveLetter}" Content="_Drive letter (for example, S:)" Foreground="{StaticResource Text}" Padding="0,0,0,3"/>
+            <Label Target="{Binding ElementName=DriveLetter}" Content="_Drive letter (for example, S:)" Foreground="{DynamicResource Text}" Padding="0,0,0,3"/>
             <TextBox x:Name="DriveLetter" MaxLength="2" Margin="0,0,0,10" Width="85" HorizontalAlignment="Left"/>
-            <Label Target="{Binding ElementName=SharePath}" Content="_Lab share path (for example, \\SRV01\Sales)" Foreground="{StaticResource Text}" Padding="0,0,0,3"/>
+            <Label Target="{Binding ElementName=SharePath}" Content="_Lab share path (for example, \\SRV01\Sales)" Foreground="{DynamicResource Text}" Padding="0,0,0,3"/>
             <TextBox x:Name="SharePath" MaxLength="131" Margin="0,0,0,12"/>
             <WrapPanel>
               <Button x:Name="SaveMapping" Content="_Save linked mapping" Style="{StaticResource Primary}" Click="SaveClicked"/>
               <Button Content="_Reset form" Click="ResetClicked"/>
             </WrapPanel>
-            <TextBlock x:Name="EditorStatus" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{StaticResource Accent}" AutomationProperties.LiveSetting="Polite"/>
+            <TextBlock x:Name="EditorStatus" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" AutomationProperties.LiveSetting="Polite"/>
           </StackPanel>
         </ScrollViewer>
       </TabItem>
@@ -70,7 +70,7 @@
                         AutomationProperties.Name="Joined lab PC" SelectionChanged="ClientChanged"/>
               <Button Content="_Refresh results" Click="ResultsClicked" Margin="0,0,0,4"/>
             </WrapPanel>
-            <TextBlock x:Name="ClientStatus" Foreground="{StaticResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+            <TextBlock x:Name="ClientStatus" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,0"/>
           </StackPanel>
           <TextBlock Grid.Row="1" Text="POLICY LINK RESULTS" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
           <ListBox Grid.Row="2" x:Name="AppliedList" AutomationProperties.Name="Applied and skipped policy links"/>

@@ -12,7 +12,7 @@ The window opens on user tiles. Tab moves between tiles; Enter or Space chooses 
 - **Start → Sign out / Switch user** returns to sign-in.
 
 ## Desktop
-Start menu and taskbar: **Browser**, **Terminal**, **Email**, **File Explorer**; Start also has **Control Panel** and **Sign out / Switch user**. Each app has its own minimise and close buttons.
+Start menu and taskbar: **Browser**, **Terminal**, **Email**, **File Explorer**; Start also has **Control Panel** and **Sign out / Switch user**. Each app has its own minimise and close buttons. The simulated desktop, taskbar, and sign-in keep their own colors and do not follow **Appearance** yet.
 
 > **Screenshot placeholder (to be captured after the UI redesign):** PC desktop with Start menu.
 

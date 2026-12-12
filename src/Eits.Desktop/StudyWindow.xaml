@@ -3,13 +3,13 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Width="790" Height="540" MinWidth="470" MinHeight="330"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
-        Background="{StaticResource Panel}">
+        Background="{DynamicResource Panel}">
   <Grid Margin="16">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel>
       <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold"/>
       <TextBlock Text="Browse offline. Official references open in your browser only when selected."
-                 TextWrapping="Wrap" Foreground="{StaticResource Muted}" Margin="0,4,0,9"/>
+                 TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,9"/>
       <TextBox x:Name="Query" AutomationProperties.Name="Search help topics" MaxLength="150"
                TextChanged="QueryChanged" ToolTip="Filter by topic, command, or keyword"/>
     </StackPanel>
@@ -20,7 +20,7 @@
       <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto">
         <StackPanel Margin="1,0,8,0">
           <TextBlock x:Name="TopicTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
-          <TextBlock x:Name="Support" Foreground="{StaticResource Accent}" TextWrapping="Wrap" Margin="0,5,0,8"/>
+          <TextBlock x:Name="Support" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,5,0,8"/>
           <TextBox x:Name="Details" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0"
                    Padding="0" AutomationProperties.Name="Selected help topic"/>
           <Button x:Name="OfficialLink" Visibility="Collapsed" Click="OpenOfficialReference"
@@ -28,7 +28,7 @@
             <TextBlock x:Name="ReferenceLabel" TextWrapping="Wrap"/>
           </Button>
           <TextBox x:Name="ReferenceFeedback" Visibility="Collapsed" IsReadOnly="True" Background="Transparent"
-                   BorderThickness="0" Padding="0" Foreground="{StaticResource Muted}" TextWrapping="Wrap"/>
+                   BorderThickness="0" Padding="0" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
         </StackPanel>
       </ScrollViewer>
     </Grid>

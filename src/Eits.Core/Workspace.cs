@@ -30,7 +30,8 @@ public static class CanvasShortcuts
         "  Ctrl+N  New lab        Ctrl+O  Open        Ctrl+S  Save\n" +
         "  Ctrl+G  Grade          Ctrl+B  Show or hide the Devices rail\n" +
         "  Ctrl+=  Zoom in        Ctrl+-  Zoom out    Ctrl+0  Reset zoom\n" +
-        "  F1      Documentation\n\n" +
+        "  F1      Documentation\n" +
+        "  Alt+A, then L or D     Appearance: Light or Dark\n\n" +
         "Only while the canvas has focus (teal ring around it)\n" +
         "  V       Select         C       Connect cable\n" +
         "  A       Address Plan   Del     Delete the selected device or cable\n" +

@@ -28,6 +28,12 @@ public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SnoopingTrust = null);
 
 /// <summary>Lab-only device startup configuration. Copies administrative settings, not live topology or sessions.</summary>
+/// <summary>A reload the simulator refuses, as a real device would, leaving the running config unchanged: no saved config,
+/// an invalid one, a saved hostname now used by another device, or saved channel groups that no longer fit. It is an
+/// <see cref="InvalidOperationException"/>, so the consoles show its message as before; callers that must tell a refusal
+/// apart from a bug catch this type only.</summary>
+public sealed class StartupReloadRefusedException(string message):InvalidOperationException(message);
+
 public sealed class StartupConfiguration(LabState lab,Device device)
 {
     const int MaxPorts=512;
@@ -74,11 +80,13 @@ public sealed class StartupConfiguration(LabState lab,Device device)
     }
     public string Reload()
     {
-        var saved=RequireSaved();
+        DeviceConfig saved;
+        try{saved=RequireSaved();}
+        catch(InvalidOperationException e){throw new StartupReloadRefusedException(e.Message);}
         if(!Valid(device.Kind,saved))
-            throw new InvalidOperationException("Invalid startup-config. Running config was not changed.");
+            throw new StartupReloadRefusedException("Invalid startup-config. Running config was not changed.");
         if(lab.Devices.Any(d=>d!=device&&d.Name.Equals(saved.Hostname,StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidOperationException($"Startup hostname {saved.Hostname} is already in use. Running config was not changed.");
+            throw new StartupReloadRefusedException($"Startup hostname {saved.Hostname} is already in use. Running config was not changed.");
 
         // Clone everything before applying. A cable removed since saving is not
         // recreated. A new cable never inherits settings from a reused CLI alias.
@@ -92,7 +100,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         // Restored groups must still fit beside new cables configured since saving: one mode per group, at most 8 members.
         var restored=changes.ToDictionary(c=>c.Port,c=>(c.Config.ChannelGroup,c.Config.ChannelMode));
         if(!Router && !EtherChannel.ValidPorts(links.Select(l=>restored.TryGetValue(l.At(device.Id),out var r)?r:(l.At(device.Id).ChannelGroup,l.At(device.Id).ChannelMode)),true))
-            throw new InvalidOperationException("Startup-config channel groups conflict with ports added since it was saved. Running config was not changed.");
+            throw new StartupReloadRefusedException("Startup-config channel groups conflict with ports added since it was saved. Running config was not changed.");
         device.Name=saved.Hostname;
         foreach(var change in changes)
         {

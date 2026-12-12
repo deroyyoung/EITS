@@ -3,24 +3,20 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Firewall workspace" Width="780" Height="550" MinWidth="470" MinHeight="390"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
-        Background="{StaticResource WorkspaceBlue}" Foreground="{StaticResource Text}">
+        Background="{DynamicResource WorkspaceBlue}" Foreground="{DynamicResource Text}">
   <Window.Resources>
-    <SolidColorBrush x:Key="TraceComboSurface" Color="#162236"/>
-    <SolidColorBrush x:Key="TraceComboText" Color="#F1F5FB"/>
-    <SolidColorBrush x:Key="TraceComboSelected" Color="#2D4766"/>
-    <SolidColorBrush x:Key="TraceComboAccent" Color="#76DCCE"/>
-    <SolidColorBrush x:Key="TraceComboPrompt" Color="#B1C5DB"/>
+    <!-- Trace pickers use the TraceCombo* brushes from the active theme dictionary. -->
     <DataTemplate x:Key="TraceDeviceLabel">
-      <TextBlock Text="{Binding Name}" Foreground="{StaticResource TraceComboText}"
+      <TextBlock Text="{Binding Name}" Foreground="{DynamicResource TraceComboText}"
                  AutomationProperties.Name="{Binding Name}" TextTrimming="CharacterEllipsis"/>
     </DataTemplate>
     <DataTemplate x:Key="TraceProtocolLabel">
-      <TextBlock Text="{Binding}" Foreground="{StaticResource TraceComboText}"
+      <TextBlock Text="{Binding}" Foreground="{DynamicResource TraceComboText}"
                  AutomationProperties.Name="{Binding}" TextTrimming="CharacterEllipsis"/>
     </DataTemplate>
     <Style x:Key="TraceComboOption" TargetType="ComboBoxItem">
-      <Setter Property="Background" Value="{StaticResource TraceComboSurface}"/>
-      <Setter Property="Foreground" Value="{StaticResource TraceComboText}"/>
+      <Setter Property="Background" Value="{DynamicResource TraceComboSurface}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TraceComboText}"/>
       <Setter Property="Padding" Value="8,4"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
       <Setter Property="Template">
@@ -31,10 +27,10 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsSelected" Value="True">
-                <Setter TargetName="OptionSurface" Property="Background" Value="{StaticResource TraceComboSelected}"/>
+                <Setter TargetName="OptionSurface" Property="Background" Value="{DynamicResource TraceComboSelected}"/>
               </Trigger>
               <Trigger Property="IsHighlighted" Value="True">
-                <Setter TargetName="OptionSurface" Property="Background" Value="{StaticResource TraceComboSelected}"/>
+                <Setter TargetName="OptionSurface" Property="Background" Value="{DynamicResource TraceComboSelected}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -54,17 +50,17 @@
                             AutomationProperties.Name="Open options">
                 <ToggleButton.Template>
                   <ControlTemplate TargetType="ToggleButton">
-                    <Border x:Name="SelectionSurface" Background="{StaticResource TraceComboSurface}"
-                            BorderBrush="{StaticResource Stroke}" BorderThickness="1" CornerRadius="4">
+                    <Border x:Name="SelectionSurface" Background="{DynamicResource TraceComboSurface}"
+                            BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="4">
                       <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,9,0"
-                            Fill="{StaticResource TraceComboText}" Data="M 0 0 L 8 0 L 4 5 Z"/>
+                            Fill="{DynamicResource TraceComboText}" Data="M 0 0 L 8 0 L 4 5 Z"/>
                     </Border>
                     <ControlTemplate.Triggers>
                       <Trigger Property="IsMouseOver" Value="True">
-                        <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{StaticResource TraceComboAccent}"/>
+                        <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{DynamicResource TraceComboAccent}"/>
                       </Trigger>
                       <Trigger Property="IsChecked" Value="True">
-                        <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{StaticResource TraceComboAccent}"/>
+                        <Setter TargetName="SelectionSurface" Property="BorderBrush" Value="{DynamicResource TraceComboAccent}"/>
                       </Trigger>
                     </ControlTemplate.Triggers>
                   </ControlTemplate>
@@ -74,14 +70,14 @@
                                 Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                 ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}"/>
               <TextBlock x:Name="SelectionPrompt" IsHitTestVisible="False" Margin="8,0,24,0" VerticalAlignment="Center"
-                         Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{StaticResource TraceComboPrompt}" Visibility="Collapsed"
+                         Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}" Foreground="{DynamicResource TraceComboPrompt}" Visibility="Collapsed"
                          TextTrimming="CharacterEllipsis"/>
               <Border x:Name="FocusOutline" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="4"
-                      BorderBrush="{StaticResource TraceComboAccent}" BorderThickness="1"/>
+                      BorderBrush="{DynamicResource TraceComboAccent}" BorderThickness="1"/>
               <Popup x:Name="PART_Popup" Placement="Bottom" Focusable="False" AllowsTransparency="True"
                      IsOpen="{TemplateBinding IsDropDownOpen}">
                 <Border x:Name="PopupSurface" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
-                        Background="{StaticResource TraceComboSurface}" BorderBrush="{StaticResource TraceComboAccent}"
+                        Background="{DynamicResource TraceComboSurface}" BorderBrush="{DynamicResource TraceComboAccent}"
                         BorderThickness="1">
                   <ScrollViewer MaxHeight="{TemplateBinding MaxDropDownHeight}" VerticalScrollBarVisibility="Auto"
                                 HorizontalScrollBarVisibility="Disabled">
@@ -107,7 +103,7 @@
   <Grid Margin="16">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <DockPanel Margin="0,0,0,12">
-      <Border DockPanel.Dock="Left" Width="48" Height="44" Background="{StaticResource Raised}" CornerRadius="8" Margin="0,0,12,0">
+      <Border DockPanel.Dock="Left" Width="48" Height="44" Background="{DynamicResource Raised}" CornerRadius="8" Margin="0,0,12,0">
         <Image Source="{StaticResource DeviceIconFirewall}" Width="28" Height="28"/>
       </Border>
       <StackPanel VerticalAlignment="Center">
