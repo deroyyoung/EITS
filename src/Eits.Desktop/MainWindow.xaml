@@ -175,15 +175,18 @@
           </ScrollViewer>
         </DockPanel>
       </Border>
-      <Grid Grid.Column="1">
-        <!-- The canvas row takes the leftover height. On a short window the wrapped toolbar
-             already uses most of that row, so the workbench yields down to a tab strip plus a
-             scrollable strip (72) instead of holding 120. That keeps the canvas viewport at
-             least 100 DIP at 730×470. The workbench tabs stay visible and their pages scroll. -->
-        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="0.38*" MinHeight="72"/></Grid.RowDefinitions>
+      <Grid x:Name="WorkspaceRows" Grid.Column="1" SizeChanged="WorkspaceRowsSizeChanged">
+        <!-- Normal windows keep a 0.38* workbench (taller than its 72 DIP floor, so a maximized
+             window looks unchanged). On a short window WorkspaceRowsSizeChanged caps that row
+             so the canvas keeps the toolbar plus 128 DIP. The workbench tabs stay visible and scroll. -->
+        <Grid.RowDefinitions>
+          <RowDefinition x:Name="CanvasRow" Height="*"/>
+          <RowDefinition Height="6"/>
+          <RowDefinition x:Name="WorkbenchRow" Height="0.38*" MinHeight="72"/>
+        </Grid.RowDefinitions>
         <Grid x:Name="CanvasHost">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-          <StackPanel Grid.Row="0" Background="{DynamicResource CanvasFill}">
+          <StackPanel x:Name="CanvasChrome" Grid.Row="0" Background="{DynamicResource CanvasFill}">
             <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="12,6,12,0" Padding="8,3" CornerRadius="4" Background="{DynamicResource CanvasScrim}" IsHitTestVisible="False">
               <TextBlock x:Name="CanvasLabel" Text="TOPOLOGY" Style="{StaticResource Caption}"/>
             </Border>
@@ -250,7 +253,8 @@
             </StackPanel>
           </Border>
         </Grid>
-        <GridSplitter Grid.Row="1" HorizontalAlignment="Stretch" ResizeDirection="Rows" Background="{DynamicResource Stroke}"/>
+        <GridSplitter x:Name="WorkbenchSplitter" Grid.Row="1" HorizontalAlignment="Stretch" ResizeDirection="Rows" Background="{DynamicResource Stroke}"
+                      DragStarted="WorkbenchSplitterDragStarted" DragCompleted="WorkbenchSplitterDragCompleted"/>
         <TabControl x:Name="Workbench" Grid.Row="2">
           <TabItem x:Name="LabTab" Header="Practice lab">
             <ScrollViewer VerticalScrollBarVisibility="Auto">

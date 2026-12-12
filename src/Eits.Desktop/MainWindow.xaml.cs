@@ -54,6 +54,11 @@ public partial class MainWindow : Window
     static readonly string[] Addresses = ["","24","","","64","",""];
 
     readonly bool smokeMode;
+    bool fittingWorkbench, splitterDragging, userSizedWorkbench;
+    double userWorkbenchHeight;
+    // The stricter of the two short-window smoke floors (128 DIP at 850×470). The 730×470 check is 100.
+    const double ShortViewportFloor = 128;
+    const double WorkbenchPreferredMin = 72;
 
     public MainWindow(bool isolatedSettings=false)
     {
@@ -1242,6 +1247,60 @@ public partial class MainWindow : Window
            ReadBuildIdentity("1.2.3+local")!=("1.2.3+local",null) ||
            ReadBuildIdentity(null)!=("Unknown",null))
             throw new InvalidOperationException("Help → About or its build identity is incorrect.");
+    }
+
+    /// <summary>
+    /// On a tall window the workbench stays 0.38* (its 72 DIP minimum does not apply). On a short window
+    /// that star share still takes 38% and starves the canvas, so the workbench is capped at 72 and lowered
+    /// only as far as needed to leave the toolbar plus <see cref="ShortViewportFloor"/> for the canvas.
+    /// A splitter drag is kept, then clamped the same way.
+    /// </summary>
+    void WorkspaceRowsSizeChanged(object sender, SizeChangedEventArgs e) => FitWorkbenchForViewport();
+    void WorkbenchSplitterDragStarted(object sender, System.Windows.Controls.Primitives.DragStartedEventArgs e) => splitterDragging = true;
+    void WorkbenchSplitterDragCompleted(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e)
+    {
+        splitterDragging = false;
+        userSizedWorkbench = true;
+        userWorkbenchHeight = WorkbenchRow.ActualHeight;
+        FitWorkbenchForViewport();
+    }
+    void FitWorkbenchForViewport()
+    {
+        if (fittingWorkbench || splitterDragging || CanvasChrome is null || WorkspaceRows is null) return;
+        var chrome = CanvasChrome.ActualHeight;
+        var total = WorkspaceRows.ActualHeight;
+        if (chrome < 1 || total < 1) return;
+        const double splitter = 6;
+        var available = Math.Max(0, total - splitter);
+        var canvasFloor = chrome + ShortViewportFloor;
+        fittingWorkbench = true;
+        try
+        {
+            if (userSizedWorkbench)
+            {
+                var maxWorkbench = Math.Max(0, available - canvasFloor);
+                var height = Math.Min(userWorkbenchHeight, maxWorkbench);
+                WorkbenchRow.MinHeight = 0;
+                WorkbenchRow.Height = new GridLength(height);
+                CanvasRow.MinHeight = Math.Min(canvasFloor, Math.Max(0, available - height));
+                return;
+            }
+            var starWorkbench = available * 0.38 / 1.38;
+            var canvasIfStar = available - starWorkbench;
+            if (canvasIfStar >= canvasFloor - 0.5)
+            {
+                WorkbenchRow.MinHeight = WorkbenchPreferredMin;
+                WorkbenchRow.Height = new GridLength(0.38, GridUnitType.Star);
+                CanvasRow.MinHeight = 0;
+                return;
+            }
+            var room = Math.Max(0, available - canvasFloor);
+            var workbench = Math.Min(WorkbenchPreferredMin, room);
+            WorkbenchRow.MinHeight = 0;
+            WorkbenchRow.Height = new GridLength(workbench);
+            CanvasRow.MinHeight = Math.Min(canvasFloor, Math.Max(0, available - workbench));
+        }
+        finally { fittingWorkbench = false; }
     }
 
     void SmokeNarrowCanvasToolbar()
