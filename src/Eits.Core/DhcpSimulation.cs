@@ -6,7 +6,7 @@ namespace Eits.Core;
 
 public sealed record DhcpLeaseResult(string Address,bool Relayed,IReadOnlyList<string> Trace);
 
-/// <summary>How the adapter address was recorded. A matching DHCP lease is DHCP. An address with no matching lease was set on the device. An empty address is not recorded either way.</summary>
+/// <summary>How the adapter address was recorded. DHCP only when a scope lease matches the current address. Anything else, including a missing lease, is unknown. Static addressing is not inferred.</summary>
 public enum Ipv4AddressSource { Unknown, Dhcp, Static }
 
 public sealed partial class WindowsServices
