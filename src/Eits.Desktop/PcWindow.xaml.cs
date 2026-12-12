@@ -44,6 +44,10 @@ public partial class PcWindow : Window
             throw new ArgumentException("Select a PC from this lab.",nameof(pc));
         this.lab=lab; this.pc=pc; shell=new(lab); web=new(lab); mail=new(lab); windows=new(lab);
         InitializeComponent();
+        // The sign-in inputs live inside SignInStage.Body, so an ElementName binding is not resolved
+        // until the template applies. Set the label association directly on the real elements.
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(DriveUser, PcLoginUserLabel);
+        System.Windows.Automation.AutomationProperties.SetLabeledBy(DrivePassword, PcLoginPasswordLabel);
         Title=Heading.Text=$"{pc.Name} • Desktop";
         Prompt.Text=$"{pc.Name} C:\\>";
         Transcript.Text="EITS Simulated Command Prompt"+Environment.NewLine+

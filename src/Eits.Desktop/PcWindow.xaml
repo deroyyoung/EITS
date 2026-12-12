@@ -375,9 +375,9 @@
               <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{DynamicResource Muted}"/>
               <StackPanel x:Name="CredentialPanel" Visibility="Collapsed">
                 <TextBlock x:Name="PcLoginUserLabel" Text="Lab username" Margin="0,0,0,3"/>
-                <TextBox x:Name="DriveUser" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginUserLabel}" KeyDown="UserKey" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
+                <TextBox x:Name="DriveUser" KeyDown="UserKey" MaxLength="64" Margin="0,0,0,7" AutomationProperties.Name="Lab username" ToolTip="Lab username"/>
                 <TextBlock x:Name="PcLoginPasswordLabel" Text="Lab password" Margin="0,0,0,3"/>
-                <PasswordBox x:Name="DrivePassword" AutomationProperties.LabeledBy="{Binding ElementName=PcLoginPasswordLabel}" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
+                <PasswordBox x:Name="DrivePassword" KeyDown="LoginKey" MaxLength="128" Padding="6" Margin="0,0,0,9"
                    Background="{DynamicResource Raised}" Foreground="{DynamicResource Text}" AutomationProperties.Name="Lab password" ToolTip="Lab password"/>
                 <Button x:Name="DriveSignIn" Content="Sign in" Click="DriveSignInClick" Style="{StaticResource Primary}" HorizontalAlignment="Stretch"/>
               </StackPanel>
