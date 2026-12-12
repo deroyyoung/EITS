@@ -198,50 +198,121 @@
       <TabItem x:Name="SettingsTab" Header="Network Connections">
         <ContentControl Style="{StaticResource DesktopAppFrame}" Tag="Network Connections">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <Grid Margin="16" PreviewKeyDown="NetworkSettingsKey">
-              <StackPanel x:Name="NetworkConnections">
-                <TextBlock Text="Network Connections" FontSize="20" FontWeight="SemiBold"/>
-                <TextBlock Text="Control Panel &gt; Network and Internet &gt; Network Connections" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,12"/>
-                <Button x:Name="Ethernet0" HorizontalContentAlignment="Left" Click="EthernetPropertiesClick" AutomationProperties.Name="Ethernet0 Properties">
-                  <StackPanel>
-                    <TextBlock Text="Ethernet0" FontWeight="SemiBold"/>
-                    <TextBlock Text="EITS virtual Ethernet" Foreground="{DynamicResource Muted}"/>
+            <Grid Margin="8" MinHeight="520" PreviewKeyDown="NetworkSettingsKey">
+              <Grid.Resources>
+                <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#1B1B1B"/></Style>
+                <Style TargetType="RadioButton"><Setter Property="Foreground" Value="#1B1B1B"/><Setter Property="Margin" Value="0,3"/></Style>
+                <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#1B1B1B"/><Setter Property="Margin" Value="0,2"/></Style>
+                <Style TargetType="TextBox">
+                  <Setter Property="Background" Value="White"/><Setter Property="Foreground" Value="#1B1B1B"/>
+                  <Setter Property="CaretBrush" Value="#1B1B1B"/><Setter Property="BorderBrush" Value="#8A8A8A"/><Setter Property="Padding" Value="4,2"/>
+                </Style>
+                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                  <Setter Property="Background" Value="#F3F3F3"/><Setter Property="Foreground" Value="#1B1B1B"/>
+                  <Setter Property="BorderBrush" Value="#8A8A8A"/>
+                </Style>
+              </Grid.Resources>
+              <Border x:Name="NetworkConnections" Background="White" BorderBrush="#8A8A8A" BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Top" Width="360">
+                <DockPanel>
+                  <Border DockPanel.Dock="Top" Background="#F0F0F0" BorderBrush="#D0D0D0" BorderThickness="0,0,0,1" Padding="8,4">
+                    <TextBlock Text="Network Connections" FontWeight="SemiBold"/>
+                  </Border>
+                  <TextBlock DockPanel.Dock="Bottom" x:Name="ConnectionsNote" TextWrapping="Wrap" Margin="8" Foreground="#5A5A5A"/>
+                  <StackPanel Margin="8">
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,6" Text="Control Panel &gt; Network and Internet &gt; Network Connections. Lab simulation only."/>
+                    <WrapPanel Margin="0,0,0,8">
+                      <Button Content="Organize" Click="ConnectionNotSimulatedClick" Tag="Organize" AutomationProperties.Name="Organize is not simulated"/>
+                      <Button Content="Disable this network device" Click="ConnectionNotSimulatedClick" Tag="Disable" AutomationProperties.Name="Disable this network device is not simulated"/>
+                      <Button Content="Diagnose" Click="ConnectionNotSimulatedClick" Tag="Diagnose" AutomationProperties.Name="Diagnose is not simulated"/>
+                      <Button Content="Rename" Click="ConnectionNotSimulatedClick" Tag="Rename" AutomationProperties.Name="Rename is not simulated"/>
+                    </WrapPanel>
+                    <Button x:Name="Ethernet0" HorizontalContentAlignment="Left" Click="EthernetPropertiesClick" Background="#CCE8FF" AutomationProperties.Name="Ethernet0 Properties">
+                      <StackPanel>
+                        <TextBlock Text="Ethernet0" FontWeight="SemiBold"/>
+                        <TextBlock Text="EITS Virtual Ethernet"/>
+                      </StackPanel>
+                    </Button>
                   </StackPanel>
-                </Button>
-              </StackPanel>
-              <Border x:Name="EthernetProperties" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="16" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <StackPanel>
-                  <TextBlock Text="Ethernet0 Properties" FontSize="18" FontWeight="SemiBold"/>
-                  <TextBlock Text="This connection uses the following items:" TextWrapping="Wrap" Margin="0,10,0,6" Foreground="{DynamicResource Muted}"/>
-                  <TextBlock Text="Internet Protocol Version 4 (TCP/IPv4)" Padding="8" TextWrapping="Wrap" Background="{DynamicResource Raised}"/>
-                  <DockPanel Margin="0,14,0,0">
-                    <Button x:Name="Ipv4Properties" Content="Properties" Click="Ipv4PropertiesClick" DockPanel.Dock="Right" AutomationProperties.Name="IPv4 properties"/>
-                    <Button Content="Cancel" Click="CloseEthernetClick" HorizontalAlignment="Left"/>
-                  </DockPanel>
-                </StackPanel>
+                </DockPanel>
               </Border>
-              <Border x:Name="Ipv4Dialog" Visibility="Collapsed" Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="16" MaxWidth="440" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <StackPanel>
-                  <TextBlock Text="Internet Protocol Version 4 (TCP/IPv4) Properties" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
-                  <TextBlock Text="The address, mask, and gateway come from DHCP or the topology and are read-only here." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{DynamicResource Muted}"/>
-                  <TextBlock Text="IPv4 address"/>
-                  <TextBox x:Name="SettingsAddress" IsReadOnly="True" AutomationProperties.Name="IPv4 address" Margin="0,2,0,6" Foreground="{DynamicResource Muted}"/>
-                  <TextBlock Text="Subnet mask"/>
-                  <TextBox x:Name="SettingsMask" IsReadOnly="True" AutomationProperties.Name="Subnet mask" Margin="0,2,0,6" Foreground="{DynamicResource Muted}"/>
-                  <TextBlock Text="Default gateway"/>
-                  <TextBox x:Name="SettingsGateway" IsReadOnly="True" AutomationProperties.Name="Default gateway" Margin="0,2,0,8" Foreground="{DynamicResource Muted}"/>
-                  <TextBlock Text="Use the following DNS server address" TextWrapping="Wrap" FontWeight="SemiBold"/>
-                  <TextBlock Text="Preferred DNS server" Margin="0,6,0,0"/>
-                  <TextBox x:Name="SettingsDns" MaxLength="45" AutomationProperties.Name="Preferred DNS server" Margin="0,2,0,6"/>
-                  <TextBlock x:Name="SettingsRights" TextWrapping="Wrap" Margin="0,0,0,8" Foreground="{DynamicResource Muted}"/>
-                  <DockPanel>
-                    <Button x:Name="ApplyDns" Click="ApplyDnsClick" Content="OK" DockPanel.Dock="Right" AutomationProperties.Name="Save DNS server"/>
-                    <Button x:Name="CancelIpv4" Content="Cancel" Click="CancelIpv4Click" HorizontalAlignment="Left"/>
-                  </DockPanel>
-                  <Button x:Name="RequestDnsApproval" Content="Request administrator approval…" HorizontalAlignment="Left" Margin="0,8,0,0"
-                          Click="RequestDnsApprovalClick" AutomationProperties.HelpText="Ask this simulated PC's local administrator to approve only this DNS change."/>
-                  <TextBlock x:Name="SettingsFeedback" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
-                </StackPanel>
+              <Border x:Name="EthernetProperties" Visibility="Collapsed" Background="White" BorderBrush="#8A8A8A" BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Top" Width="400" Margin="150,28,0,0">
+                <DockPanel>
+                  <Border DockPanel.Dock="Top" Background="#F0F0F0" BorderBrush="#D0D0D0" BorderThickness="0,0,0,1" Padding="8,4">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Content="×" Click="CloseEthernetClick" AutomationProperties.Name="Close Ethernet0 properties" Padding="8,0"/>
+                      <TextBlock Text="Ethernet0 Properties" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                  </Border>
+                  <StackPanel Margin="12">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                      <TextBlock Text="Networking" FontWeight="SemiBold" Margin="0,0,16,0"/>
+                      <Button Content="Sharing" Click="AdapterNotSimulatedClick" Tag="Sharing" AutomationProperties.Name="Sharing is not simulated"/>
+                    </StackPanel>
+                    <TextBlock Text="Connect using"/>
+                    <TextBlock Text="EITS Virtual Ethernet" Margin="0,2,0,8"/>
+                    <TextBlock Text="This connection uses the following items:" Margin="0,0,0,4"/>
+                    <CheckBox Content="Client for Microsoft Networks" IsEnabled="False" AutomationProperties.Name="Client for Microsoft Networks is not simulated"/>
+                    <CheckBox Content="File and Printer Sharing for Microsoft Networks" IsEnabled="False" AutomationProperties.Name="File and Printer Sharing is not simulated"/>
+                    <CheckBox Content="QoS Packet Scheduler" IsEnabled="False" AutomationProperties.Name="QoS Packet Scheduler is not simulated"/>
+                    <CheckBox Content="Internet Protocol Version 4 (TCP/IPv4)" IsChecked="True" IsEnabled="False"/>
+                    <CheckBox Content="Microsoft Network Adapter Multiplexor Protocol" IsEnabled="False" AutomationProperties.Name="Multiplexor protocol is not simulated"/>
+                    <CheckBox Content="Internet Protocol Version 6 (TCP/IPv6)" IsEnabled="False" AutomationProperties.Name="IPv6 properties are not simulated"/>
+                    <TextBlock x:Name="EthernetNote" TextWrapping="Wrap" Margin="0,6,0,6" Foreground="#5A5A5A"/>
+                    <DockPanel Margin="0,4,0,0">
+                      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="Install..." Click="AdapterNotSimulatedClick" Tag="Install" AutomationProperties.Name="Install is not simulated"/>
+                        <Button Content="Uninstall" Click="AdapterNotSimulatedClick" Tag="Uninstall" AutomationProperties.Name="Uninstall is not simulated"/>
+                        <Button x:Name="Ipv4Properties" Content="Properties" Click="Ipv4PropertiesClick" AutomationProperties.Name="IPv4 properties"/>
+                      </StackPanel>
+                    </DockPanel>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                      <Button Content="OK" Click="CloseEthernetClick" AutomationProperties.Name="Close Ethernet properties"/>
+                      <Button Content="Cancel" Click="CloseEthernetClick"/>
+                    </StackPanel>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+              <Border x:Name="Ipv4Dialog" Visibility="Collapsed" Background="White" BorderBrush="#8A8A8A" BorderThickness="1" HorizontalAlignment="Left" VerticalAlignment="Top" Width="440" Margin="230,52,0,0">
+                <DockPanel>
+                  <Border DockPanel.Dock="Top" Background="#F0F0F0" BorderBrush="#D0D0D0" BorderThickness="0,0,0,1" Padding="8,4">
+                    <DockPanel>
+                      <Button DockPanel.Dock="Right" Content="×" Click="CancelIpv4Click" AutomationProperties.Name="Cancel IPv4 properties" Padding="8,0"/>
+                      <TextBlock Text="Internet Protocol Version 4 (TCP/IPv4) Properties" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </DockPanel>
+                  </Border>
+                  <StackPanel Margin="12">
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                      <TextBlock Text="General" FontWeight="SemiBold" Margin="0,0,16,0"/>
+                      <Button Content="Alternate Configuration" Click="AdapterNotSimulatedClick" Tag="Alternate Configuration" AutomationProperties.Name="Alternate Configuration is not simulated"/>
+                    </StackPanel>
+                    <TextBlock TextWrapping="Wrap" Margin="0,0,0,6" Text="Lab simulation. The address, mask, and gateway stay read-only. DNS still uses the current approval rule."/>
+                    <RadioButton x:Name="Ipv4Automatic" GroupName="SimIp" IsChecked="False" IsHitTestVisible="False" IsTabStop="False" Content="Obtain an IP address automatically"/>
+                    <RadioButton x:Name="Ipv4Static" GroupName="SimIp" IsChecked="False" IsHitTestVisible="False" IsTabStop="False" Content="Use the following IP address"/>
+                    <TextBlock x:Name="Ipv4SourceNote" TextWrapping="Wrap" Margin="0,2,0,4" Foreground="#5A5A5A"/>
+                    <TextBlock x:Name="Ipv4AddressLabel" Text="IP address (read-only)" Margin="18,2,0,0"/>
+                    <TextBox x:Name="SettingsAddress" IsReadOnly="True" Background="#E8E8E8" Foreground="#5A5A5A" AutomationProperties.Name="IPv4 address" Margin="18,2,0,4"/>
+                    <TextBlock x:Name="Ipv4MaskLabel" Text="Subnet mask (read-only)" Margin="18,0,0,0"/>
+                    <TextBox x:Name="SettingsMask" IsReadOnly="True" Background="#E8E8E8" Foreground="#5A5A5A" AutomationProperties.Name="Subnet mask" Margin="18,2,0,4"/>
+                    <TextBlock x:Name="Ipv4GatewayLabel" Text="Default gateway (read-only)" Margin="18,0,0,0"/>
+                    <TextBox x:Name="SettingsGateway" IsReadOnly="True" Background="#E8E8E8" Foreground="#5A5A5A" AutomationProperties.Name="Default gateway" Margin="18,2,0,8"/>
+                    <RadioButton GroupName="SimDns" IsChecked="False" IsHitTestVisible="False" IsTabStop="False" Content="Obtain DNS server address automatically"/>
+                    <RadioButton x:Name="Ipv4ManualDns" GroupName="SimDns" IsChecked="True" IsHitTestVisible="False" IsTabStop="False" Content="Use the following DNS server addresses"/>
+                    <TextBlock Text="Preferred DNS server" Margin="18,2,0,0"/>
+                    <TextBox x:Name="SettingsDns" MaxLength="45" AutomationProperties.Name="Preferred DNS server" Margin="18,2,0,4"/>
+                    <TextBlock Text="Alternate DNS server" Margin="18,0,0,0"/>
+                    <TextBox IsEnabled="False" AutomationProperties.Name="Alternate DNS is not simulated" Margin="18,2,0,6"/>
+                    <TextBlock x:Name="SettingsRights" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                    <CheckBox IsEnabled="False" Content="Validate settings upon exit" AutomationProperties.Name="Validate settings upon exit is not simulated"/>
+                    <Button Content="Advanced..." HorizontalAlignment="Left" Margin="0,4,0,8" Click="AdapterNotSimulatedClick" Tag="Advanced" AutomationProperties.Name="Advanced is not simulated"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                      <Button x:Name="ApplyDns" Click="ApplyDnsClick" Content="OK" AutomationProperties.Name="Save DNS server"/>
+                      <Button x:Name="CancelIpv4" Content="Cancel" Click="CancelIpv4Click"/>
+                    </StackPanel>
+                    <Button x:Name="RequestDnsApproval" Content="Request administrator approval…" HorizontalAlignment="Left" Margin="0,8,0,0"
+                            Click="RequestDnsApprovalClick" AutomationProperties.HelpText="Ask this simulated PC's local administrator to approve only this DNS change."/>
+                    <TextBlock x:Name="SettingsFeedback" TextWrapping="Wrap" Margin="0,8,0,0" AutomationProperties.LiveSetting="Polite"/>
+                  </StackPanel>
+                </DockPanel>
               </Border>
             </Grid>
           </ScrollViewer>
