@@ -271,7 +271,7 @@ public sealed class NetworkEngine(LabState lab)
             }
             // An outbound list filters traffic the router forwards, not traffic it sends itself. As on IOS it runs after
             // inside-to-outside NAT, so it sees the translated (global) source.
-            if (hop > 0 && acl.Check(route.output, AdapterName(route.output), false, origin, target, learnArp, trace) is { } outDenied)
+            if (hop > 0 && acl.Check(route.output, AdapterName(route.output), false, origin, target, learnArp, trace, transport) is { } outDenied)
                 return (null, outDenied, current.Id, origin, target);
             steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
             var blocked = new List<string>();
@@ -296,7 +296,7 @@ public sealed class NetworkEngine(LabState lab)
                 steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label,stage.Vlan));
             // An inbound list filters traffic to the router itself as well as traffic through it. As on IOS it runs before
             // outside-to-inside NAT, so it sees the global destination; the source is as the packet arrived.
-            if (acl.Check(next.Interface, AdapterName(next.Interface), true, origin, target, learnArp, trace) is { } inDenied)
+            if (acl.Check(next.Interface, AdapterName(next.Interface), true, origin, target, learnArp, trace, transport) is { } inDenied)
                 return (null, inDenied, current.Id, origin, target);
             // Static NAT, outside to inside: a packet for a static global is readdressed to the inside host before routing.
             // An address the router itself owns is never translated, so a mapping can't take over the router's own interface.

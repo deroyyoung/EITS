@@ -195,4 +195,76 @@ static class TransportOsiTests
         var osi = shell.Run(pc, "osi 10.20.1.10 tcp 80");
         T(osi.Contains("L1 Physical") && osi.Contains("L7 Application"), osi);
     }
+
+    public static void RouterExtendedAclMatchesTcpUdpAndPort()
+    {
+        var lab = new LabState { Name = "Router ACL Transport Lab" };
+        var pc = lab.Add(DeviceKind.Computer, 100, 100);
+        pc.Name = "PC1";
+        pc.Network.IPv4 = "10.10.1.10";
+        pc.Network.Prefix4 = 24;
+        pc.Network.Gateway4 = "10.10.1.1";
+
+        var r1 = lab.Add(DeviceKind.Router, 300, 100);
+        r1.Name = "R1";
+
+        var srv = lab.Add(DeviceKind.Server, 500, 100);
+        srv.Name = "SRV1";
+        srv.Network.IPv4 = "10.20.1.10";
+        srv.Network.Prefix4 = 24;
+        srv.Network.Gateway4 = "10.20.1.1";
+        srv.Server.WebHome = new WebPage("Intranet", "Welcome");
+        srv.Server.DnsEnabled = true;
+
+        var left = lab.Connect(pc, r1);
+        left.At(r1.Id).Network.IPv4 = "10.10.1.1";
+        left.At(r1.Id).Network.Prefix4 = 24;
+
+        var right = lab.Connect(r1, srv);
+        right.At(r1.Id).Network.IPv4 = "10.20.1.1";
+        right.At(r1.Id).Network.Prefix4 = 24;
+
+        var cli = new RouterConsole(lab, r1);
+        cli.Execute("enable");
+        cli.Execute("configure terminal");
+        cli.Execute("ip access-list extended WEB_DNS_ONLY");
+        var addHttp = cli.Execute("permit tcp 10.10.1.0 0.0.0.255 host 10.20.1.10 eq www");
+        T(addHttp.Text.Contains("10 permit tcp 10.10.1.0 0.0.0.255 host 10.20.1.10 eq 80"), addHttp.Text);
+        var addDns = cli.Execute("permit udp any host 10.20.1.10 eq dns");
+        T(addDns.Text.Contains("20 permit udp any host 10.20.1.10 eq 53"), addDns.Text);
+        cli.Execute("exit");
+        cli.Execute("interface Gi0/0");
+        cli.Execute("ip access-group WEB_DNS_ONLY in");
+        cli.Execute("end");
+        cli.Execute("copy running-config startup-config");
+
+        var transport = new TransportEngine(lab);
+        // TCP/80 permitted by line 10.
+        var http = transport.ConnectTcp(pc, "10.20.1.10", 80, learnArp: true);
+        T(http.Success && http.Outcome == TransportOutcome.Established, $"Expected TCP/80 permitted: {http.Message}");
+
+        // UDP/53 permitted by line 20.
+        var dnsUdp = transport.SendUdp(pc, "10.20.1.10", 53, learnArp: true);
+        T(dnsUdp.Success && dnsUdp.Outcome == TransportOutcome.Delivered, $"Expected UDP/53 permitted: {dnsUdp.Message}");
+
+        // TCP/53 (wrong transport) and TCP/443 (wrong port) hit implicit deny and time out.
+        var dnsTcp = transport.ConnectTcp(pc, "10.20.1.10", 53, learnArp: true);
+        T(!dnsTcp.Success && dnsTcp.Outcome == TransportOutcome.TimedOut && dnsTcp.Message.Contains("WEB_DNS_ONLY"), dnsTcp.Message);
+
+        var https = transport.ConnectTcp(pc, "10.20.1.10", 443, learnArp: true);
+        T(!https.Success && https.Outcome == TransportOutcome.TimedOut && https.Message.Contains("WEB_DNS_ONLY"), https.Message);
+
+        var show = cli.Execute("show access-lists WEB_DNS_ONLY").Text;
+        T(show.Contains("10 permit tcp 10.10.1.0 0.0.0.255 host 10.20.1.10 eq 80") && show.Contains("match"), show);
+
+        // Save, reopen, and reload preserve tcp/udp and eq port entries.
+        var reopened = Persistence.Decode(Persistence.Encode(lab));
+        var r1Reopened = reopened.Find("R1")!;
+        var cli2 = new RouterConsole(reopened, r1Reopened);
+        cli2.Execute("enable");
+        cli2.Execute("reload");
+        var showAfterReload = cli2.Execute("show access-lists WEB_DNS_ONLY").Text;
+        T(showAfterReload.Contains("10 permit tcp 10.10.1.0 0.0.0.255 host 10.20.1.10 eq 80"), showAfterReload);
+        T(showAfterReload.Contains("20 permit udp any host 10.20.1.10 eq 53"), showAfterReload);
+    }
 }

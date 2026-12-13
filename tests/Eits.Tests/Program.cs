@@ -39,6 +39,7 @@ var tests = new (string Name,Action Test)[] {
     ("UDP transport: request/reply, one-way Syslog/514 and ICMP port unreachable refusal",TransportOsiTests.UdpExchangeOneWayAndPortUnreachable),
     ("OSI 7-layer breakdown pinpoints healthy, L4 refused and L1 offline states",TransportOsiTests.OsiSevenLayerBreakdownPinpointsFailureLayer),
     ("console commands netstat, tnc/test-netconnection and osi work offline",TransportOsiTests.ConsoleCommandsNetstatTncAndOsi),
+    ("router extended ACLs match tcp/udp and eq port, format in IOS style, persist and reload",TransportOsiTests.RouterExtendedAclMatchesTcpUdpAndPort),
     ("a standard sign-in on a server cannot change DNS and the record list stays",StandardOnServerCannotChangeDns),
     ("a standard sign-in on a server cannot change directory objects and the user list stays",StandardOnServerCannotChangeDirectory),
     ("Dns Admins can change server DNS but not a PC adapter or users",DnsAdminsCanChangeDnsButNotUsers),
@@ -4110,7 +4111,7 @@ static void RouterAclConfigAndFiles()
     T(!cli.Execute("ip access-list extended 1abc").Succeeded);
     T(!cli.Execute("ip access-list extended "+new string('a',33)).Succeeded);
     T(cli.Execute("ip access-list extended GUEST").Succeeded);Eq($"{r.Name}(config-ext-nacl)#",cli.Prompt);
-    T(cli.Execute("permit tcp any any").Text.Contains("Only the ip protocol keyword"));
+    T(cli.Execute("permit gre any any").Text.Contains("Use ip, tcp, or udp"));
     T(cli.Execute("permit ip 10.0.0.0 0.0.255.0 any").Text.Contains("contiguous wildcard"));
     T(cli.Execute("permit ip any any log").Text.Contains("log are not simulated"));
     T(cli.Execute("permit ip any").Text.StartsWith("Use any, host"));

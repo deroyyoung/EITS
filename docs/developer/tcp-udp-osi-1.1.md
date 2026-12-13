@@ -20,12 +20,14 @@
    - Validated in `Persistence.Decode` (rejecting out-of-range ports).
 6. **OSI 7-layer model (`OsiBreakdown` & `TransportEngine.InspectOsi`):**
    - Builds a Layer 1 (`Physical`) through Layer 7 (`Application`) breakdown showing exact status (`OK` / `FAIL` / `SKIP`), protocol, and diagnostic summary per layer so learners can see which OSI layer failed.
-7. **Console commands (`LabShell`):**
+7. **Router extended ACL transport & port matching (`RouterAcl` & `RouterConsole`):**
+   - `permit|deny ip|tcp|udp <source> <destination> [eq <port|name>]` (supports `1–65535` and well-known IOS names such as `www`, `http`, `https`, `dns`, `smtp`, `pop3`, `ntp`, `snmp`, `syslog`, `smb`, `ldap`, `ssh`).
+   - Backward-compatible `AclEntry` JSON (`WhenWritingNull` for `Transport` and `Port`), startup-config reload, and `show access-lists` IOS formatting.
+8. **Console commands (`LabShell`):**
    - `netstat [-ano]` — lists active TCP/UDP listeners on the selected device.
    - `tnc <IP|device> -port <1-65535> [-udp]` (alias `test-netconnection`) — runs a TCP handshake or UDP exchange and prints the transport segments + L1–L7 OSI breakdown.
    - `osi <IP|device> [tcp|udp <port>]` — prints the read-only L1–L7 OSI walkthrough.
 
 ## Planned next slices (1.1+)
-- Router extended ACL protocol and port matching (`permit|deny tcp|udp ... eq <port>`).
 - WPF firewall workspace UI controls for `Transport` and `Port`, plus an interactive OSI layer inspector pane.
 - Deterministic retransmissions/timing (coordinated with #60) and stateful firewall tracking (#47).

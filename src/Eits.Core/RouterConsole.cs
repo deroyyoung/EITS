@@ -481,22 +481,39 @@ public sealed class RouterConsole
         if(at>=tokens.Length || tokens[at] is not ("permit" or "deny"))
             throw new InvalidOperationException("Unsupported command in this mode. Type ? for help.");
         bool permit=tokens[at++]=="permit";
-        if(at>=tokens.Length || tokens[at]!="ip")
-            throw new InvalidOperationException("Only the ip protocol keyword is simulated, as in permit ip <source> <destination>. Protocol and port matching are not simulated yet.");
+        if(at>=tokens.Length)
+            throw new InvalidOperationException("Use ip, tcp, or udp as the protocol keyword, as in permit tcp <source> <destination> [eq <port>].");
+        TransportProtocol? transport=tokens[at] switch
+        {
+            "ip" => null,
+            "tcp" => TransportProtocol.Tcp,
+            "udp" => TransportProtocol.Udp,
+            _ => throw new InvalidOperationException("Use ip, tcp, or udp as the protocol keyword, as in permit tcp <source> <destination> [eq <port>].")
+        };
         at++;
         var source=RouterAcl.ParseAddress(tokens,ref at);
         var destination=RouterAcl.ParseAddress(tokens,ref at);
-        if(at!=tokens.Length)throw new InvalidOperationException("Unexpected text after the destination. Options such as log are not simulated.");
+        int? port=null;
+        if(at<tokens.Length)
+        {
+            if(transport is not null && tokens[at]=="eq" && at+1<tokens.Length)
+            {
+                port=RouterAcl.ParsePort(tokens[at+1]);
+                at+=2;
+            }
+            if(at!=tokens.Length)
+                throw new InvalidOperationException("Unexpected text after the destination. Only eq <port> (for tcp/udp) is simulated; options such as log are not simulated.");
+        }
         var list=Editing();
         if(list.Entries.Count>=RouterAcl.MaxEntries)
             throw new InvalidOperationException($"An access list can hold up to {RouterAcl.MaxEntries} entries in this lab.");
-        if(list.Entries.FirstOrDefault(e=>e.Permit==permit&&e.Source==source&&e.Destination==destination) is { } same)
+        if(list.Entries.FirstOrDefault(e=>e.Permit==permit&&e.Source==source&&e.Destination==destination&&e.Transport==transport&&e.Port==port) is { } same)
             throw new InvalidOperationException($"This entry already exists as line {same.Sequence}.");
         long next=sequence ?? (list.Entries.Count==0?RouterAcl.Step:(long)list.Entries[^1].Sequence+RouterAcl.Step);
         if(next>RouterAcl.MaxSequence)throw new InvalidOperationException("No sequence number is left after the last line. Type one, such as 15 permit ip any any.");
         if(list.Entries.Any(e=>e.Sequence==next))
             throw new InvalidOperationException($"Sequence number {next} is already in use. Remove it with no {next} first.");
-        var entry=new AclEntry((int)next,permit,source,destination);
+        var entry=new AclEntry((int)next,permit,source,destination,transport,port);
         list.Entries.Add(entry);
         list.Entries.Sort((a,b)=>a.Sequence.CompareTo(b.Sequence));
         lab.Log(router.Name,$"Access list {list.Name}: added {RouterAcl.Show(entry)}.");
