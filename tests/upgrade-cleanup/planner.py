@@ -10,10 +10,18 @@ scripts/compare-publish-manifests.py so offline QA and cleanup planning share
 one path-identity policy.
 
 1.0 policy defaults reflected here:
+- Canonical default per-user install root (%LOCALAPPDATA%\\Programs\\EITS) for
+  the same non-elevated user only; refuse /D= custom destinations, machine-wide
+  paths, elevated contexts, or unverified user contexts.
+- In production mode, only manifests with baseline_kind == "published_release"
+  are trusted; QA-only internal_test_baseline / beta manifests never authorize
+  1.0 automatic cleanup (1.0 production trust list is empty).
+- Require Uninstall.exe to be present, readable, and match the trusted baseline
+  uninstaller_sha256 before planning any cleanup (missing, unreadable, or
+  mismatched all refuse with zero mutations).
 - Refuse any mixed or interrupted install state (including when an unauthenticated
   on-disk journal names valid release IDs) and direct the user to
   docs/upgrade-recovery.md.
-- Never treat pathname alone as ownership, including for Uninstall.exe.
 - Preserve unowned user-created files AND unowned empty subdirectories (and all
   their ancestors).
 - Fail closed on directory ambiguity, 8.3 short-name directories, and any
@@ -42,6 +50,7 @@ _spec.loader.exec_module(cpm)
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 UNINSTALLER_KEY = "uninstall.exe"
 RECOVERY_GUIDE = "docs/upgrade-recovery.md"
+CANONICAL_INSTALL_ROOT_SCOPE = "default_per_user"
 
 
 @dataclass(frozen=True)
@@ -79,12 +88,16 @@ class UpgradeJournal:
 
 @dataclass(frozen=True)
 class InstallSnapshot:
-    """Read-only snapshot of an install directory ($INSTDIR)."""
+    """Read-only snapshot of an install directory ($INSTDIR) and execution scope."""
 
     files: dict[str, str] = field(default_factory=dict)
     dirs: frozenset[str] = field(default_factory=frozenset)
     reparse_points: frozenset[str] = field(default_factory=frozenset)
     locked_paths: frozenset[str] = field(default_factory=frozenset)
+    unreadable_paths: frozenset[str] = field(default_factory=frozenset)
+    install_root_scope: str = CANONICAL_INSTALL_ROOT_SCOPE
+    is_elevated: bool = False
+    user_context_verified: bool = True
 
 
 @dataclass(frozen=True)
@@ -112,15 +125,20 @@ def snapshot_directory(
     *,
     locked_paths: Iterable[str] = (),
     ancestor_reparse_points: bool = False,
+    install_root_scope: str = CANONICAL_INSTALL_ROOT_SCOPE,
+    is_elevated: bool = False,
+    user_context_verified: bool = True,
 ) -> InstallSnapshot:
     """Build an InstallSnapshot from a real directory without mutating anything.
 
     Uses lstat / is_symlink so symlinks and junctions are recorded in
-    reparse_points and never traversed or followed.
+    reparse_points and never traversed or followed. Unreadable files are
+    recorded in unreadable_paths rather than raising.
     """
     reparse_points: set[str] = set()
     files: dict[str, str] = {}
     dirs: set[str] = set()
+    unreadable: set[str] = set()
 
     if ancestor_reparse_points:
         reparse_points.add("<ancestor>")
@@ -132,6 +150,10 @@ def snapshot_directory(
             dirs=frozenset(dirs),
             reparse_points=frozenset(reparse_points),
             locked_paths=frozenset(locked_paths),
+            unreadable_paths=frozenset(unreadable),
+            install_root_scope=install_root_scope,
+            is_elevated=is_elevated,
+            user_context_verified=user_context_verified,
         )
 
     if not install_root.exists():
@@ -140,6 +162,10 @@ def snapshot_directory(
             dirs=frozenset(dirs),
             reparse_points=frozenset(reparse_points),
             locked_paths=frozenset(locked_paths),
+            unreadable_paths=frozenset(unreadable),
+            install_root_scope=install_root_scope,
+            is_elevated=is_elevated,
+            user_context_verified=user_context_verified,
         )
 
     if not install_root.is_dir():
@@ -149,6 +175,10 @@ def snapshot_directory(
             dirs=frozenset(dirs),
             reparse_points=frozenset(reparse_points),
             locked_paths=frozenset(locked_paths),
+            unreadable_paths=frozenset(unreadable),
+            install_root_scope=install_root_scope,
+            is_elevated=is_elevated,
+            user_context_verified=user_context_verified,
         )
 
     for dirpath, dirnames, filenames in os.walk(install_root, topdown=True, followlinks=False):
@@ -172,13 +202,20 @@ def snapshot_directory(
             if entry.is_symlink():
                 reparse_points.add(rel)
             else:
-                files[rel] = sha256_bytes(entry.read_bytes())
+                try:
+                    files[rel] = sha256_bytes(entry.read_bytes())
+                except OSError:
+                    unreadable.add(rel)
 
     return InstallSnapshot(
         files=files,
         dirs=frozenset(dirs),
         reparse_points=frozenset(reparse_points),
         locked_paths=frozenset(locked_paths),
+        unreadable_paths=frozenset(unreadable),
+        install_root_scope=install_root_scope,
+        is_elevated=is_elevated,
+        user_context_verified=user_context_verified,
     )
 
 
@@ -234,7 +271,6 @@ def _validate_manifest(
         for parent in _ancestors(normalized):
             dir_index.setdefault(cpm.ascii_fold(parent), parent)
 
-    # Reject internal file/directory collisions inside the manifest.
     for folded, (display_path, _) in indexed.items():
         if folded in dir_index:
             reasons.append("path_type_collision")
@@ -269,16 +305,7 @@ def _compute_empty_dirs(
     preserve_files: list[str],
     disk_dirs_folded: dict[str, str],
 ) -> tuple[list[str], list[str]]:
-    """Return (remove_empty_dirs, preserve_dirs).
-
-    - Any directory on disk that is NOT a known baseline directory is an unowned
-      (user-created) directory: it is preserved, and all of its ancestors are
-      marked occupied so no ancestor is scheduled for removal.
-    - Any directory holding a target file or a preserved user file (directly or
-      in a descendant) is also marked occupied.
-    - Remaining known baseline directories that exist on disk are returned
-      deepest-first for non-recursive removal.
-    """
+    """Return (remove_empty_dirs, preserve_dirs)."""
     occupied_dirs: set[str] = set(target_dirs.keys())
 
     for user_path in preserve_files:
@@ -328,12 +355,27 @@ def _verify_uninstaller(
     uninstaller_entry: tuple[str, str] | None,
     expected_sha256: str | None,
     context: str,
+    *,
+    required: bool,
+    unreadable: bool = False,
 ) -> tuple[bool, str | None]:
-    """Verify Uninstall.exe by SHA-256 whenever it is present on disk.
+    """Verify Uninstall.exe by SHA-256.
 
+    When required=True (planning cleanup for a matched baseline), missing,
+    unreadable, or mismatched Uninstall.exe all refuse with zero mutations.
     Pathname alone is never treated as ownership.
     """
+    if unreadable:
+        return (
+            False,
+            f"'Uninstall.exe' is unreadable during {context}; refusing with zero mutations",
+        )
     if uninstaller_entry is None:
+        if required:
+            return (
+                False,
+                f"expected 'Uninstall.exe' is missing during {context}; refusing cleanup with zero mutations",
+            )
         return True, None
     display_path, actual_hash = uninstaller_entry
     if expected_sha256 is None:
@@ -356,18 +398,38 @@ def plan_upgrade_cleanup(
     baselines: Iterable[PayloadManifest],
     target: PayloadManifest,
     journal: UpgradeJournal | None = None,
+    *,
+    production_mode: bool = False,
 ) -> PlanResult:
     """Compute a read-only upgrade cleanup plan under the 1.0 safety policy.
 
-    Fails closed ("refuse" with zero deletions) on any ownership ambiguity,
-    hash mismatch, unverified Uninstall.exe, invalid path, duplicate directory
-    identity, file/directory collision, reparse point, lock, or interrupted /
-    mixed install state.
+    When production_mode=True, only baselines with baseline_kind == "published_release"
+    are accepted as trusted cleanup authorities (QA-only internal_test_baseline and
+    synthetic_fixture manifests are excluded).
     """
+    # 0. Execution scope: canonical default per-user install root for the same non-elevated user.
+    if snapshot.install_root_scope != CANONICAL_INSTALL_ROOT_SCOPE:
+        return _refuse(
+            ["out_of_scope_root"],
+            [
+                f"install root scope {snapshot.install_root_scope!r} is outside canonical "
+                "default per-user root (%LOCALAPPDATA%\\Programs\\EITS); refusing with zero mutations"
+            ],
+        )
+    if snapshot.is_elevated or not snapshot.user_context_verified:
+        return _refuse(
+            ["out_of_scope_user_context"],
+            [
+                "cleanup requires a verified, non-elevated same-user context "
+                f"(is_elevated={snapshot.is_elevated}, user_context_verified={snapshot.user_context_verified}); "
+                "refusing with zero mutations"
+            ],
+        )
+
     reasons: list[str] = []
     diagnostics: list[str] = []
 
-    # 1. Validate target and baseline manifests.
+    # 1. Validate target and trusted baseline manifests.
     target_idx, target_dirs, t_reasons, t_diag = _validate_manifest(
         target, f"target:{target.release_id}"
     )
@@ -378,6 +440,8 @@ def plan_upgrade_cleanup(
     baseline_map: dict[str, dict[str, tuple[str, str]]] = {}
     baseline_dirs_map: dict[str, dict[str, str]] = {}
     for baseline in baselines:
+        if production_mode and baseline.baseline_kind != "published_release":
+            continue
         b_idx, b_dirs, b_reasons, b_diag = _validate_manifest(
             baseline, f"baseline:{baseline.release_id}"
         )
@@ -398,8 +462,27 @@ def plan_upgrade_cleanup(
             [f"reparse point / symlink / junction detected at: {', '.join(bad)}"],
         )
 
-    # 3. Validate on-disk files and directories, checking for ASCII-folded duplicates
-    #    and on-disk file/directory collisions.
+    # 3. Check unreadable files on disk (including unreadable Uninstall.exe).
+    unreadable_folded: dict[str, str] = {}
+    for raw_u in sorted(snapshot.unreadable_paths):
+        try:
+            norm_u = cpm.normalize(raw_u)
+        except cpm.ManifestError as exc:
+            return _refuse(["invalid_disk_path"], [f"disk unreadable path: {exc}"])
+        unreadable_folded[cpm.ascii_fold(norm_u)] = norm_u
+
+    if UNINSTALLER_KEY in unreadable_folded:
+        return _refuse(
+            ["unverified_uninstaller"],
+            [f"{unreadable_folded[UNINSTALLER_KEY]!r} is unreadable; refusing with zero mutations"],
+        )
+    if unreadable_folded:
+        return _refuse(
+            ["unreadable_file"],
+            [f"unreadable file(s) prevent safe verification: {', '.join(sorted(unreadable_folded.values()))}"],
+        )
+
+    # 4. Validate on-disk files and directories, checking for ASCII-folded duplicates.
     disk_files: dict[str, tuple[str, str]] = {}
     disk_ambiguous: list[tuple[str, ...]] = []
     for raw_path, digest in sorted(snapshot.files.items()):
@@ -414,7 +497,6 @@ def plan_upgrade_cleanup(
         disk_files[folded] = (normalized, digest)
 
     disk_dirs_folded: dict[str, str] = {}
-    # Collect explicit dirs and implied parent dirs without silently collapsing distinct spellings.
     raw_dir_candidates: list[str] = []
     for raw_dir in sorted(snapshot.dirs):
         try:
@@ -440,7 +522,7 @@ def plan_upgrade_cleanup(
             ambiguous_paths=sorted(set(disk_ambiguous)),
         )
 
-    # 4. File/directory path-type collisions (on disk, vs target, vs Uninstall.exe, vs baselines).
+    # 5. File/directory path-type collisions.
     collisions: list[str] = []
     for folded in sorted(set(disk_files.keys()) & set(disk_dirs_folded.keys())):
         collisions.append(
@@ -474,7 +556,7 @@ def plan_upgrade_cleanup(
     if collisions:
         return _refuse(["path_type_collision"], collisions)
 
-    # 5. Locked files (e.g., open EITS.exe / EITS.dll during upgrade, check B8).
+    # 6. Locked files (e.g., open EITS.exe / EITS.dll during upgrade, check B8).
     if snapshot.locked_paths:
         locked_present: list[str] = []
         for raw_locked in sorted(snapshot.locked_paths):
@@ -492,7 +574,7 @@ def plan_upgrade_cleanup(
                 [f"locked file(s) prevent safe upgrade: {', '.join(locked_present)}"],
             )
 
-    # 6. Ambiguous Unicode names and 8.3 short-name aliases across BOTH files AND directories.
+    # 7. Ambiguous Unicode names and 8.3 short-name aliases across BOTH files AND directories.
     all_paths: list[str] = [p for p, _ in target_idx.values()]
     all_paths.extend(target_dirs.values())
     for release_id, b_idx in baseline_map.items():
@@ -516,7 +598,7 @@ def plan_upgrade_cleanup(
             r_diag.append(f"possible 8.3 short-name path(s): {', '.join(short_names)}")
         return _refuse(r_codes, r_diag, ambiguous_paths=ambiguous, short_names=short_names)
 
-    # 7. 1.0 refuse-only policy for interrupted upgrades: never trust an on-disk journal to resume.
+    # 8. 1.0 refuse-only policy for interrupted upgrades: never trust an on-disk journal to resume.
     if journal is not None:
         return _refuse(
             ["interrupted_upgrade_refused"],
@@ -527,7 +609,6 @@ def plan_upgrade_cleanup(
             ],
         )
 
-    # Separate Uninstall.exe for explicit SHA-256 verification (never ignored blindly).
     uninstaller_entry = disk_files.get(UNINSTALLER_KEY)
     payload_disk = {k: v for k, v in disk_files.items() if k != UNINSTALLER_KEY}
 
@@ -535,9 +616,11 @@ def plan_upgrade_cleanup(
     for b_idx in baseline_map.values():
         all_known_keys.update(b_idx.keys())
 
-    # 8. Clean install (no known baseline or target payload files on disk).
+    # 9. Clean install (no known baseline or target payload files on disk).
     if not any(k in all_known_keys for k in payload_disk):
-        ok_uninst, uninst_err = _verify_uninstaller(uninstaller_entry, None, "clean install")
+        ok_uninst, uninst_err = _verify_uninstaller(
+            uninstaller_entry, None, "clean install", required=False
+        )
         if not ok_uninst:
             return _refuse(["unverified_uninstaller"], [uninst_err or "unverified Uninstall.exe"])
         preserve_files = sorted((p for p, _ in payload_disk.values()), key=str.casefold)
@@ -549,8 +632,7 @@ def plan_upgrade_cleanup(
             diagnostics=("clean install: no existing app payload detected",),
         )
 
-    # 9. Repeat upgrade over target (E2): every target file matches target SHA-256,
-    #    no stale baseline-only files remain, and Uninstall.exe (if present) matches target.
+    # 10. Repeat upgrade over target (E2).
     all_baseline_only_keys: set[str] = set()
     for b_idx in baseline_map.values():
         all_baseline_only_keys.update(k for k in b_idx if k not in target_idx)
@@ -560,7 +642,7 @@ def plan_upgrade_cleanup(
         and not any(k in all_baseline_only_keys for k in payload_disk)
     ):
         ok_uninst, uninst_err = _verify_uninstaller(
-            uninstaller_entry, target.uninstaller_sha256, f"target {target.release_id!r}"
+            uninstaller_entry, target.uninstaller_sha256, f"target {target.release_id!r}", required=False
         )
         if not ok_uninst:
             return _refuse(["unverified_uninstaller"], [uninst_err or "unverified Uninstall.exe"])
@@ -579,7 +661,7 @@ def plan_upgrade_cleanup(
             diagnostics=("target payload already installed cleanly; no stale files",),
         )
 
-    # 10. Refuse unjournaled mixed baseline + target payload.
+    # 11. Refuse unjournaled mixed baseline + target payload.
     target_only_keys = {
         k for k in target_idx if all(k not in b_idx for b_idx in baseline_map.values())
     }
@@ -591,7 +673,7 @@ def plan_upgrade_cleanup(
             [f"mixed baseline and target payload detected; follow {RECOVERY_GUIDE}"],
         )
 
-    # 11. Match against trusted baselines by exact path + SHA-256.
+    # 12. Match against trusted baselines by exact path + SHA-256.
     exact_matches: list[str] = []
     hash_mismatch_candidates: list[tuple[str, list[str]]] = []
 
@@ -620,8 +702,12 @@ def plan_upgrade_cleanup(
                 ],
                 matched_baseline_id=matched_id,
             )
+        # Require Uninstall.exe to be present, readable, and match expected hash before any cleanup.
         ok_uninst, uninst_err = _verify_uninstaller(
-            uninstaller_entry, b_manifest.uninstaller_sha256, f"baseline {matched_id!r}"
+            uninstaller_entry,
+            b_manifest.uninstaller_sha256,
+            f"baseline {matched_id!r}",
+            required=True,
         )
         if not ok_uninst:
             return _refuse(
@@ -666,5 +752,5 @@ def plan_upgrade_cleanup(
 
     return _refuse(
         ["unknown_baseline"],
-        ["installed files do not match any trusted baseline manifest"],
+        [f"installed files do not match any trusted baseline manifest; follow {RECOVERY_GUIDE}"],
     )
