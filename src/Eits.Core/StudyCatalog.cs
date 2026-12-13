@@ -63,8 +63,10 @@ public static class StudyCatalog
             3. Click Connect cable. Click PC02, then click SW01. A line joins them. Click Connect cable again to turn cable mode off.
             4. Click PC02, open the Configure tab, set IPv4 address to 10.77.1.20 and IPv4 prefix or mask to 24, leave the gateway blank and click Apply device configuration.
             Expected: the PC02 card shows 10.77.1.20.
-            5. Click PC01, open the Console tab, type ping 10.77.1.20 and click Run.
-            Expected: the output starts with PASS  PC02 replied from 10.77.1.20.
+            5. Click PC01, open the Console tab, type this command and click Run:
+            `ping 10.77.1.20`
+            Expected: the output starts with this line:
+            ``PASS  PC02 replied from 10.77.1.20.``
             6. Click Grade at the top right. A result card shows the score, and the Practice lab tab shows each objective as PASS or TODO.
             Expected: the card says Passed, 4/4, and the Practice lab tab says 4 / 4 objectives met. If an objective says TODO, re-read its text. The usual causes are a missing cable, a typo in the address, or a prefix other than 24.
             Next step: open the Routing lab and follow Routing lab: repair the branch link.

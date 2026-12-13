@@ -21,8 +21,8 @@
         <StackPanel Margin="1,0,8,0">
           <TextBlock x:Name="TopicTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
           <TextBlock x:Name="Support" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,5,0,8"/>
-          <TextBox x:Name="Details" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0"
-                   Padding="0" AutomationProperties.Name="Selected help topic"/>
+          <RichTextBox x:Name="Details" IsReadOnly="True" IsReadOnlyCaretVisible="False" Background="Transparent" BorderThickness="0"
+                       Padding="0" Foreground="{DynamicResource Text}" AutomationProperties.Name="Selected help topic"/>
           <Button x:Name="OfficialLink" Visibility="Collapsed" Click="OpenOfficialReference"
                   HorizontalAlignment="Left" MaxWidth="330" Margin="0,12,0,5" ToolTip="Open this official HTTPS reference in your browser">
             <TextBlock x:Name="ReferenceLabel" TextWrapping="Wrap"/>

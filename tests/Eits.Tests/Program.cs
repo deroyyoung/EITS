@@ -11,6 +11,7 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
     ("First Steps does not credit a reply from 10.77.1.200 as the 10.77.1.20 ping",FirstStepsRejectsPrefixMatch),
     ("First Steps text in Tutorial 11 and the observer scorecard matches the lab, its exact results and save/reopen",FirstStepsMatchesTutorialText),
+    ("First Steps step 5 shows the ping command and its expected output on their own lines",FirstStepsCommandStandsApart),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("minimizing a workspace says how to bring it back, and only a running PC promises its session",WorkspaceMinimizeStatus),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
@@ -8167,6 +8168,24 @@ static void FirstSteps()
     Eq(4,done.Count(x=>x.Pass));
     var solved=Exercises.Create(FirstStepsLab.Id,solved:true);
     Eq(4,Exercises.Grade(solved).Count(x=>x.Pass));
+}
+
+static void FirstStepsCommandStandsApart()
+{
+    // In-app tutorial: the command and the expected output each sit on their own marked line, unchanged.
+    var topic=StudyCatalog.Search(StudySection.Tutorials,"beginner").Single();
+    var lines=StudyText.Lines(topic.Body);
+    var command=lines.Single(l=>l.Kind==StudyLineKind.Command);
+    Eq("ping 10.77.1.20",command.Text);
+    Eq("PASS  PC02 replied from 10.77.1.20.",lines.Single(l=>l.Kind==StudyLineKind.Output).Text);
+    T(lines.All(l=>l.Kind!=StudyLineKind.Text||!l.Text.Contains("ping 10.77.1.20",StringComparison.Ordinal)),"the ping command still runs into the step text");
+    T(StudyText.Plain(topic.Body).Contains("ping 10.77.1.20\nExpected:",StringComparison.Ordinal));
+    Eq(StudyLineKind.Text,StudyText.Lines("a `b` c")[0].Kind);
+    Eq(StudyLineKind.Text,StudyText.Lines("``")[0].Kind);
+    // Tutorial 11: the command is bold code on its own line, and the reply is a separate code block.
+    var tutorial=File.ReadAllText(RepoFile(Path.Combine("docs","tutorials","11-first-steps-lab.md"))).Replace("\r\n","\n");
+    T(tutorial.Contains("\n   **`ping 10.77.1.20`**\n",StringComparison.Ordinal),"Tutorial 11 step 6 command is not on its own line");
+    T(tutorial.Contains("   ```text\n   PASS  PC02 replied from 10.77.1.20.\n   ```\n",StringComparison.Ordinal),"Tutorial 11 step 6 output is not a separate block");
 }
 
 static void FirstStepsMatchesTutorialText()
