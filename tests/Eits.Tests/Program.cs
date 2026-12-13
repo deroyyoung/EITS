@@ -16,6 +16,8 @@ var tests = new (string Name,Action Test)[] {
     ("desktop font sizes all follow the shared Text Size resources",DesktopTextSizeResources),
     ("runnable commands show the command word in capitals, keep arguments as typed, and still run",CommandDisplay),
     ("console help lists one command per line under headings",ConsoleHelpReadable),
+    ("tutorial steps mark the commands they ask you to run",TutorialInlineCommands),
+    ("the Practice lab brief uses a reading line height that follows Text Size",ReadingLineHeight),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("minimizing a workspace says how to bring it back, and only a running PC promises its session",WorkspaceMinimizeStatus),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
@@ -8240,6 +8242,32 @@ static void CommandDisplay()
     T(output.StartsWith("PASS",StringComparison.Ordinal),output);
     Eq(4,Exercises.Grade(lab).Count(x=>x.Pass));
     T(shell.Run(lab.Find("PC01")!,"IPCONFIG").Contains(FirstStepsLab.Pc1Ip,StringComparison.Ordinal));
+}
+
+static void TutorialInlineCommands()
+{
+    var steps=StudyCatalog.Search(StudySection.Tutorials,"").SelectMany(t=>StudyText.Lines(t.Body))
+        .Where(l=>l.Kind==StudyLineKind.Text&&StudyText.IsStep(l.Text)).Select(l=>l.Text).ToArray();
+    T(steps.Length>50,"expected tutorial steps");
+    // A step that says "run" or "Run" names its command in backticks right after it.
+    foreach(var step in steps)
+        foreach(System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(step,"\\b[Rr]un ([^`\\s][^ ]*)"))
+            T(m.Groups[1].Value is "the" or "it","unmarked command after run: "+step);
+    var commands=steps.SelectMany(StudyText.Spans).Where(s=>s.IsCommand).Select(s=>s.Text).ToArray();
+    T(commands.Contains("ipconfig /renew")&&commands.Contains("show ip interface brief")&&commands.Contains("gpresult /r"),string.Join(" | ",commands));
+    // Capitalised command words still run in the PC console.
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var output=new LabShell(lab).Run(lab.Find("PC01")!,StudyText.DisplayCommand("ipconfig /all"));
+    T(!output.Contains("Unknown",StringComparison.OrdinalIgnoreCase),output);
+}
+
+static void ReadingLineHeight()
+{
+    Eq(21.0,AppTextSize.ReadingLineHeight(AppTextSize.Standard));Eq(27.0,AppTextSize.ReadingLineHeight(AppTextSize.ExtraLarge));
+    var desktop=DesktopDir();
+    T(File.ReadAllText(Path.Combine(desktop,"MainWindow.xaml")).Contains("TextBlock.LineHeight=\"{DynamicResource LineReading}\"",StringComparison.Ordinal),"Brief has no reading line height");
+    T(File.ReadAllText(Path.Combine(desktop,"App.xaml")).Contains("x:Key=\"LineReading\"",StringComparison.Ordinal),"App.xaml has no LineReading default");
+    T(File.ReadAllText(Path.Combine(desktop,"AppTextHost.cs")).Contains("\"LineReading\"",StringComparison.Ordinal),"AppTextHost does not update LineReading");
 }
 
 static void ConsoleHelpReadable()

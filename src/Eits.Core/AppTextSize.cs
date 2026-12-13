@@ -48,6 +48,9 @@ public static class AppTextSize
     public static double FromStandard(double standardSize, string? choice) =>
         Math.Round(standardSize * Body(choice) / Body(Standard) * 2, MidpointRounding.AwayFromZero) / 2;
 
+    /// <summary>Line height in DIP for long reading text such as the Practice lab brief: one and a half times the body size.</summary>
+    public static double ReadingLineHeight(string? choice) => Body(choice) * 1.5;
+
     /// <summary>Design sizes the desktop exposes as Font{N} resources. A XAML FontSize uses one of these keys.</summary>
     public static readonly int[] DesignSizes = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 26, 27, 28];
 }

@@ -19,6 +19,7 @@ static class AppTextHost
         Choice = AppTextSize.Normalize(choice);
         var app = Application.Current ?? throw new InvalidOperationException("Text size can be applied only while the application is running.");
         app.Resources["FontBase"] = AppTextSize.Body(Choice);
+        app.Resources["LineReading"] = AppTextSize.ReadingLineHeight(Choice);
         foreach (var size in AppTextSize.DesignSizes)
             app.Resources[$"Font{size}"] = AppTextSize.Size(size, Choice);
         if (hooked) return;

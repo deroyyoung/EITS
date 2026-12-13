@@ -197,7 +197,8 @@ public partial class DirectoryWindow : Window
         buttons.Children.Add(apply);buttons.Children.Add(cancel);
         details.Children.Add(buttons);
         var window=new Window{Title=title,Owner=this,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-            ShowInTaskbar=false,Width=415,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,Content=details};
+            // Width follows Text Size so labels and fields keep their room; the height fits the content.
+            ShowInTaskbar=false,Width=AppTextHost.Size(415*12/14.0),SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,Content=details};
         apply.Click+=(_,_)=>window.DialogResult=true;
         if(fields.Length>0)window.Loaded+=(_,_)=>fields[0].Input.Focus();
         return window.ShowDialog()==true;

@@ -11,6 +11,7 @@
 
     <!-- Text Size: AppTextHost replaces these Standard values at startup and when the choice changes. -->
     <sys:Double x:Key="FontBase">14</sys:Double>
+    <sys:Double x:Key="LineReading">21</sys:Double>
 
     <Style TargetType="ToolTip">
       <Setter Property="Foreground" Value="{DynamicResource Text}"/>
