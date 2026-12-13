@@ -52,6 +52,7 @@
       </ControlTemplate></Setter.Value></Setter>
     </Style>
     <Style x:Key="DarkContextMenu" TargetType="ContextMenu">
+      <Setter Property="FontSize" Value="{DynamicResource FontBase}"/>
       <Setter Property="ItemContainerStyle" Value="{StaticResource DarkMenuItem}"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ContextMenu">
         <Border Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="6" Padding="4" MinWidth="220">
@@ -81,7 +82,7 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
           <Border Background="{DynamicResource LogoFill}" CornerRadius="6" Width="38" Height="26" Margin="0,0,10,0" ToolTip="Enterprise IT Simulator">
-            <TextBlock Text="EITS" FontWeight="Bold" FontSize="11" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <TextBlock Text="EITS" FontWeight="Bold" FontSize="{DynamicResource Font11}" Foreground="{DynamicResource Accent}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
           </Border>
           <Menu x:Name="MainMenu" Background="Transparent" VerticalAlignment="Center" AutomationProperties.Name="Main menu">
             <MenuItem x:Name="FileMenu" Header="_File">
@@ -114,6 +115,12 @@
             <MenuItem x:Name="AppearanceMenu" Header="_Appearance" AutomationProperties.Name="Appearance">
               <MenuItem x:Name="LightThemeItem" Header="_Light" IsCheckable="True" Click="AppearanceClick" AutomationProperties.Name="Light theme"/>
               <MenuItem x:Name="DarkThemeItem" Header="_Dark" IsCheckable="True" Click="AppearanceClick" AutomationProperties.Name="Dark theme"/>
+              <Separator/>
+              <MenuItem x:Name="TextSizeMenu" Header="_Text Size" AutomationProperties.Name="Text Size">
+                <MenuItem x:Name="TextStandardItem" Header="_Standard" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Standard text size"/>
+                <MenuItem x:Name="TextLargeItem" Header="_Large" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Large text size"/>
+                <MenuItem x:Name="TextExtraLargeItem" Header="_Extra Large" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Extra Large text size"/>
+              </MenuItem>
             </MenuItem>
             <MenuItem x:Name="ViewMenu" Header="_View">
               <MenuItem x:Name="RailMenuItem" Header="_Devices rail" InputGestureText="Ctrl+B" IsChecked="True" Click="RailToggleClick"/>
@@ -167,7 +174,7 @@
             <TextBlock x:Name="StartHereLabel" Text="Start Here" TextAlignment="Center"/>
           </Button>
           <StackPanel x:Name="RailFooter" DockPanel.Dock="Bottom" Margin="2,8,0,0">
-            <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12" Text="Click a device to add it, or drag it onto the canvas."/>
+            <TextBlock Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="{DynamicResource Font12}" Text="Click a device to add it, or drag it onto the canvas."/>
             <TextBlock Style="{StaticResource Caption}" Margin="0,8,0,0" Text="Collapse: Ctrl+B"/>
           </StackPanel>
           <ScrollViewer VerticalScrollBarVisibility="Auto">
@@ -292,7 +299,7 @@
             </DockPanel>
           </TabItem>
           <TabItem Header="Event log">
-            <ListBox x:Name="LogList" FontFamily="Consolas" FontSize="12" Margin="10" AutomationProperties.Name="Simulation events"/>
+            <ListBox x:Name="LogList" FontFamily="Consolas" FontSize="{DynamicResource Font12}" Margin="10" AutomationProperties.Name="Simulation events"/>
           </TabItem>
         </TabControl>
       </Grid>
@@ -302,7 +309,7 @@
           <DockPanel>
             <StackPanel DockPanel.Dock="Top" Margin="2,1,2,12">
               <TextBlock Text="INSPECTOR" Style="{StaticResource Caption}"/>
-              <TextBlock x:Name="SelectionTitle" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="SelectionTitle" FontSize="{DynamicResource Font19}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
               <TextBlock x:Name="SelectionDetail" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             </StackPanel>
             <TabControl x:Name="InspectorTabs">
@@ -323,11 +330,11 @@
                 </Button>
               </StackPanel>
               <StackPanel>
-                <TextBlock Text="Address Plan" FontSize="18" FontWeight="SemiBold"/>
+                <TextBlock Text="Address Plan" FontSize="{DynamicResource Font18}" FontWeight="SemiBold"/>
                 <TextBlock Text="Read-only IPv4 inventory · nothing is changed" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
               </StackPanel>
             </DockPanel>
-            <TextBlock DockPanel.Dock="Bottom" Margin="2,8,0,0" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="12"
+            <TextBlock DockPanel.Dock="Bottom" Margin="2,8,0,0" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" FontSize="{DynamicResource Font12}"
                        Text="Select a subnet to highlight its devices on the canvas. Warnings flag settings to review, not necessarily faults."/>
             <TabControl x:Name="DrawerTabs">
               <TabItem x:Name="DrawerSubnetsTab" Header="Subnets">
@@ -336,12 +343,12 @@
                   <ListBox.ItemTemplate>
                     <DataTemplate>
                       <StackPanel Margin="4,5">
-                        <TextBlock Text="{Binding Network}" Foreground="{DynamicResource Accent}" FontFamily="Consolas" FontSize="14" FontWeight="SemiBold"/>
-                        <TextBlock Text="{Binding UsableRange,StringFormat='Usable: {0}'}" TextWrapping="Wrap" FontSize="12"/>
-                        <TextBlock Text="{Binding VlanHints,StringFormat='VLAN: {0}'}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
-                        <TextBlock Text="{Binding Gateways,StringFormat='Gateways: {0}'}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
-                        <TextBlock Text="{Binding Pools,StringFormat='DHCP pools: {0}'}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
-                        <TextBlock Text="{Binding Devices,StringFormat='Adapters: {0}'}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource Muted}"/>
+                        <TextBlock Text="{Binding Network}" Foreground="{DynamicResource Accent}" FontFamily="Consolas" FontSize="{DynamicResource Font14}" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding UsableRange,StringFormat='Usable: {0}'}" TextWrapping="Wrap" FontSize="{DynamicResource Font12}"/>
+                        <TextBlock Text="{Binding VlanHints,StringFormat='VLAN: {0}'}" TextWrapping="Wrap" FontSize="{DynamicResource Font12}" Foreground="{DynamicResource Muted}"/>
+                        <TextBlock Text="{Binding Gateways,StringFormat='Gateways: {0}'}" TextWrapping="Wrap" FontSize="{DynamicResource Font12}" Foreground="{DynamicResource Muted}"/>
+                        <TextBlock Text="{Binding Pools,StringFormat='DHCP pools: {0}'}" TextWrapping="Wrap" FontSize="{DynamicResource Font12}" Foreground="{DynamicResource Muted}"/>
+                        <TextBlock Text="{Binding Devices,StringFormat='Adapters: {0}'}" TextWrapping="Wrap" FontSize="{DynamicResource Font12}" Foreground="{DynamicResource Muted}"/>
                       </StackPanel>
                     </DataTemplate>
                   </ListBox.ItemTemplate>
@@ -372,10 +379,10 @@
         <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
           <Grid Width="58" Height="58" Margin="0,0,14,0">
             <Ellipse x:Name="GradeRing" Stroke="{DynamicResource Accent}" StrokeThickness="4"/>
-            <TextBlock x:Name="GradeScore" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock x:Name="GradeScore" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="{DynamicResource Font16}" FontWeight="SemiBold"/>
           </Grid>
           <StackPanel VerticalAlignment="Center">
-            <TextBlock x:Name="GradeHeadline" FontSize="20" FontWeight="SemiBold" AutomationProperties.LiveSetting="Assertive"/>
+            <TextBlock x:Name="GradeHeadline" FontSize="{DynamicResource Font20}" FontWeight="SemiBold" AutomationProperties.LiveSetting="Assertive"/>
             <TextBlock x:Name="GradeSubtitle" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
           </StackPanel>
         </DockPanel>

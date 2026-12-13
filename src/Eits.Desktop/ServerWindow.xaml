@@ -59,7 +59,7 @@
       <DockPanel>
         <Image Source="{StaticResource DeviceIconServer}" DockPanel.Dock="Left" Width="28" Height="28" Margin="0,0,10,0"/>
         <StackPanel VerticalAlignment="Center">
-          <TextBlock x:Name="Heading" FontSize="18" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+          <TextBlock x:Name="Heading" FontSize="{DynamicResource Font18}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
           <TextBlock x:Name="Power" Style="{StaticResource Caption}"/>
         </StackPanel>
       </DockPanel>
@@ -80,7 +80,7 @@
           </Button>
         </StackPanel>
         <StackPanel HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="16">
-          <TextBlock Text="Server 2022" FontSize="24" HorizontalAlignment="Right"/>
+          <TextBlock Text="Server 2022" FontSize="{DynamicResource Font24}" HorizontalAlignment="Right"/>
           <TextBlock Text="EITS simulated desktop" Foreground="#C4D9F4" HorizontalAlignment="Right"/>
         </StackPanel>
       </Grid>
@@ -108,7 +108,7 @@
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Button x:Name="NavBack" Content="←" Click="DashboardBackClick" Style="{StaticResource SmNavButton}" Width="28" Padding="0" IsEnabled="False" AutomationProperties.Name="Back"/>
                 <Button x:Name="NavForward" Content="→" Click="DashboardForwardClick" Style="{StaticResource SmNavButton}" Width="28" Padding="0" IsEnabled="False" AutomationProperties.Name="Forward"/>
-                <TextBlock x:Name="DashboardBreadcrumb" FontSize="20" Foreground="{StaticResource SmInk}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap"
+                <TextBlock x:Name="DashboardBreadcrumb" FontSize="{DynamicResource Font20}" Foreground="{StaticResource SmInk}" VerticalAlignment="Center" Margin="8,0,0,0" TextWrapping="Wrap"
                            AutomationProperties.Name="Server Manager breadcrumb"/>
               </StackPanel>
             </DockPanel>
@@ -243,7 +243,7 @@
             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
               <Button x:Name="NewHost" DockPanel.Dock="Right" Content="New Host..." Click="NewHostClick" AutomationProperties.Name="New Host"/>
               <StackPanel>
-                <TextBlock Text="DNS Manager" FontSize="17" FontWeight="SemiBold"/>
+                <TextBlock Text="DNS Manager" FontSize="{DynamicResource Font17}" FontWeight="SemiBold"/>
                 <TextBlock x:Name="DnsStatus" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
               </StackPanel>
             </DockPanel>
@@ -255,7 +255,7 @@
                   Width="360" MaxWidth="420" HorizontalAlignment="Center" VerticalAlignment="Center"
                   AutomationProperties.Name="New Host" KeyboardNavigation.TabNavigation="Cycle" PreviewKeyDown="NewHostKey">
             <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
-              <TextBlock Text="New Host" FontSize="17" FontWeight="SemiBold"/>
+              <TextBlock Text="New Host" FontSize="{DynamicResource Font17}" FontWeight="SemiBold"/>
               <TextBlock Text="Name"/>
               <TextBox x:Name="RecordName" AutomationProperties.Name="New DNS hostname" MaxLength="253" Margin="0,4,0,7"/>
               <TextBlock Text="Record type"/>
@@ -314,7 +314,7 @@
                   MaxWidth="380" HorizontalAlignment="Center" VerticalAlignment="Center"
                   PreviewKeyDown="ShareDialogKey" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="New share">
             <StackPanel>
-              <TextBlock Text="New share" FontSize="17" FontWeight="SemiBold"/>
+              <TextBlock Text="New share" FontSize="{DynamicResource Font17}" FontWeight="SemiBold"/>
               <TextBlock Text="Share name" Margin="0,8,0,0"/>
               <TextBox x:Name="ShareName" MaxLength="64" Margin="0,4,0,10" AutomationProperties.Name="Share name"/>
               <TextBlock x:Name="ShareCreateFeedback" TextWrapping="Wrap" Margin="0,0,0,6" AutomationProperties.LiveSetting="Polite"/>
@@ -329,7 +329,7 @@
                   PreviewKeyDown="ShareDialogKey" KeyboardNavigation.TabNavigation="Cycle" AutomationProperties.Name="Share and NTFS permissions">
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
               <StackPanel>
-                <TextBlock Text="Share and NTFS permissions" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="Share and NTFS permissions" FontSize="{DynamicResource Font17}" FontWeight="SemiBold" TextWrapping="Wrap"/>
                 <TextBlock Text="Read has to be allowed on both lists before a client can open the share." TextWrapping="Wrap" Margin="0,8,0,8" Foreground="{DynamicResource Muted}"/>
                 <TextBlock Text="Share"/>
                 <ComboBox x:Name="PermissionShare" Margin="0,4,0,6" AutomationProperties.Name="Share to edit"/>
@@ -372,7 +372,7 @@
         <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBlock Text="SIMULATED POWERSHELL-STYLE AND CMD COMMANDS" Style="{StaticResource Caption}" Margin="0,0,0,8"/>
-          <TextBox Grid.Row="1" x:Name="Transcript" IsReadOnly="True" FontFamily="Consolas" FontSize="13"
+          <TextBox Grid.Row="1" x:Name="Transcript" IsReadOnly="True" FontFamily="Consolas" FontSize="{DynamicResource Font13}"
                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Server console transcript"/>
           <DockPanel Grid.Row="2" Margin="0,8,0,0">
             <Button DockPanel.Dock="Right" Content="Help" Click="HelpClick" Margin="6,0,0,0"/>
@@ -389,7 +389,7 @@
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <DockPanel Margin="0,0,0,8">
             <Button DockPanel.Dock="Right" Content="_Refresh" Click="RefreshEventsClick"/>
-            <StackPanel><TextBlock Text="Event Viewer" FontSize="17" FontWeight="SemiBold"/>
+            <StackPanel><TextBlock Text="Event Viewer" FontSize="{DynamicResource Font17}" FontWeight="SemiBold"/>
               <TextBlock Text="Retained lab events recorded under this server's current name." Style="{StaticResource Caption}" TextWrapping="Wrap"/>
             </StackPanel>
           </DockPanel>
@@ -411,7 +411,7 @@
               <AccessText Text="_Start"/>
             </StackPanel>
             <Button.ContextMenu>
-              <ContextMenu x:Name="StartMenu" Placement="Top" Background="#142B4C" Foreground="{DynamicResource Text}" BorderBrush="#315584">
+              <ContextMenu x:Name="StartMenu" Placement="Top" FontSize="{DynamicResource FontBase}" Background="#142B4C" Foreground="{DynamicResource Text}" BorderBrush="#315584">
                 <!-- The system template paints a separate light icon gutter. Keep the entire launcher dark. -->
                 <ContextMenu.Template>
                   <ControlTemplate TargetType="{x:Type ContextMenu}">
@@ -462,13 +462,13 @@
           </DockPanel>
         </Border>
         <StackPanel x:Name="LockPrompt" Grid.Row="1" VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="420">
-          <TextBlock Text="Locked" FontSize="28" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+          <TextBlock Text="Locked" FontSize="{DynamicResource Font28}" FontWeight="SemiBold" HorizontalAlignment="Center"/>
           <TextBlock TextWrapping="Wrap" TextAlignment="Center" Margin="0,12,0,0" Foreground="{DynamicResource Muted}"
                      Text="This simulated server is locked. Send Ctrl+Alt+Del is a button in EITS. It does not send that shortcut to Windows."/>
         </StackPanel>
         <Grid x:Name="ServerSignIn" Grid.Row="1" Visibility="Collapsed" Margin="24">
           <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="360">
-            <TextBlock Text="Other user" FontSize="22" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock Text="Other user" FontSize="{DynamicResource Font22}" FontWeight="SemiBold" HorizontalAlignment="Center"/>
             <TextBlock x:Name="ServerSignInHint" Margin="0,8,0,16" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" TextAlignment="Center"
                        Text="Sign in with .\Administrator, the server name, a domain name, or a user@domain name. This is simulated."/>
             <TextBlock Text="User name" Foreground="{DynamicResource Muted}"/>
@@ -499,8 +499,8 @@
         <StackPanel>
           <Border Background="#0078D4" Padding="16,14">
             <StackPanel>
-              <TextBlock Text="User Account Control" Foreground="White" FontSize="12"/>
-              <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" FontSize="18" Foreground="White"
+              <TextBlock Text="User Account Control" Foreground="White" FontSize="{DynamicResource Font12}"/>
+              <TextBlock TextWrapping="Wrap" Margin="0,6,0,0" FontSize="{DynamicResource Font18}" Foreground="White"
                          Text="Do you want to allow this app to make changes to your device?"/>
             </StackPanel>
           </Border>
@@ -541,7 +541,7 @@
       <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="20"
               MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel>
-          <TextBlock x:Name="AccessDeniedTitle" Text="Access is denied" FontSize="18" FontWeight="SemiBold"/>
+          <TextBlock x:Name="AccessDeniedTitle" Text="Access is denied" FontSize="{DynamicResource Font18}" FontWeight="SemiBold"/>
           <TextBlock x:Name="AccessDeniedDetail" TextWrapping="Wrap" Margin="0,8,0,8"/>
           <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,12"
                      Text="Simulation only. This MMC action was refused, and the lab was not changed. The server console uses the same check."/>

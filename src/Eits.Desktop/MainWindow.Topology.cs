@@ -54,7 +54,7 @@ public partial class MainWindow
             chip.Padding=expanded?new Thickness(12,6,12,6):new Thickness(4,6,4,6);
         }
         StartHereLabel.Text=expanded?StartHere.Label:StartHere.CollapsedLabel;
-        StartHereLabel.FontSize=expanded?13:11;
+        StartHereLabel.SetResourceReference(FontSizeProperty,expanded?"Font13":"Font11");
         StartHereButton.ToolTip=StartHere.Label;
         StartHereButton.Padding=expanded?new Thickness(8,6,8,6):new Thickness(2,4,2,4);
         RailToggleButton.Content=expanded?"«":"»";

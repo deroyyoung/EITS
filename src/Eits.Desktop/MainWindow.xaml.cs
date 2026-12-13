@@ -48,6 +48,9 @@ public partial class MainWindow : Window
     readonly Dictionary<Guid, Border> cards = [];
     readonly Dictionary<Guid,PcWindow.Session> pcSessions=[];
     const double CardW = 132, CardH = 65;
+    // Device cards keep their fixed size so saved layouts do not move; their labels grow with Text Size only
+    // as far as the card holds them (Large and Extra Large use the Large size) and trim with an ellipsis beyond that.
+    static double CardText(double designSize) => AppTextSize.Size(designSize, AppTextHost.Choice==AppTextSize.ExtraLarge?AppTextSize.Large:AppTextHost.Choice);
     sealed record MouseDrag(Device Device,Border Card,Point Down,double X,double Y);
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix or mask","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
@@ -64,9 +67,12 @@ public partial class MainWindow : Window
             isolatedSettingsFolder=System.IO.Path.GetDirectoryName(settingsPath);
             Closed+=(_,_)=>CleanupIsolatedSettings();
         }
-        AppThemeHost.Apply(AppSettings.Load(settingsPath).Theme);
+        var startup=AppSettings.Load(settingsPath);
+        AppThemeHost.Apply(startup.Theme);
+        AppTextHost.Apply(startup.TextSize);
         InitializeComponent();
         SyncAppearanceChecks();
+        SyncTextSizeChecks();
         // CenterScreen centers 1440×900 and does not shrink it, so a smaller work area (or 125%/150%)
         // opens the window partly off-screen and clips the tour. Fit before the HWND is created.
         WindowScreen.Fit(this);
@@ -140,6 +146,28 @@ public partial class MainWindow : Window
             settings.Save(settingsPath);
         },showDialog:false);
         Say(normalized==AppTheme.Light?"Appearance set to Light.":"Appearance set to Dark.");
+    }
+    void SyncTextSizeChecks()
+    {
+        TextStandardItem.IsChecked=AppTextHost.Choice==AppTextSize.Standard;
+        TextLargeItem.IsChecked=AppTextHost.Choice==AppTextSize.Large;
+        TextExtraLargeItem.IsChecked=AppTextHost.Choice==AppTextSize.ExtraLarge;
+    }
+    void TextSizeClick(object sender,RoutedEventArgs e)=>ApplyTextSize(
+        ReferenceEquals(sender,TextLargeItem)?AppTextSize.Large:ReferenceEquals(sender,TextExtraLargeItem)?AppTextSize.ExtraLarge:AppTextSize.Standard,persist:true);
+    void ApplyTextSize(string choice,bool persist)
+    {
+        var normalized=AppTextSize.Normalize(choice);
+        AppTextHost.Apply(normalized);
+        SyncTextSizeChecks();
+        Draw();
+        if(!persist)return;
+        Guard(()=>{
+            var settings=AppSettings.Load(settingsPath);
+            settings.TextSize=normalized;
+            settings.Save(settingsPath);
+        },showDialog:false);
+        Say($"Text size set to {normalized}.");
     }
     Image DeviceIcon(DeviceKind kind,double size) => new()
     {
@@ -490,11 +518,11 @@ public partial class MainWindow : Window
             DockPanel.SetDock(icon,Dock.Right);
             row.Children.Add(icon);
             var labels=new StackPanel();
-            labels.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=10,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
-            labels.Children.Add(new TextBlock{Text=d.Name,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            labels.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=CardText(10),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            labels.Children.Add(new TextBlock{Text=d.Name,FontSize=CardText(16),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
             row.Children.Add(labels);
             stack.Children.Add(row);
-            stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=10,TextTrimming=TextTrimming.CharacterEllipsis});
+            stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=CardText(10),TextTrimming=TextTrimming.CharacterEllipsis});
             System.Windows.Automation.AutomationProperties.SetName(card,$"{d.Name}, {KindLabel(d.Kind)}, {(d.Online?"online":"offline")}");
             card.Child=stack; cards[d.Id]=card; Board.Children.Add(card); Place(d,card);
             card.MouseLeftButtonDown+=(_,e)=>{
@@ -1024,6 +1052,34 @@ public partial class MainWindow : Window
         foreach(var name in comboNames)SmokeDarkChoice((ComboBox)window.FindName(name));
     }
 
+    void SmokeTextSize()
+    {
+        try
+        {
+            var before=AppSettings.Load(settingsPath);
+            if(before.TextSize!=AppTextSize.Standard||TextStandardItem.IsChecked!=true||FontSize!=AppTextSize.Body(AppTextSize.Standard))
+                throw new InvalidOperationException("Text size did not start on Standard.");
+            TextSizeClick(TextExtraLargeItem,new RoutedEventArgs());
+            var large=AppSettings.Load(settingsPath);
+            if(large.TextSize!=AppTextSize.ExtraLarge||large.Theme!=before.Theme||TextExtraLargeItem.IsChecked!=true||TextStandardItem.IsChecked)
+                throw new InvalidOperationException("Extra Large text was not saved separately from the theme.");
+            if(FontSize!=AppTextSize.Body(AppTextSize.ExtraLarge)||(double)FindResource("Font22")!=AppTextSize.Size(22,AppTextSize.ExtraLarge))
+                throw new InvalidOperationException("Extra Large text did not reach the main window.");
+            var study=new StudyWindow(StudySection.Tutorials){Owner=this};
+            try
+            {
+                study.Show();
+                if(study.FontSize!=AppTextSize.Body(AppTextSize.ExtraLarge))
+                    throw new InvalidOperationException("A new window did not take the Extra Large text size.");
+            }
+            finally{study.Close();}
+        }
+        finally
+        {
+            ApplyTextSize(AppTextSize.Standard,persist:true);
+        }
+    }
+
     void SmokeAppearance()
     {
         try
@@ -1077,6 +1133,7 @@ public partial class MainWindow : Window
            !Status.Text.Contains("the file was not changed",StringComparison.Ordinal))
             throw new InvalidOperationException("A future lab did not report the version and safe refusal.");
         SmokeAppearance();
+        SmokeTextSize();
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");
         Workbench.SelectedItem=ConsoleTab;

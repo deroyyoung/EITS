@@ -125,8 +125,8 @@ public partial class UserGuideWindow : Window
         {
             PagePadding = new Thickness(18, 12, 18, 18),
             FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 14,
-            LineHeight = 21,
+            FontSize = G(14),
+            LineHeight = G(21),
             TextAlignment = TextAlignment.Left,
             IsHyphenationEnabled = false,
         };
@@ -145,7 +145,7 @@ public partial class UserGuideWindow : Window
             {
                 var p = Para(file, h.Text);
                 p.FontWeight = FontWeights.SemiBold;
-                p.FontSize = h.Level switch { 1 => 24, 2 => 19, 3 => 16, _ => 15 };
+                p.FontSize = G(h.Level switch { 1 => 24, 2 => 19, 3 => 16, _ => 15 });
                 p.Margin = new Thickness(0, h.Level == 1 ? 0 : 16, 0, 6);
                 p.Tag = h.Anchor;
                 anchors.TryAdd(h.Anchor, p);
@@ -168,8 +168,8 @@ public partial class UserGuideWindow : Window
                 var p = new Paragraph
                 {
                     FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-                    FontSize = 13,
-                    LineHeight = 19,
+                    FontSize = G(13),
+                    LineHeight = G(19),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(10, 8, 10, 8),
                     Margin = new Thickness(0, 4, 0, 10),
@@ -315,6 +315,9 @@ public partial class UserGuideWindow : Window
     }
 
     /// <summary>Follows the shared brush by key, so the page recolors when the app's theme dictionary changes.</summary>
+    // The guide's sizes were designed for Standard text, so Standard keeps its layout and Large/Extra Large scale it.
+    static double G(double standardSize) => AppTextSize.FromStandard(standardSize, AppTextHost.Choice);
+
     static void Bind(FrameworkContentElement element, DependencyProperty property, string key) => element.SetResourceReference(property, key);
 
     // ---- Smoke check, run by MainWindow --smoke (and so by the packaged-app check) ----

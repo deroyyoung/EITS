@@ -12,7 +12,7 @@
         <Image Source="{StaticResource DeviceIconSwitch}" Width="30" Height="30"/>
       </Border>
       <StackPanel Grid.Column="1">
-        <TextBlock x:Name="DeviceHeading" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="DeviceHeading" FontSize="{DynamicResource Font21}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
         <TextBlock x:Name="DeviceStatus" Style="{StaticResource Caption}" Text="Switch • offline simulation"/>
       </StackPanel>
     </Grid>
@@ -23,7 +23,7 @@
           <ListBox x:Name="PortList" DisplayMemberPath="Alias" SelectionChanged="PortChanged" AutomationProperties.Name="Switch ports"/>
           <ScrollViewer Grid.Column="1" Margin="16,0,0,0" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-              <TextBlock x:Name="PortDetails" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="PortDetails" FontSize="{DynamicResource Font15}" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <TextBlock x:Name="PortSummary" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,0"/>
               <StackPanel x:Name="PortEditor" Margin="0,9,0,0">
                 <TextBlock Text="Port mode" Style="{StaticResource Caption}"/>
@@ -45,7 +45,7 @@
       <TabItem Header="_CLI" x:Name="CliTab">
         <Grid Margin="11">
           <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <TextBox x:Name="Transcript" FontFamily="Consolas" FontSize="13" IsReadOnly="True" TextWrapping="NoWrap"
+          <TextBox x:Name="Transcript" FontFamily="Consolas" FontSize="{DynamicResource Font13}" IsReadOnly="True" TextWrapping="NoWrap"
                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Switch console output"/>
           <TextBlock Grid.Row="1" x:Name="Prompt" FontFamily="Consolas" Foreground="{DynamicResource Accent}" Margin="0,8,0,4" TextTrimming="CharacterEllipsis"/>
           <DockPanel Grid.Row="2">

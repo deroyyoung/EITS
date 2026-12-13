@@ -51,7 +51,7 @@
     <Border Padding="14,8" Background="#111F34">
       <DockPanel>
         <TextBlock DockPanel.Dock="Right" x:Name="PowerStatus" Style="{StaticResource Caption}" VerticalAlignment="Center"/>
-        <TextBlock x:Name="Heading" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="Heading" FontSize="{DynamicResource Font15}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
       </DockPanel>
     </Border>
     <Grid Grid.Row="1">
@@ -76,11 +76,11 @@
               </Button>
               <StackPanel Margin="0,16,0,0" AutomationProperties.Name="Recycle Bin is not simulated">
                 <TextBlock Text="Recycle Bin" Foreground="#F4F8FF" HorizontalAlignment="Center" TextAlignment="Center"/>
-                <TextBlock Text="Not simulated" Foreground="#D6E6F8" FontSize="11" HorizontalAlignment="Center" TextAlignment="Center"/>
+                <TextBlock Text="Not simulated" Foreground="#D6E6F8" FontSize="{DynamicResource Font11}" HorizontalAlignment="Center" TextAlignment="Center"/>
               </StackPanel>
             </StackPanel>
             <StackPanel Margin="28,28">
-              <TextBlock Text="{Binding Text,ElementName=Heading}" Foreground="#F4F8FF" FontSize="26" FontWeight="SemiBold"/>
+              <TextBlock Text="{Binding Text,ElementName=Heading}" Foreground="#F4F8FF" FontSize="{DynamicResource Font26}" FontWeight="SemiBold"/>
               <TextBlock x:Name="DesktopSession" Foreground="#C5DBF5" Margin="0,4,0,0" TextWrapping="Wrap"/>
               <TextBlock Text="{Binding Text,ElementName=NetworkStatus}" Foreground="#C5DBF5" Margin="0,12,0,0" TextWrapping="Wrap"/>
             </StackPanel>
@@ -91,7 +91,7 @@
         <Grid Margin="11">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
           <TextBlock Text="EITS COMMAND PROMPT · SIMULATED" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
-          <TextBox Grid.Row="1" x:Name="Transcript" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="13"
+          <TextBox Grid.Row="1" x:Name="Transcript" IsReadOnly="True" FontFamily="Cascadia Mono, Consolas" FontSize="{DynamicResource Font13}"
                    VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="PC terminal output"/>
           <DockPanel Grid.Row="2" Margin="0,6,0,4">
             <TextBlock DockPanel.Dock="Left" x:Name="Prompt" FontFamily="Cascadia Mono, Consolas"
@@ -121,7 +121,7 @@
                      AutomationProperties.LiveSetting="Polite" Text="Enter a lab host or HTTP address. No internet access."/>
           <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
             <StackPanel>
-              <TextBlock x:Name="PageTitle" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap"/>
+              <TextBlock x:Name="PageTitle" FontSize="{DynamicResource Font22}" FontWeight="SemiBold" TextWrapping="Wrap"/>
               <TextBlock x:Name="PageBody" TextWrapping="Wrap" Margin="0,8,0,0"/>
               <TextBlock x:Name="PageImageStatus" TextWrapping="Wrap" Margin="0,8,0,0" Visibility="Collapsed"/>
               <Image x:Name="PageImage" HorizontalAlignment="Left" Stretch="Uniform" StretchDirection="DownOnly"
@@ -350,17 +350,17 @@
               <DockPanel Margin="0,0,0,8">
                 <Button DockPanel.Dock="Right" Content="All apps ›" Click="NotSimulatedClick" Tag="All apps"
                         AutomationProperties.Name="All apps is not simulated"/>
-                <TextBlock Text="Pinned" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
+                <TextBlock Text="Pinned" FontWeight="SemiBold" FontSize="{DynamicResource Font15}" VerticalAlignment="Center"/>
               </DockPanel>
               <UniformGrid Columns="3">
                 <Button Click="OpenBrowserClick" AutomationProperties.Name="Open Web Browser"><StackPanel><Path Data="{StaticResource WebGlyph}" Stroke="#0F6CBD" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Browser" HorizontalAlignment="Center" Margin="0,6,0,0"/></StackPanel></Button>
                 <Button Click="OpenTerminalClick" AutomationProperties.Name="Open Terminal"><StackPanel><Path Data="{StaticResource PromptGlyph}" Stroke="#1B1B1B" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Terminal" HorizontalAlignment="Center" Margin="0,6,0,0"/></StackPanel></Button>
                 <Button Click="OpenMailClick" AutomationProperties.Name="Open Email"><StackPanel><Path Data="{StaticResource MailGlyph}" Stroke="#0F6CBD" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="Mail" HorizontalAlignment="Center" Margin="0,6,0,0"/></StackPanel></Button>
                 <Button Click="OpenDrivesClick" AutomationProperties.Name="Open File Explorer"><StackPanel><Path Data="{StaticResource FolderGlyph}" Stroke="#C19C00" StrokeThickness="1.6" Width="28" Height="28" Stretch="Uniform" HorizontalAlignment="Center"/><TextBlock Text="File Explorer" HorizontalAlignment="Center" Margin="0,6,0,0"/></StackPanel></Button>
-                <Button Click="NotSimulatedClick" Tag="Settings" AutomationProperties.Name="Settings is not simulated"><StackPanel><TextBlock Text="⚙" FontSize="22" HorizontalAlignment="Center"/><TextBlock Text="Settings" HorizontalAlignment="Center" Margin="0,4,0,0"/><TextBlock Text="Not simulated" FontSize="11" HorizontalAlignment="Center"/></StackPanel></Button>
-                <Button x:Name="OpenSettings" Click="OpenSettingsClick" AutomationProperties.Name="Open Control Panel"><StackPanel><TextBlock Text="▣" FontSize="22" HorizontalAlignment="Center"/><TextBlock Text="Control Panel" HorizontalAlignment="Center" Margin="0,4,0,0"/></StackPanel></Button>
+                <Button Click="NotSimulatedClick" Tag="Settings" AutomationProperties.Name="Settings is not simulated"><StackPanel><TextBlock Text="⚙" FontSize="{DynamicResource Font22}" HorizontalAlignment="Center"/><TextBlock Text="Settings" HorizontalAlignment="Center" Margin="0,4,0,0"/><TextBlock Text="Not simulated" FontSize="{DynamicResource Font11}" HorizontalAlignment="Center"/></StackPanel></Button>
+                <Button x:Name="OpenSettings" Click="OpenSettingsClick" AutomationProperties.Name="Open Control Panel"><StackPanel><TextBlock Text="▣" FontSize="{DynamicResource Font22}" HorizontalAlignment="Center"/><TextBlock Text="Control Panel" HorizontalAlignment="Center" Margin="0,4,0,0"/></StackPanel></Button>
               </UniformGrid>
-              <TextBlock Text="Recommended" FontWeight="SemiBold" FontSize="15" Margin="0,16,0,6"/>
+              <TextBlock Text="Recommended" FontWeight="SemiBold" FontSize="{DynamicResource Font15}" Margin="0,16,0,6"/>
               <TextBlock TextWrapping="Wrap" Text="Not simulated. This PC has no recommended files."/>
             </StackPanel>
           </ScrollViewer>
@@ -369,7 +369,7 @@
       <Border x:Name="LockScreen" Background="{DynamicResource WorkspaceBlue}">
         <ScrollViewer VerticalScrollBarVisibility="Auto">
           <StackPanel Width="380" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="10">
-            <TextBlock Text="Sign in" FontSize="23" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+            <TextBlock Text="Sign in" FontSize="{DynamicResource Font23}" FontWeight="SemiBold" HorizontalAlignment="Center"/>
             <TextBlock x:Name="LoginHint" TextWrapping="Wrap" TextAlignment="Center" Margin="0,8,0,14" Foreground="{DynamicResource Muted}"/>
             <UniformGrid x:Name="SignInTiles" Rows="1" Margin="0,0,0,12" KeyboardNavigation.TabNavigation="Local">
               <Button x:Name="StudentTile" Content="Student" Margin="4" TabIndex="0" Click="StudentTileClick" AutomationProperties.Name="Student"/>
@@ -421,7 +421,7 @@
             <Style TargetType="TextBlock"><Setter Property="Foreground" Value="#152942"/></Style>
           </Border.Resources>
           <StackPanel>
-            <TextBlock x:Name="DnsApprovalTitle" Text="User Account Control" FontSize="17" FontWeight="SemiBold"/>
+            <TextBlock x:Name="DnsApprovalTitle" Text="User Account Control" FontSize="{DynamicResource Font17}" FontWeight="SemiBold"/>
             <TextBlock Text="Allow this DNS change on the simulated PC?" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,4"/>
             <TextBlock x:Name="PendingDnsSummary" TextWrapping="Wrap" Margin="0,0,0,4"/>
             <TextBlock Text="Use this lab PC’s local administrator account. This changes neither your sign-in nor your real computer."
