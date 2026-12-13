@@ -23,11 +23,15 @@
 7. **Router extended ACL transport & port matching (`RouterAcl` & `RouterConsole`):**
    - `permit|deny ip|tcp|udp <source> <destination> [eq <port|name>]` (supports `1–65535` and well-known IOS names such as `www`, `http`, `https`, `dns`, `smtp`, `pop3`, `ntp`, `snmp`, `syslog`, `smb`, `ldap`, `ssh`).
    - Backward-compatible `AclEntry` JSON (`WhenWritingNull` for `Transport` and `Port`), startup-config reload, and `show access-lists` IOS formatting.
-8. **Console commands (`LabShell`):**
+8. **Optional stateful firewall mode (`Device.StatefulFirewall`, #47):**
+   - When `StatefulFirewall == true` on a `Firewall` device, outbound permitted TCP/UDP flows automatically record a per-exchange 5-tuple session so established return traffic (`SYN, ACK`, `RST, ACK`, UDP reply) passes through the same firewall without a mirrored reverse rule. Default `null` preserves stateless behavior and byte-identical legacy saves.
+9. **Guided 1.1 Practice Lab (`TransportOsiLab`, id `transport-osi-01`):**
+   - Four-device topology (`PC01` → `RTR01` → stateful `FW01` → `SRV01`) contrasting `TimedOut` (router extended ACL blocking `TCP/80`) vs. `Refused` (`SRV01` Mail stopped on `TCP/25`), with 4 read-only graded objectives.
+10. **Console commands (`LabShell`):**
    - `netstat [-ano]` — lists active TCP/UDP listeners on the selected device.
    - `tnc <IP|device> -port <1-65535> [-udp]` (alias `test-netconnection`) — runs a TCP handshake or UDP exchange and prints the transport segments + L1–L7 OSI breakdown.
    - `osi <IP|device> [tcp|udp <port>]` — prints the read-only L1–L7 OSI walkthrough.
 
-## Planned next slices (1.1+)
-- WPF firewall workspace UI controls for `Transport` and `Port`, plus an interactive OSI layer inspector pane.
-- Deterministic retransmissions/timing (coordinated with #60) and stateful firewall tracking (#47).
+## Planned follow-ups (UI / 1.1+)
+- WPF firewall workspace UI controls for `Transport`, `Port`, and `StatefulFirewall`, plus an interactive OSI layer inspector pane.
+- Deterministic retransmissions/timing (coordinated with #60).

@@ -267,4 +267,77 @@ static class TransportOsiTests
         T(showAfterReload.Contains("10 permit tcp 10.10.1.0 0.0.0.255 host 10.20.1.10 eq 80"), showAfterReload);
         T(showAfterReload.Contains("20 permit udp any host 10.20.1.10 eq 53"), showAfterReload);
     }
+
+    public static void StatefulFirewallAllowsEstablishedReturnTrafficAndPersists()
+    {
+        var (lab, pc, fw, srv) = BuildRoutedFirewallLab();
+        // Outbound rule ONLY (no reverse rule): stateless fails on return path, stateful succeeds!
+        fw.Rules.Add(new FirewallRule("10.10.1.0/24", "10.20.1.10/32", null, true, TransportProtocol.Tcp, 80));
+        fw.Rules.Add(new FirewallRule("10.10.1.0/24", "10.20.1.10/32", null, true, TransportProtocol.Tcp, 443));
+
+        var transport = new TransportEngine(lab);
+        var stateless = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        T(!stateless.Success && stateless.Outcome == TransportOutcome.TimedOut, $"Stateless firewall should block return SYN-ACK: {stateless.Message}");
+
+        fw.StatefulFirewall = true;
+        var stateful = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        T(stateful.Success && stateful.Outcome == TransportOutcome.Established, $"Stateful firewall should allow established return traffic: {stateful.Message}");
+        T(stateful.Trace.Any(line => line.Contains("established return", StringComparison.OrdinalIgnoreCase)), string.Join("\n", stateful.Trace));
+
+        // Outbound TCP/443 permitted, no listener on SRV1 -> RST, ACK returns cleanly through stateful session -> Refused.
+        var refused = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        T(!refused.Success && refused.Outcome == TransportOutcome.Refused, $"Expected Refused via stateful RST return: {refused.Message}");
+
+        // Save/reopen preserves StatefulFirewall, and setting it on a non-firewall device is rejected.
+        var json = Persistence.Encode(lab);
+        var reopened = Persistence.Decode(json);
+        Eq(true, reopened.Find("FW1")!.StatefulFirewall);
+
+        pc.StatefulFirewall = true;
+        bool rejected = false;
+        try { Persistence.Decode(Persistence.Encode(lab)); }
+        catch (InvalidDataException) { rejected = true; }
+        T(rejected, "Expected Persistence.Decode to reject StatefulFirewall on a Computer.");
+    }
+
+    public static void TransportOsiGuidedLabWalkthroughAndGrading()
+    {
+        var lab = Exercises.Create(TransportOsiLab.Id);
+        var initial = Exercises.Grade(lab);
+        Eq(4, initial.Count);
+        T(initial[0].Pass, "DNS should pass initially.");
+        T(!initial[1].Pass, "HTTP should fail initially.");
+        T(!initial[2].Pass, "SMTP should fail initially.");
+        T(initial[3].Pass, "Least privilege should pass initially.");
+
+        // Step 1: Repair RTR01 LAN_IN ACL for TCP/80 and TCP/25.
+        var rtr = lab.Find("RTR01")!;
+        var cli = new RouterConsole(lab, rtr);
+        cli.Execute("enable");
+        cli.Execute("configure terminal");
+        cli.Execute("ip access-list extended LAN_IN");
+        cli.Execute("permit tcp 10.77.50.0 0.0.0.255 host 10.77.70.10 eq www");
+        cli.Execute("permit tcp 10.77.50.0 0.0.0.255 host 10.77.70.10 eq smtp");
+        cli.Execute("end");
+
+        var pc = lab.Find("PC01")!;
+        var transport = new TransportEngine(lab);
+        // TCP/80 now succeeds, while TCP/25 transitions from TimedOut to Refused because SRV01 Mail is off!
+        var smtpRefused = transport.ConnectTcp(pc, TransportOsiLab.ServerIp, 25);
+        Eq(TransportOutcome.Refused, smtpRefused.Outcome, $"Expected TCP/25 Refused before enabling Mail, got: {smtpRefused.Message}");
+
+        var mid = Exercises.Grade(lab);
+        Eq(3, mid.Count(g => g.Pass), "Expected 3/4 passing after router ACL repair.");
+
+        // Step 2: Enable Mail on SRV01 -> 4/4 pass and survive save/reopen.
+        lab.Find("SRV01")!.Server.Mail!.Enabled = true;
+        var done = Exercises.Grade(lab);
+        T(done.All(g => g.Pass), "Expected 4/4 passing after enabling Mail.");
+
+        var reopened = Persistence.Decode(Persistence.Encode(lab));
+        T(Exercises.Grade(reopened).All(g => g.Pass), "Expected 4/4 passing after save/reopen.");
+
+        var solved = Exercises.Create(TransportOsiLab.Id, solved: true);
+        T(Exercises.Grade(solved).All(g => g.Pass), "Expected solved factory to grade 4/4.");
+    }
 }

@@ -325,6 +325,7 @@ public sealed class TransportEngine(LabState lab)
         }
 
         // Step 1: Outbound segment (TCP SYN or UDP datagram).
+        var statefulSessions = new HashSet<(Guid FirewallId, TransportProtocol Protocol, string Source, int SourcePort, string Destination, int DestinationPort)>();
         string outFlags = protocol == TransportProtocol.Tcp ? "SYN" : "UDP";
         var synSeg = new TransportSegment("OUT", protocol, origin.ToString(), srcPort, destination.ToString(), port, outFlags,
             protocol == TransportProtocol.Tcp ? "Initiate TCP 3-way handshake" : $"Send UDP datagram ({service})");
@@ -332,7 +333,7 @@ public sealed class TransportEngine(LabState lab)
         trace.Add($"{source.Name}  {origin}:{srcPort} → {destination}:{port}  {protocol.ToString().ToUpperInvariant()} [{outFlags}] ({service})");
         steps.Add(new(PacketStage.Origin, source.Id, null, trace[^1]));
 
-        var outbound = net.Walk(source, origin, destination, traffic, trace, steps, learnArp, transport: outFilter);
+        var outbound = net.Walk(source, origin, destination, traffic, trace, steps, learnArp, transport: outFilter, statefulSessions: statefulSessions);
         if (outbound.node is null)
         {
             var msg = $"Timed out ({protocol.ToString().ToUpperInvariant()}/{port}): {outbound.error}";
@@ -367,7 +368,7 @@ public sealed class TransportEngine(LabState lab)
             trace.Add($"{responder.Name}: no {protocol.ToString().ToUpperInvariant()} service listening on port {port}; sending {rstFlags}");
             steps.Add(new(PacketStage.Reply, responder.Id, null, trace[^1]));
 
-            var rstBack = net.Walk(responder, outbound.target, outbound.origin, traffic, trace, steps, learnArp, transport: replyFilter);
+            var rstBack = net.Walk(responder, outbound.target, outbound.origin, traffic, trace, steps, learnArp, transport: replyFilter, statefulSessions: statefulSessions);
             if (rstBack.node != source)
             {
                 var msg = $"Timed out: {responder.Name} has no listener on {protocol.ToString().ToUpperInvariant()}/{port}, and the {rstFlags} reply could not return ({(string.IsNullOrEmpty(rstBack.error) ? "return path mismatch" : rstBack.error)}).";
@@ -419,7 +420,7 @@ public sealed class TransportEngine(LabState lab)
         trace.Add($"Reply [{replyFlags}]  {outbound.target}:{port} → {outbound.origin}:{srcPort}");
         steps.Add(new(PacketStage.Reply, responder.Id, null, $"{responder.Name} sends {replyFlags} to {outbound.origin}:{srcPort}."));
 
-        var inbound = net.Walk(responder, outbound.target, outbound.origin, traffic, trace, steps, learnArp, transport: replyFilter);
+        var inbound = net.Walk(responder, outbound.target, outbound.origin, traffic, trace, steps, learnArp, transport: replyFilter, statefulSessions: statefulSessions);
         if (inbound.node != source)
         {
             var reason = string.IsNullOrEmpty(inbound.error)

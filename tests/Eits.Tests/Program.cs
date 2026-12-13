@@ -40,6 +40,8 @@ var tests = new (string Name,Action Test)[] {
     ("OSI 7-layer breakdown pinpoints healthy, L4 refused and L1 offline states",TransportOsiTests.OsiSevenLayerBreakdownPinpointsFailureLayer),
     ("console commands netstat, tnc/test-netconnection and osi work offline",TransportOsiTests.ConsoleCommandsNetstatTncAndOsi),
     ("router extended ACLs match tcp/udp and eq port, format in IOS style, persist and reload",TransportOsiTests.RouterExtendedAclMatchesTcpUdpAndPort),
+    ("stateful firewall allows established return traffic without reverse rules and validates on load",TransportOsiTests.StatefulFirewallAllowsEstablishedReturnTrafficAndPersists),
+    ("Transport & OSI guided lab grades staged router ACL and service listener repairs and survives save/reopen",TransportOsiTests.TransportOsiGuidedLabWalkthroughAndGrading),
     ("a standard sign-in on a server cannot change DNS and the record list stays",StandardOnServerCannotChangeDns),
     ("a standard sign-in on a server cannot change directory objects and the user list stays",StandardOnServerCannotChangeDirectory),
     ("Dns Admins can change server DNS but not a PC adapter or users",DnsAdminsCanChangeDnsButNotUsers),

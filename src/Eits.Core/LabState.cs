@@ -67,6 +67,9 @@ public sealed class Device
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<int>? SnoopingVlans { get; set; }
     public List<FirewallRule> Rules { get; set; } = [];
+    /// <summary>Firewall only: when true, outbound permitted TCP/UDP flows automatically allow matching established return traffic; null means stateless.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? StatefulFirewall { get; set; }
     /// <summary>Router named IPv4 access lists; null when none are defined.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<AccessList>? AccessLists { get; set; }
