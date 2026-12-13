@@ -35,8 +35,10 @@ This procedure has **not** been run end to end on Windows. In particular, instal
    - the error text;
    - the installer's file name and SHA-256 (see [Install](install.md#install));
    - your Windows version (`winver`).
-4. **Uninstall**, using **Settings → Apps → Installed apps → Enterprise IT Simulator → Uninstall** or **Start → Enterprise IT Simulator → Uninstall**. Your labs and settings stay.
-5. **Check the app folder.** If `%LOCALAPPDATA%\Programs\EITS` still exists, that's a known limitation, not damage. An in-place upgrade doesn't remove files the older version shipped and the newer one doesn't. Uninstall then leaves those files and their folder behind.
+4. **Choose the safe path based on your install state:**
+   - **If you have a known, intact beta or previously verified install** (no interrupted upgrade, and its original `Uninstall.exe` is intact and verified): uninstall it using **only its verified original uninstaller** (**Settings → Apps → Installed apps → Enterprise IT Simulator → Uninstall** or **Start → Enterprise IT Simulator → Uninstall**). Your labs and settings stay. Then continue to step 5.
+   - **If the install is mixed, interrupted, or unknown** (for example, a previous upgrade stopped partway through, files were modified, or `Uninstall.exe` is missing, unreadable, or unverified): **do not run the uninstaller**, **do not overwrite `%LOCALAPPDATA%\Programs\EITS`**, and **do not delete the folder**. Stop here after completing steps 1–3 (your labs and `settings.json` are backed up) and report the issue or contact support with the details from step 3.
+5. **Check the app folder (after uninstalling a known intact install).** If `%LOCALAPPDATA%\Programs\EITS` still exists, that's expected when user files remain or when an older version shipped files the newer uninstaller didn't list.
    - Move any of your own `*.eits.json` out of it.
    - **Rename** the folder, for example to `EITS.old-2026-12-09`. Don't delete it with a recursive command such as `Remove-Item -Recurse`, `rd /s` or `rmdir /s`.
    - A renamed folder is harmless and can be checked later.
