@@ -8218,8 +8218,16 @@ static void DesktopTextSizeResources()
     T(used>50,"expected the desktop to use Text Size resources");
     foreach(var file in Directory.GetFiles(desktop,"*.cs"))
         T(!System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file),"FontSize\\s*=\\s*\\d"),Path.GetFileName(file)+" sets a fixed font size in code");
-    var main=File.ReadAllText(Path.Combine(desktop,"MainWindow.xaml"));
-    foreach(var item in new[]{"TextStandardItem","TextLargeItem","TextExtraLargeItem"})T(main.Contains($"x:Name=\"{item}\"",StringComparison.Ordinal),item);
+    var main=System.Xml.Linq.XDocument.Load(Path.Combine(desktop,"MainWindow.xaml"));
+    System.Xml.Linq.XNamespace wpf="http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    System.Xml.Linq.XNamespace xaml="http://schemas.microsoft.com/winfx/2006/xaml";
+    var appearance=main.Descendants(wpf+"MenuItem").Single(i=>(string?)i.Attribute(xaml+"Name")=="AppearanceMenu");
+    foreach(var name in new[]{"TextStandardItem","TextLargeItem","TextExtraLargeItem"})
+    {
+        var item=appearance.Elements(wpf+"MenuItem").SingleOrDefault(i=>(string?)i.Attribute(xaml+"Name")==name);
+        T(item!=null&&!(item.HasElements)&&(string?)item.Attribute("Click")=="TextSizeClick",
+          $"{name} must be selectable directly in Appearance; the menu style does not render nested popups");
+    }
     var app=File.ReadAllText(Path.Combine(desktop,"App.xaml"));
     T(app.Contains("x:Key=\"FontBase\"",StringComparison.Ordinal),"App.xaml has no FontBase default");
 }

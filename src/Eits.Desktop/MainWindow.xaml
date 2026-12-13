@@ -116,11 +116,9 @@
               <MenuItem x:Name="LightThemeItem" Header="_Light" IsCheckable="True" Click="AppearanceClick" AutomationProperties.Name="Light theme"/>
               <MenuItem x:Name="DarkThemeItem" Header="_Dark" IsCheckable="True" Click="AppearanceClick" AutomationProperties.Name="Dark theme"/>
               <Separator/>
-              <MenuItem x:Name="TextSizeMenu" Header="_Text Size" AutomationProperties.Name="Text Size">
-                <MenuItem x:Name="TextStandardItem" Header="_Standard" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Standard text size"/>
-                <MenuItem x:Name="TextLargeItem" Header="_Large" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Large text size"/>
-                <MenuItem x:Name="TextExtraLargeItem" Header="_Extra Large" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Extra Large text size"/>
-              </MenuItem>
+              <MenuItem x:Name="TextStandardItem" Header="Text size: _Standard" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Standard text size"/>
+              <MenuItem x:Name="TextLargeItem" Header="Text size: L_arge" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Large text size"/>
+              <MenuItem x:Name="TextExtraLargeItem" Header="Text size: _Extra Large" IsCheckable="True" Click="TextSizeClick" AutomationProperties.Name="Extra Large text size"/>
             </MenuItem>
             <MenuItem x:Name="ViewMenu" Header="_View">
               <MenuItem x:Name="RailMenuItem" Header="_Devices rail" InputGestureText="Ctrl+B" IsChecked="True" Click="RailToggleClick"/>

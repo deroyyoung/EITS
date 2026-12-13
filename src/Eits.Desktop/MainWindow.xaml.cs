@@ -1063,7 +1063,20 @@ public partial class MainWindow : Window
             var before=AppSettings.Load(settingsPath);
             if(before.TextSize!=AppTextSize.Standard||TextStandardItem.IsChecked!=true||FontSize!=AppTextSize.Body(AppTextSize.Standard))
                 throw new InvalidOperationException("Text size did not start on Standard.");
-            TextSizeClick(TextExtraLargeItem,new RoutedEventArgs());
+            void SelectVisibleSize(MenuItem item)
+            {
+                AppearanceMenu.IsSubmenuOpen=true;
+                Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ContextIdle);
+                if(AppearanceMenu.Template.FindName("PART_Popup",AppearanceMenu) is not System.Windows.Controls.Primitives.Popup {IsOpen:true}
+                    ||!item.IsVisible||!item.IsEnabled)
+                    throw new InvalidOperationException($"Text size option is not available in Appearance: {item.Header}.");
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                AppearanceMenu.IsSubmenuOpen=false;
+            }
+            SelectVisibleSize(TextLargeItem);
+            if(AppSettings.Load(settingsPath).TextSize!=AppTextSize.Large||!TextLargeItem.IsChecked||FontSize!=AppTextSize.Body(AppTextSize.Large))
+                throw new InvalidOperationException("Large text size did not apply from Appearance.");
+            SelectVisibleSize(TextExtraLargeItem);
             var large=AppSettings.Load(settingsPath);
             if(large.TextSize!=AppTextSize.ExtraLarge||large.Theme!=before.Theme||TextExtraLargeItem.IsChecked!=true||TextStandardItem.IsChecked)
                 throw new InvalidOperationException("Extra Large text was not saved separately from the theme.");
@@ -1080,6 +1093,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            AppearanceMenu.IsSubmenuOpen=false;
             ApplyTextSize(AppTextSize.Standard,persist:true);
         }
     }
