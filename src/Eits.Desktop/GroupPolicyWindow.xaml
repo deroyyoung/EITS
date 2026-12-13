@@ -8,14 +8,14 @@
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel Margin="0,0,0,16">
       <TextBlock Text="SERVER TOOLS  /  DIRECTORY" Style="{StaticResource Caption}"/>
-      <TextBlock Text="Group Policy Management" FontSize="27" FontWeight="SemiBold" Margin="0,5,0,4"/>
+      <TextBlock Text="Group Policy Management" FontSize="{DynamicResource Font27}" FontWeight="SemiBold" Margin="0,5,0,4"/>
       <TextBlock x:Name="DomainLabel" Foreground="{DynamicResource Accent}" TextWrapping="Wrap"/>
     </StackPanel>
     <TabControl Grid.Row="1">
       <TabItem Header="Policy links">
         <Grid Margin="12">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-          <TextBlock Text="OU-linked lab settings" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,8"/>
+          <TextBlock Text="OU-linked lab settings" FontSize="{DynamicResource Font18}" FontWeight="SemiBold" Margin="0,0,0,8"/>
           <ListBox Grid.Row="1" x:Name="PolicyList" SelectionChanged="PolicySelected"
                    AutomationProperties.Name="Organizational unit policy links" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.ItemTemplate><DataTemplate>
@@ -39,7 +39,7 @@
       <TabItem x:Name="EditorTab" Header="Mapped-drive editor">
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="12" MaxWidth="670" HorizontalAlignment="Stretch">
-            <TextBlock x:Name="EditorHeading" Text="Create drive mapping" FontSize="18" FontWeight="SemiBold" Margin="0,0,0,5"/>
+            <TextBlock x:Name="EditorHeading" Text="Create drive mapping" FontSize="{DynamicResource Font18}" FontWeight="SemiBold" Margin="0,0,0,5"/>
             <TextBlock Text="Link one drive-letter setting to an existing OU. This simulator does not edit Windows policy or mount real drives."
                        Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,0,0,12"/>
             <Label Target="{Binding ElementName=PolicyName}" Content="_Policy name" Foreground="{DynamicResource Text}" Padding="0,0,0,3"/>

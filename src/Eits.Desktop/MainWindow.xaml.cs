@@ -48,6 +48,9 @@ public partial class MainWindow : Window
     readonly Dictionary<Guid, Border> cards = [];
     readonly Dictionary<Guid,PcWindow.Session> pcSessions=[];
     const double CardW = 132, CardH = 65;
+    // Device cards keep their fixed size so saved layouts do not move; their labels grow with Text Size only
+    // as far as the card holds them (Large and Extra Large use the Large size) and trim with an ellipsis beyond that.
+    static double CardText(double designSize) => AppTextSize.Size(designSize, AppTextHost.Choice==AppTextSize.ExtraLarge?AppTextSize.Large:AppTextHost.Choice);
     sealed record MouseDrag(Device Device,Border Card,Point Down,double X,double Y);
     static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
     static readonly string[] AddressLabels = ["IPv4 address","IPv4 prefix or mask","IPv4 gateway (optional)","IPv6 address","IPv6 prefix","IPv6 gateway (optional)","DNS server (optional)"];
@@ -64,24 +67,27 @@ public partial class MainWindow : Window
             isolatedSettingsFolder=System.IO.Path.GetDirectoryName(settingsPath);
             Closed+=(_,_)=>CleanupIsolatedSettings();
         }
-        AppThemeHost.Apply(AppSettings.Load(settingsPath).Theme);
+        var startup=AppSettings.Load(settingsPath);
+        AppThemeHost.Apply(startup.Theme);
+        AppTextHost.Apply(startup.TextSize);
         InitializeComponent();
         SyncAppearanceChecks();
+        SyncTextSizeChecks();
         // CenterScreen centers 1440×900 and does not shrink it, so a smaller work area (or 125%/150%)
         // opens the window partly off-screen and clips the tour. Fit before the HWND is created.
         WindowScreen.Fit(this);
         foreach (var kind in Enum.GetValues<DeviceKind>())
         {
             string label = kind==DeviceKind.Server?"Windows Server":kind.ToString();
-            var row=new StackPanel {Orientation=Orientation.Horizontal};
+            var row=new DockPanel {LastChildFill=true};
             var icon=DeviceIcon(kind,18);
             icon.Margin=new Thickness(0,0,6,0);
             row.Children.Add(icon);
-            var name=new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center};
+            var name=new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
             paletteLabels.Add(name);
             row.Children.Add(name);
             var chip = new Button {
-                Content=row, HorizontalContentAlignment=HorizontalAlignment.Left,
+                Content=row, HorizontalContentAlignment=HorizontalAlignment.Stretch,
                 Margin=new Thickness(0,0,0,7),ToolTip=$"Click or drag to add a {kind}."
             };
             System.Windows.Automation.AutomationProperties.SetName(chip,label);
@@ -141,6 +147,28 @@ public partial class MainWindow : Window
         },showDialog:false);
         Say(normalized==AppTheme.Light?"Appearance set to Light.":"Appearance set to Dark.");
     }
+    void SyncTextSizeChecks()
+    {
+        TextStandardItem.IsChecked=AppTextHost.Choice==AppTextSize.Standard;
+        TextLargeItem.IsChecked=AppTextHost.Choice==AppTextSize.Large;
+        TextExtraLargeItem.IsChecked=AppTextHost.Choice==AppTextSize.ExtraLarge;
+    }
+    void TextSizeClick(object sender,RoutedEventArgs e)=>ApplyTextSize(
+        ReferenceEquals(sender,TextLargeItem)?AppTextSize.Large:ReferenceEquals(sender,TextExtraLargeItem)?AppTextSize.ExtraLarge:AppTextSize.Standard,persist:true);
+    void ApplyTextSize(string choice,bool persist)
+    {
+        var normalized=AppTextSize.Normalize(choice);
+        AppTextHost.Apply(normalized);
+        SyncTextSizeChecks();
+        Draw();
+        if(!persist)return;
+        Guard(()=>{
+            var settings=AppSettings.Load(settingsPath);
+            settings.TextSize=normalized;
+            settings.Save(settingsPath);
+        },showDialog:false);
+        Say($"Text size set to {normalized}.");
+    }
     Image DeviceIcon(DeviceKind kind,double size) => new()
     {
         Source=(ImageSource)FindResource($"DeviceIcon{kind}"), Width=size, Height=size,
@@ -198,15 +226,19 @@ public partial class MainWindow : Window
         UpdateLog();Titles();
     }
     int hintsRevealed;
+    /// <summary>The Practice lab brief as written, before command markup is rendered.</summary>
+    string BriefText="";
     void ResetLabBrief()
     {
         HintMode.SelectedIndex=0;hintsRevealed=0;
         var custom=lab.CustomExercise;
         HintMode.Visibility=custom is null?Visibility.Collapsed:Visibility.Visible;
         HintMode.IsEnabled=custom?.Hints.Count>0;
-        Brief.Text=custom is null?Exercises.Brief(lab.Exercise):
+        BriefText=custom is null?Exercises.Brief(lab.Exercise):
             $"{custom.Title}\n\n{custom.Ticket}\n\nPASS CRITERIA\n"+
             string.Join("\n",custom.Goals.Select(g=>"• "+LabBuilder.Describe(lab,g)));
+        // Built-in briefs mark commands like the tutorials do; a custom ticket is shown exactly as written.
+        Brief.Document=custom is null?StudyDocument.Build(BriefText,"LineReading"):StudyDocument.Plain(BriefText,"LineReading");
         RefreshHints();
     }
     void RefreshHints()
@@ -490,11 +522,11 @@ public partial class MainWindow : Window
             DockPanel.SetDock(icon,Dock.Right);
             row.Children.Add(icon);
             var labels=new StackPanel();
-            labels.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=10,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
-            labels.Children.Add(new TextBlock{Text=d.Name,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            labels.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=CardText(10),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
+            labels.Children.Add(new TextBlock{Text=d.Name,FontSize=CardText(16),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
             row.Children.Add(labels);
             stack.Children.Add(row);
-            stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=10,TextTrimming=TextTrimming.CharacterEllipsis});
+            stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=CardText(10),TextTrimming=TextTrimming.CharacterEllipsis});
             System.Windows.Automation.AutomationProperties.SetName(card,$"{d.Name}, {KindLabel(d.Kind)}, {(d.Online?"online":"offline")}");
             card.Child=stack; cards[d.Id]=card; Board.Children.Add(card); Place(d,card);
             card.MouseLeftButtonDown+=(_,e)=>{
@@ -1024,6 +1056,67 @@ public partial class MainWindow : Window
         foreach(var name in comboNames)SmokeDarkChoice((ComboBox)window.FindName(name));
     }
 
+    void SmokeServerPaletteCaption()
+    {
+        UpdateLayout();
+        var caption=paletteLabels.Single(l=>l.Text=="Windows Server");
+        if(DevicesPanelRail.Width!=RailWide || caption.Parent is not DockPanel row ||
+           caption.TextWrapping!=TextWrapping.Wrap || caption.ActualWidth<=0 || caption.ActualHeight<=0)
+            throw new InvalidOperationException("The Windows Server caption must wrap in the expanded Devices rail.");
+        var bounds=caption.TransformToAncestor(row).TransformBounds(new Rect(caption.RenderSize));
+        var text=new FormattedText(caption.Text,CultureInfo.CurrentUICulture,caption.FlowDirection,
+            new Typeface(caption.FontFamily,caption.FontStyle,caption.FontWeight,caption.FontStretch),
+            caption.FontSize,caption.Foreground,VisualTreeHelper.GetDpi(caption).PixelsPerDip);
+        if(bounds.Right>row.ActualWidth+0.5 ||
+           (text.Width>caption.ActualWidth+0.5 && caption.ActualHeight<text.Height*1.5))
+            throw new InvalidOperationException("The Windows Server caption was clipped in the Devices rail.");
+    }
+
+    void SmokeTextSize()
+    {
+        try
+        {
+            var before=AppSettings.Load(settingsPath);
+            if(before.TextSize!=AppTextSize.Standard||TextStandardItem.IsChecked!=true||FontSize!=AppTextSize.Body(AppTextSize.Standard))
+                throw new InvalidOperationException("Text size did not start on Standard.");
+            SmokeServerPaletteCaption();
+            void SelectVisibleSize(MenuItem item)
+            {
+                AppearanceMenu.IsSubmenuOpen=true;
+                Dispatcher.Invoke(()=>{},System.Windows.Threading.DispatcherPriority.ContextIdle);
+                if(AppearanceMenu.Template.FindName("PART_Popup",AppearanceMenu) is not System.Windows.Controls.Primitives.Popup {IsOpen:true}
+                    ||!item.IsVisible||!item.IsEnabled)
+                    throw new InvalidOperationException($"Text size option is not available in Appearance: {item.Header}.");
+                item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                AppearanceMenu.IsSubmenuOpen=false;
+            }
+            SelectVisibleSize(TextLargeItem);
+            if(AppSettings.Load(settingsPath).TextSize!=AppTextSize.Large||!TextLargeItem.IsChecked||FontSize!=AppTextSize.Body(AppTextSize.Large))
+                throw new InvalidOperationException("Large text size did not apply from Appearance.");
+            SmokeServerPaletteCaption();
+            SelectVisibleSize(TextExtraLargeItem);
+            SmokeServerPaletteCaption();
+            var large=AppSettings.Load(settingsPath);
+            if(large.TextSize!=AppTextSize.ExtraLarge||large.Theme!=before.Theme||TextExtraLargeItem.IsChecked!=true||TextStandardItem.IsChecked)
+                throw new InvalidOperationException("Extra Large text was not saved separately from the theme.");
+            if(FontSize!=AppTextSize.Body(AppTextSize.ExtraLarge)||(double)FindResource("Font22")!=AppTextSize.Size(22,AppTextSize.ExtraLarge))
+                throw new InvalidOperationException("Extra Large text did not reach the main window.");
+            var study=new StudyWindow(StudySection.Tutorials){Owner=this};
+            try
+            {
+                study.Show();
+                if(study.FontSize!=AppTextSize.Body(AppTextSize.ExtraLarge))
+                    throw new InvalidOperationException("A new window did not take the Extra Large text size.");
+            }
+            finally{study.Close();}
+        }
+        finally
+        {
+            AppearanceMenu.IsSubmenuOpen=false;
+            ApplyTextSize(AppTextSize.Standard,persist:true);
+        }
+    }
+
     void SmokeAppearance()
     {
         try
@@ -1066,7 +1159,7 @@ public partial class MainWindow : Window
         var startup=Exercises.Create(Exercises.StartupLab);
         if(lab.Devices.Count!=startup.Devices.Count||cards.Count!=startup.Devices.Count||lines.Count!=startup.Links.Count)throw new InvalidOperationException("Startup topology did not render.");
         if(Palette.Children.Count!=Enum.GetValues<DeviceKind>().Length ||
-           Palette.Children.OfType<Button>().Any(b=>b.Content is not StackPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
+           Palette.Children.OfType<Button>().Any(b=>b.Content is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
            cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
             throw new InvalidOperationException("Device icons did not load in both the palette and canvas.");
         Guard(()=>WebImageImporter.FromPng([0]),showDialog:false);
@@ -1077,6 +1170,7 @@ public partial class MainWindow : Window
            !Status.Text.Contains("the file was not changed",StringComparison.Ordinal))
             throw new InvalidOperationException("A future lab did not report the version and safe refusal.");
         SmokeAppearance();
+        SmokeTextSize();
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");
         Workbench.SelectedItem=ConsoleTab;
@@ -1160,7 +1254,7 @@ public partial class MainWindow : Window
         BranchOutageItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(lab.Exercise!=BranchOutage.Id || cards.Count!=9 || lines.Count!=9 ||
-           !Brief.Text.Contains("INC-1042",StringComparison.Ordinal) ||
+           !BriefText.Contains("INC-1042",StringComparison.Ordinal) ||
            !GradeOutput.Text.StartsWith("2 / 6 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("Branch outage did not open or show its expected initial grade.");
         savedRevision=lab.Revision;
@@ -1199,12 +1293,12 @@ public partial class MainWindow : Window
         Replace(previousLab,null);
         DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(lab.Exercise!=DnsOutage.First || path!=null || !Brief.Text.Contains("INC-1058",StringComparison.Ordinal) ||
+        if(lab.Exercise!=DnsOutage.First || path!=null || !BriefText.Contains("INC-1058",StringComparison.Ordinal) ||
            !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("DNS variant did not open as a fresh lab or show the expected grade.");
         DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(lab.Exercise!=DnsOutage.Alternate || path!=null || Brief.Text!=DnsOutage.Brief ||
+        if(lab.Exercise!=DnsOutage.Alternate || path!=null || BriefText!=DnsOutage.Brief ||
            !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("DNS replay did not open the alternate starter with the same ticket and grade.");
         var documentation=new StudyWindow(StudySection.Documentation);
@@ -1242,6 +1336,31 @@ public partial class MainWindow : Window
            ReadBuildIdentity("1.2.3+local")!=("1.2.3+local",null) ||
            ReadBuildIdentity(null)!=("Unknown",null))
             throw new InvalidOperationException("Help → About or its build identity is incorrect.");
+    }
+
+    (GridLength Canvas,GridLength Workbench)? regularWorkspaceRows;
+
+    void WorkspaceSizeChanged(object sender,SizeChangedEventArgs e)
+    {
+        // Keep room for the canvas beneath the wrapped toolbar on a short display.
+        // The workbench tabs and their scroll areas remain usable, and taller
+        // windows regain the learner's previous splitter allocation.
+        if(WorkbenchRow is null || CanvasRow is null || !e.HeightChanged) return;
+        if(e.NewSize.Height<500)
+        {
+            if(regularWorkspaceRows.HasValue) return;
+            regularWorkspaceRows=(CanvasRow.Height,WorkbenchRow.Height);
+            CanvasRow.Height=new GridLength(1,GridUnitType.Star);
+            WorkbenchRow.MinHeight=86;
+            WorkbenchRow.Height=new GridLength(0.26,GridUnitType.Star);
+        }
+        else if(regularWorkspaceRows is { } previous)
+        {
+            CanvasRow.Height=previous.Canvas;
+            WorkbenchRow.MinHeight=120;
+            WorkbenchRow.Height=previous.Workbench;
+            regularWorkspaceRows=null;
+        }
     }
 
     void SmokeNarrowCanvasToolbar()
@@ -1547,7 +1666,7 @@ public partial class MainWindow : Window
         }
         Click(ServicesLabItem);
         if(lab.Exercise!=Exercises.ServiceDesk || Workbench.SelectedItem!=LabTab ||
-           !Brief.Text.StartsWith("SERVICES 01",StringComparison.Ordinal) || cards.Count!=5 || lines.Count!=4)
+           !BriefText.StartsWith("SERVICES 01",StringComparison.Ordinal) || cards.Count!=5 || lines.Count!=4)
             throw new InvalidOperationException("Services toolbar button did not render the expected lab.");
         ExpectGrade(1);
         // Load known-good changes, leave the actual email delivery to the desktop UI.
@@ -1586,7 +1705,7 @@ public partial class MainWindow : Window
 
         Click(ConnectivityLabItem);
         if (lab.Exercise != Exercises.ClientConnectivity || Workbench.SelectedItem != LabTab ||
-            !Brief.Text.StartsWith("CONNECTIVITY 01",StringComparison.Ordinal) || cards.Count != 4 || lines.Count != 3)
+            !BriefText.StartsWith("CONNECTIVITY 01",StringComparison.Ordinal) || cards.Count != 4 || lines.Count != 3)
             throw new InvalidOperationException("The DNS/DHCP toolbar button did not open and render the expected lab.");
 
         ExpectGrade(0);

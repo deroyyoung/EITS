@@ -26,7 +26,8 @@ public static class AppTheme
         "Danger", "LinkUp", "LinkDown", "PacketFail",
         "DeviceRouter", "DeviceSwitch", "DeviceFirewall", "DeviceServer", "DeviceComputer", "DevicePrinter",
         "TicketComboSurface", "TicketComboText", "TicketComboSelected", "TicketComboDisabled",
-        "TraceComboSurface", "TraceComboText", "TraceComboSelected", "TraceComboAccent", "TraceComboPrompt"
+        "TraceComboSurface", "TraceComboText", "TraceComboSelected", "TraceComboAccent", "TraceComboPrompt",
+        "CommandSurface", "CommandText"
     ];
 
     /// <summary>Which system color each brush follows while Windows high contrast is on.</summary>
@@ -69,6 +70,8 @@ public static class AppTheme
             ["TraceComboText"] = "WindowText",
             ["TraceComboSelected"] = "Highlight",
             ["TraceComboAccent"] = "Highlight",
-            ["TraceComboPrompt"] = "WindowText"
+            ["TraceComboPrompt"] = "WindowText",
+            ["CommandSurface"] = "Window",
+            ["CommandText"] = "WindowText"
         };
 }

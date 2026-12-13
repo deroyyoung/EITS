@@ -38,6 +38,9 @@
   <SolidColorBrush x:Key="TraceComboSelected" Color="#2D4766"/>
   <SolidColorBrush x:Key="TraceComboAccent" Color="#76DCCE"/>
   <SolidColorBrush x:Key="TraceComboPrompt" Color="#B1C5DB"/>
+  <!-- Runnable commands sit on the same dark surface in both themes so they stand apart from prose. -->
+  <SolidColorBrush x:Key="CommandSurface" Color="#0E1624"/>
+  <SolidColorBrush x:Key="CommandText" Color="#F1F5FB"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.HighlightBrushKey}" Color="#2D4766"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.HighlightTextBrushKey}" Color="#E6EFFA"/>
   <SolidColorBrush x:Key="{x:Static SystemColors.InactiveSelectionHighlightBrushKey}" Color="#253C59"/>

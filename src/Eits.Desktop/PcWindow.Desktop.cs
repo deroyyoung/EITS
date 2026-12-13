@@ -249,7 +249,7 @@ public partial class PcWindow
         var save=new Button{Content="Save simulated file",Margin=new Thickness(10),HorizontalAlignment=HorizontalAlignment.Right};
         var panel=new DockPanel();DockPanel.SetDock(save,Dock.Bottom);panel.Children.Add(save);panel.Children.Add(edit);
         var viewer=new Window{Title=f.Name+" • Simulated text",Owner=this,ShowInTaskbar=false,Content=panel,
-            Width=435,Height=310,WindowStartupLocation=WindowStartupLocation.CenterOwner};
+            Width=AppTextHost.Size(435*12/14.0),Height=AppTextHost.Size(310*12/14.0),MinWidth=300,MinHeight=200,WindowStartupLocation=WindowStartupLocation.CenterOwner};
         save.Click+=(_,_)=>{try{Files.Write(f.Path,edit.Text);viewer.Close();DriveFeedback.Text="Saved in this simulated PC.";}
             catch(InvalidOperationException ex){viewer.Title=ex.Message;}};
         viewer.ShowDialog();

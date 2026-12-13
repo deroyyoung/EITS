@@ -11,6 +11,14 @@ var tests = new (string Name,Action Test)[] {
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
     ("First Steps does not credit a reply from 10.77.1.200 as the 10.77.1.20 ping",FirstStepsRejectsPrefixMatch),
     ("First Steps text in Tutorial 11 and the observer scorecard matches the lab, its exact results and save/reopen",FirstStepsMatchesTutorialText),
+    ("First Steps step 5 shows the ping command and its expected output on their own lines",FirstStepsCommandStandsApart),
+    ("Text Size has three saved choices, a larger Standard default, and stays separate from the theme",TextSizeSettings),
+    ("desktop font sizes all follow the shared Text Size resources",DesktopTextSizeResources),
+    ("runnable commands show the command word in capitals, keep arguments as typed, and still run",CommandDisplay),
+    ("console help lists one command per line under headings",ConsoleHelpReadable),
+    ("tutorial steps mark the commands they ask you to run",TutorialInlineCommands),
+    ("the Practice lab brief uses a reading line height that follows Text Size",ReadingLineHeight),
+    ("practice lab briefs show commands on their own lines, separate from expected output",BriefCommands),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("minimizing a workspace says how to bring it back, and only a running PC promises its session",WorkspaceMinimizeStatus),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
@@ -8167,6 +8175,152 @@ static void FirstSteps()
     Eq(4,done.Count(x=>x.Pass));
     var solved=Exercises.Create(FirstStepsLab.Id,solved:true);
     Eq(4,Exercises.Grade(solved).Count(x=>x.Pass));
+}
+
+static void TextSizeSettings()
+{
+    Eq(AppTextSize.Standard,AppTextSize.Normalize(null));Eq(AppTextSize.Standard,AppTextSize.Normalize("huge"));
+    Eq(AppTextSize.ExtraLarge,AppTextSize.Normalize("extralarge"));Eq(AppTextSize.Large,AppTextSize.Normalize(" LARGE "));
+    T(AppTextSize.Body(AppTextSize.Standard)>AppTextSize.DesignBody,"Standard must be larger than the old 12 DIP body");
+    T(AppTextSize.Body(AppTextSize.Standard)<AppTextSize.Body(AppTextSize.Large)&&AppTextSize.Body(AppTextSize.Large)<AppTextSize.Body(AppTextSize.ExtraLarge));
+    Eq(14.0,AppTextSize.Size(12,AppTextSize.Standard));Eq(18.0,AppTextSize.Size(12,AppTextSize.ExtraLarge));
+    // Surfaces designed for Standard (the User Guide) keep their sizes at Standard.
+    Eq(14.0,AppTextSize.FromStandard(14,AppTextSize.Standard));Eq(18.0,AppTextSize.FromStandard(14,AppTextSize.ExtraLarge));
+    var path=AppSettings.IsolatedSmokePath();
+    try
+    {
+        var fresh=AppSettings.Load(path);Eq(AppTextSize.Standard,fresh.TextSize);Eq(AppTheme.Dark,fresh.Theme);
+        fresh.TextSize=AppTextSize.ExtraLarge;fresh.Theme=AppTheme.Light;fresh.Save(path);
+        var back=AppSettings.Load(path);Eq(AppTextSize.ExtraLarge,back.TextSize);Eq(AppTheme.Light,back.Theme);
+        back.Theme=AppTheme.Dark;back.Save(path);Eq(AppTextSize.ExtraLarge,AppSettings.Load(path).TextSize);
+        File.WriteAllText(path,"{\"TextSize\":\"Gigantic\",\"Theme\":\"Light\"}");
+        var bad=AppSettings.Load(path);Eq(AppTextSize.Standard,bad.TextSize);Eq(AppTheme.Light,bad.Theme);
+    }
+    finally{Directory.Delete(Path.GetDirectoryName(path)!,true);}
+}
+
+static void DesktopTextSizeResources()
+{
+    var desktop=DesktopDir();
+    var keys=AppTextSize.DesignSizes.Select(n=>$"Font{n}").Append("FontBase").ToHashSet();
+    var used=0;
+    foreach(var file in Directory.GetFiles(desktop,"*.xaml",SearchOption.AllDirectories))
+    {
+        var text=File.ReadAllText(file);
+        foreach(System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text,"FontSize=\"([^\"]*)\""))
+        {
+            var value=m.Groups[1].Value;
+            var key=System.Text.RegularExpressions.Regex.Match(value,"^\\{DynamicResource (\\w+)\\}$");
+            T(key.Success&&keys.Contains(key.Groups[1].Value),$"{Path.GetFileName(file)} sets FontSize=\"{value}\" instead of a Text Size resource");
+            used++;
+        }
+    }
+    T(used>50,"expected the desktop to use Text Size resources");
+    foreach(var file in Directory.GetFiles(desktop,"*.cs"))
+        T(!System.Text.RegularExpressions.Regex.IsMatch(File.ReadAllText(file),"FontSize\\s*=\\s*\\d"),Path.GetFileName(file)+" sets a fixed font size in code");
+    var main=System.Xml.Linq.XDocument.Load(Path.Combine(desktop,"MainWindow.xaml"));
+    System.Xml.Linq.XNamespace wpf="http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+    System.Xml.Linq.XNamespace xaml="http://schemas.microsoft.com/winfx/2006/xaml";
+    var appearance=main.Descendants(wpf+"MenuItem").Single(i=>(string?)i.Attribute(xaml+"Name")=="AppearanceMenu");
+    foreach(var name in new[]{"TextStandardItem","TextLargeItem","TextExtraLargeItem"})
+    {
+        var item=appearance.Elements(wpf+"MenuItem").SingleOrDefault(i=>(string?)i.Attribute(xaml+"Name")==name);
+        T(item!=null&&!(item.HasElements)&&(string?)item.Attribute("Click")=="TextSizeClick",
+          $"{name} must be selectable directly in Appearance; the menu style does not render nested popups");
+    }
+    var app=File.ReadAllText(Path.Combine(desktop,"App.xaml"));
+    T(app.Contains("x:Key=\"FontBase\"",StringComparison.Ordinal),"App.xaml has no FontBase default");
+}
+
+static void CommandDisplay()
+{
+    Eq("PING 10.77.1.20",StudyText.DisplayCommand("ping 10.77.1.20"));
+    Eq("SIGNIN student Practice123!",StudyText.DisplayCommand("signin student Practice123!"));
+    Eq("IPCONFIG /all",StudyText.DisplayCommand("ipconfig /all"));
+    Eq("GET-ADUSER",StudyText.DisplayCommand("Get-ADUser"));
+    Eq(@"\\SRV01\Sales",StudyText.DisplayCommand(@"\\SRV01\Sales"));
+    var spans=StudyText.Spans("Run `ping 10.77.1.20` now");
+    Eq(3,spans.Count);T(spans[1].IsCommand);Eq("ping 10.77.1.20",spans[1].Text);
+    Eq(1,StudyText.Spans("a ` b").Count);
+    T(StudyText.IsStep("5. Click PC01."));T(!StudyText.IsStep("10.77.1.20 replied"));T(StudyText.IsExpected("   Expected: PASS"));
+    // The capitalised First Steps command still runs and still earns the ping objective.
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var pc2=lab.Add(DeviceKind.Computer,525,142);lab.Connect(pc2,lab.Find("SW01")!);pc2.Network.IPv4=FirstStepsLab.Pc2Ip;pc2.Network.Prefix4=24;
+    var shell=new LabShell(lab);
+    var output=shell.Run(lab.Find("PC01")!,StudyText.DisplayCommand("ping "+FirstStepsLab.Pc2Ip));
+    T(output.StartsWith("PASS",StringComparison.Ordinal),output);
+    Eq(4,Exercises.Grade(lab).Count(x=>x.Pass));
+    T(shell.Run(lab.Find("PC01")!,"IPCONFIG").Contains(FirstStepsLab.Pc1Ip,StringComparison.Ordinal));
+}
+
+static void TutorialInlineCommands()
+{
+    var steps=StudyCatalog.Search(StudySection.Tutorials,"").SelectMany(t=>StudyText.Lines(t.Body))
+        .Where(l=>l.Kind==StudyLineKind.Text&&StudyText.IsStep(l.Text)).Select(l=>l.Text).ToArray();
+    T(steps.Length>50,"expected tutorial steps");
+    // A step that says "run" or "Run" names its command in backticks right after it.
+    foreach(var step in steps)
+        foreach(System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(step,"\\b[Rr]un ([^`\\s][^ ]*)"))
+            T(m.Groups[1].Value is "the" or "it","unmarked command after run: "+step);
+    var commands=steps.SelectMany(StudyText.Spans).Where(s=>s.IsCommand).Select(s=>s.Text).ToArray();
+    T(commands.Contains("ipconfig /renew")&&commands.Contains("show ip interface brief")&&commands.Contains("gpresult /r"),string.Join(" | ",commands));
+    // Capitalised command words still run in the PC console.
+    var lab=Exercises.Create(FirstStepsLab.Id);
+    var output=new LabShell(lab).Run(lab.Find("PC01")!,StudyText.DisplayCommand("ipconfig /all"));
+    T(!output.Contains("Unknown",StringComparison.OrdinalIgnoreCase),output);
+}
+
+static void BriefCommands()
+{
+    var first=StudyText.Lines(Exercises.Brief(FirstStepsLab.Id));
+    var ping=first.ToList().FindIndex(l=>l.Kind==StudyLineKind.Command&&l.Text=="ping "+FirstStepsLab.Pc2Ip);
+    T(ping>0,"First Steps brief has no standalone ping command");
+    T(first.Skip(ping).Any(l=>l.Kind==StudyLineKind.Output&&l.Text.StartsWith("PASS",StringComparison.Ordinal)),"First Steps brief has no separate expected output");
+    T(first.All(l=>l.Kind!=StudyLineKind.Text||!l.Text.Contains("ping 10.77",StringComparison.Ordinal)),"a ping is still inside brief prose");
+    foreach(var id in new[]{Exercises.Office,Exercises.Routing,Exercises.ClientConnectivity,Exercises.ServiceDesk,BranchOutage.Id})
+        T(StudyText.Lines(Exercises.Brief(id)).Any(l=>l.Kind==StudyLineKind.Command),id+" brief has no standalone command");
+    var shown=StudyText.Plain(Exercises.Brief(Exercises.Office));
+    T(shown.Contains("net use \\\\SRV01\\Sales",StringComparison.Ordinal)&&!shown.Contains('`'),shown);
+    var desktop=DesktopDir();
+    T(File.ReadAllText(Path.Combine(desktop,"MainWindow.xaml")).Contains("<RichTextBox x:Name=\"Brief\" IsReadOnly=\"True\"",StringComparison.Ordinal),"Brief is not a read-only rich text box");
+}
+
+static void ReadingLineHeight()
+{
+    Eq(21.0,AppTextSize.ReadingLineHeight(AppTextSize.Standard));Eq(27.0,AppTextSize.ReadingLineHeight(AppTextSize.ExtraLarge));
+    var desktop=DesktopDir();
+    T(File.ReadAllText(Path.Combine(desktop,"MainWindow.xaml.cs")).Contains("StudyDocument.Build(BriefText,\"LineReading\")",StringComparison.Ordinal),"Brief has no reading line height");
+    T(File.ReadAllText(Path.Combine(desktop,"App.xaml")).Contains("x:Key=\"LineReading\"",StringComparison.Ordinal),"App.xaml has no LineReading default");
+    T(File.ReadAllText(Path.Combine(desktop,"AppTextHost.cs")).Contains("\"LineReading\"",StringComparison.Ordinal),"AppTextHost does not update LineReading");
+}
+
+static void ConsoleHelpReadable()
+{
+    var lines=LabShell.Help.Replace("\r\n","\n").Split('\n');
+    foreach(var heading in new[]{"NETWORK (CMD)","SIGN IN","SERVER ADMIN (selected server)","CLIENT ADMIN","FILES","OTHER"})
+        T(lines.Contains(heading),"help heading missing: "+heading);
+    T(lines.All(l=>l.Length<=96),"a help line is too long to read");
+    foreach(var command in new[]{"ipconfig /renew","signin-local <user> <password>","dhcp reserve <IPv4> <client>","snmpwalk -v2c","subnet <IPv4> <mask>","Get-WinEvent"})
+        T(LabShell.Help.Contains(command,StringComparison.Ordinal),"help lost: "+command);
+    T(LabShell.Help.Contains("passwords must be typed exactly",StringComparison.Ordinal));
+}
+
+static void FirstStepsCommandStandsApart()
+{
+    // In-app tutorial: the command and the expected output each sit on their own marked line, unchanged.
+    var topic=StudyCatalog.Search(StudySection.Tutorials,"beginner").Single();
+    var lines=StudyText.Lines(topic.Body);
+    var command=lines.Single(l=>l.Kind==StudyLineKind.Command);
+    Eq("ping 10.77.1.20",command.Text);
+    Eq("PASS  PC02 replied from 10.77.1.20.",lines.Single(l=>l.Kind==StudyLineKind.Output).Text);
+    T(lines.All(l=>l.Kind!=StudyLineKind.Text||!l.Text.Contains("ping 10.77.1.20",StringComparison.Ordinal)),"the ping command still runs into the step text");
+    T(StudyText.Plain(topic.Body).Contains("ping 10.77.1.20\nExpected:",StringComparison.Ordinal));
+    Eq(StudyLineKind.Text,StudyText.Lines("a `b` c")[0].Kind);
+    Eq(StudyLineKind.Text,StudyText.Lines("``")[0].Kind);
+    // Tutorial 11: the command is bold code on its own line, and the reply is a separate code block.
+    var tutorial=File.ReadAllText(RepoFile(Path.Combine("docs","tutorials","11-first-steps-lab.md"))).Replace("\r\n","\n");
+    T(tutorial.Contains("\n   **`ping 10.77.1.20`**\n",StringComparison.Ordinal),"Tutorial 11 step 6 command is not on its own line");
+    T(tutorial.Contains("   ```text\n   PASS  PC02 replied from 10.77.1.20.\n   ```\n",StringComparison.Ordinal),"Tutorial 11 step 6 output is not a separate block");
 }
 
 static void FirstStepsMatchesTutorialText()

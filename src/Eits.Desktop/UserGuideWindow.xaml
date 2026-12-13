@@ -24,7 +24,7 @@
   <Grid Margin="16">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
     <StackPanel>
-      <TextBlock Text="EITS User Guide" FontSize="22" FontWeight="SemiBold"/>
+      <TextBlock Text="EITS User Guide" FontSize="{DynamicResource Font22}" FontWeight="SemiBold"/>
       <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,9"
                  Text="Bundled with EITS and read offline. Links marked ↗ open in your browser only when you choose them; links marked (not in app) point to repository files that are not part of this guide."/>
     </StackPanel>
