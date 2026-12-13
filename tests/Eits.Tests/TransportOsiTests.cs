@@ -340,4 +340,144 @@ static class TransportOsiTests
         var solved = Exercises.Create(TransportOsiLab.Id, solved: true);
         T(Exercises.Grade(solved).All(g => g.Pass), "Expected solved factory to grade 4/4.");
     }
+
+    public static void PatOverloadSharesSingleOutsideIpAcrossMultipleInsidePcsAndReloads()
+    {
+        var lab = new LabState { Name = "PAT Overload Lab" };
+        var pc1 = lab.Add(DeviceKind.Computer, 60, 80);
+        pc1.Name = "PC1";
+        pc1.Network = new() { IPv4 = "10.10.1.10", Prefix4 = 24, Gateway4 = "10.10.1.1" };
+
+        var pc2 = lab.Add(DeviceKind.Computer, 60, 220);
+        pc2.Name = "PC2";
+        pc2.Network = new() { IPv4 = "10.10.1.20", Prefix4 = 24, Gateway4 = "10.10.1.1" };
+
+        var sw = lab.Add(DeviceKind.Switch, 200, 150);
+        var r1 = lab.Add(DeviceKind.Router, 360, 150);
+        r1.Name = "R1";
+
+        var srv = lab.Add(DeviceKind.Server, 540, 150);
+        srv.Name = "EXT_SRV";
+        // Notice: EXT_SRV has NO route back to private 10.10.1.0/24 — only connected 203.0.113.0/24!
+        srv.Network = new() { IPv4 = "203.0.113.10", Prefix4 = 24 };
+        srv.Server.WebHome = new WebPage("Public", "Outside server");
+        srv.Server.DnsEnabled = true;
+
+        lab.Connect(pc1, sw);
+        lab.Connect(pc2, sw);
+        var inside = lab.Connect(sw, r1);
+        inside.At(r1.Id).Network = new() { IPv4 = "10.10.1.1", Prefix4 = 24 };
+        var outside = lab.Connect(r1, srv);
+        outside.At(r1.Id).Network = new() { IPv4 = "203.0.113.1", Prefix4 = 24 };
+
+        var transport = new TransportEngine(lab);
+        // Without PAT, EXT_SRV cannot route replies back to 10.10.1.10 -> TimedOut on return path.
+        var beforePat = transport.ConnectTcp(pc1, "203.0.113.10", 80);
+        T(!beforePat.Success && beforePat.Outcome == TransportOutcome.TimedOut, beforePat.Message);
+
+        // Configure PAT overload via Cisco-style CLI.
+        var cli = new RouterConsole(lab, r1);
+        cli.Execute("enable");
+        cli.Execute("configure terminal");
+        cli.Execute("ip access-list extended NAT_LAN");
+        cli.Execute("permit ip 10.10.1.0 0.0.0.255 any");
+        cli.Execute("exit");
+        cli.Execute("interface Gi0/0");
+        cli.Execute("ip nat inside");
+        cli.Execute("interface Gi0/1");
+        cli.Execute("ip nat outside");
+        cli.Execute("exit");
+        var patReply = cli.Execute("ip nat inside source list NAT_LAN interface Gi0/1 overload");
+        T(patReply.Succeeded && patReply.Text.Contains("PAT overload set"), patReply.Text);
+        cli.Execute("end");
+        cli.Execute("copy running-config startup-config");
+
+        // Both PC1 and PC2 share 203.0.113.1 via distinct translated ports.
+        var http1 = transport.ConnectTcp(pc1, "203.0.113.10", 80, learnArp: true);
+        var http2 = transport.ConnectTcp(pc2, "203.0.113.10", 80, learnArp: true);
+        var dns1 = transport.SendUdp(pc1, "203.0.113.10", 53, learnArp: true);
+
+        T(http1.Success && http1.Outcome == TransportOutcome.Established, $"PC1 PAT TCP/80 failed: {http1.Message}");
+        T(http2.Success && http2.Outcome == TransportOutcome.Established, $"PC2 PAT TCP/80 failed: {http2.Message}");
+        T(dns1.Success && dns1.Outcome == TransportOutcome.Delivered, $"PC1 PAT UDP/53 failed: {dns1.Message}");
+        T(http1.Trace.Any(l => l.Contains("PAT inside source 10.10.1.10:") && l.Contains("203.0.113.1:")), string.Join("\n", http1.Trace));
+        T(http1.Trace.Any(l => l.Contains("PAT outside destination 203.0.113.1:") && l.Contains("10.10.1.10:")), string.Join("\n", http1.Trace));
+        T(Nat.PatPort(System.Net.IPAddress.Parse("10.10.1.10"), http1.SourcePort, TransportProtocol.Tcp) !=
+          Nat.PatPort(System.Net.IPAddress.Parse("10.10.1.20"), http2.SourcePort, TransportProtocol.Tcp),
+          "Distinct inside PCs should receive distinct translated PAT ports.");
+
+        var showNat = cli.Execute("show ip nat translations").Text;
+        T(showNat.Contains("PAT overload: list NAT_LAN"), showNat);
+        var showRun = cli.Execute("show running-config").Text;
+        T(showRun.Contains("ip nat inside source list NAT_LAN interface Gi0/1 overload"), showRun);
+
+        // Save, reopen, and reload preserve PAT overload.
+        var reopened = Persistence.Decode(Persistence.Encode(lab));
+        var r1Re = reopened.Find("R1")!;
+        var cli2 = new RouterConsole(reopened, r1Re);
+        cli2.Execute("enable");
+        cli2.Execute("reload confirm");
+        T(r1Re.NatOverload is { AccessList: "NAT_LAN", OutsideInterface: "Gi0/1" }, "PAT overload lost on reload.");
+    }
+
+    public static void AsymmetricRoutingThroughTwoStatefulFirewallsDropsReturnTraffic()
+    {
+        var lab = new LabState { Name = "Asymmetric Stateful Lab" };
+        var pc = lab.Add(DeviceKind.Computer, 60, 160);
+        pc.Name = "PC1";
+        pc.Network = new() { IPv4 = "10.10.1.10", Prefix4 = 24, Gateway4 = "10.10.1.1" };
+
+        var r1 = lab.Add(DeviceKind.Router, 200, 160);
+        r1.Name = "R1";
+        var fw1 = lab.Add(DeviceKind.Firewall, 360, 80);
+        fw1.Name = "FW1";
+        fw1.StatefulFirewall = true;
+        fw1.Rules.Add(new FirewallRule("10.10.1.0/24", "10.20.1.10/32", null, true, TransportProtocol.Tcp, 80));
+
+        var fw2 = lab.Add(DeviceKind.Firewall, 360, 240);
+        fw2.Name = "FW2";
+        fw2.StatefulFirewall = true;
+        fw2.Rules.Add(new FirewallRule("10.10.1.0/24", "10.20.1.10/32", null, true, TransportProtocol.Tcp, 80));
+
+        var r2 = lab.Add(DeviceKind.Router, 520, 160);
+        r2.Name = "R2";
+        var srv = lab.Add(DeviceKind.Server, 660, 160);
+        srv.Name = "SRV1";
+        srv.Network = new() { IPv4 = "10.20.1.10", Prefix4 = 24, Gateway4 = "10.20.1.1" };
+        srv.Server.WebHome = new WebPage("App", "Stateful test");
+
+        lab.Connect(pc, r1).At(r1.Id).Network = new() { IPv4 = "10.10.1.1", Prefix4 = 24 };
+        var c1 = lab.Connect(r1, fw1);
+        c1.At(r1.Id).Network = new() { IPv4 = "10.0.1.1", Prefix4 = 30 };
+        c1.At(fw1.Id).Network = new() { IPv4 = "10.0.1.2", Prefix4 = 30 };
+        var c2 = lab.Connect(fw1, r2);
+        c2.At(fw1.Id).Network = new() { IPv4 = "10.0.2.1", Prefix4 = 30 };
+        c2.At(r2.Id).Network = new() { IPv4 = "10.0.2.2", Prefix4 = 30 };
+
+        var c3 = lab.Connect(r1, fw2);
+        c3.At(r1.Id).Network = new() { IPv4 = "10.0.3.1", Prefix4 = 30 };
+        c3.At(fw2.Id).Network = new() { IPv4 = "10.0.3.2", Prefix4 = 30 };
+        var c4 = lab.Connect(fw2, r2);
+        c4.At(fw2.Id).Network = new() { IPv4 = "10.0.4.1", Prefix4 = 30 };
+        c4.At(r2.Id).Network = new() { IPv4 = "10.0.4.2", Prefix4 = 30 };
+        lab.Connect(r2, srv).At(r2.Id).Network = new() { IPv4 = "10.20.1.1", Prefix4 = 24 };
+
+        // Outbound goes through FW1; return goes through FW2 (asymmetric!).
+        r1.Routes.Add(new("10.20.1.0/24", "10.0.1.2"));
+        fw1.Routes.Add(new("10.20.1.0/24", "10.0.2.2"));
+        fw1.Routes.Add(new("10.10.1.0/24", "10.0.1.1"));
+        fw2.Routes.Add(new("10.20.1.0/24", "10.0.4.2"));
+        fw2.Routes.Add(new("10.10.1.0/24", "10.0.3.1"));
+        r2.Routes.Add(new("10.10.1.0/24", "10.0.4.1"));
+
+        var transport = new TransportEngine(lab);
+        var asym = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        T(!asym.Success && asym.Outcome == TransportOutcome.TimedOut && asym.Message.Contains("FW2 blocked"), asym.Message);
+
+        // Fix return path on R2 to route back symmetrically through FW1 -> succeeds!
+        r2.Routes.Clear();
+        r2.Routes.Add(new("10.10.1.0/24", "10.0.2.1"));
+        var sym = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        T(sym.Success && sym.Outcome == TransportOutcome.Established, sym.Message);
+    }
 }

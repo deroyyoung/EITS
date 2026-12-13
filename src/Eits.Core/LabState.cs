@@ -60,6 +60,9 @@ public sealed class Device
     /// <summary>Router static 1:1 NAT entries (ip nat inside source static); null when none.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<NatStatic>? NatStatics { get; set; }
+    /// <summary>Router PAT / NAT overload (ip nat inside source list &lt;acl&gt; interface &lt;port&gt; overload); null when none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public NatOverload? NatOverload { get; set; }
     /// <summary>Switch global <c>ip dhcp snooping</c>: true when on; null when off.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? DhcpSnooping { get; set; }

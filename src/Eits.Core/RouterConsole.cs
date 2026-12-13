@@ -424,6 +424,22 @@ public sealed class RouterConsole
         lab.Log(router.Name,$"{b.Alias}: {(next is null?"no NAT role":$"NAT {side}")}.");
         return next is null?"NAT role removed.":$"{b.Alias} is a NAT {side} interface.";
     }
+    string NatOverload(string aclName,string ifaceAlias,bool remove)
+    {
+        if(!RouterAcl.ValidName(aclName))throw new InvalidOperationException("Use a valid access list name (1–32 letters, digits, _ or -).");
+        var binding=FindPort(ifaceAlias);
+        if(remove)
+        {
+            if(router.NatOverload is not { } cur || !cur.AccessList.Equals(aclName,StringComparison.OrdinalIgnoreCase) || !cur.OutsideInterface.Equals(binding.Alias,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("No matching PAT overload entry.");
+            router.NatOverload=null;
+            lab.Log(router.Name,$"Removed PAT overload list {cur.AccessList} interface {cur.OutsideInterface}.");
+            return "PAT overload removed.";
+        }
+        router.NatOverload=new NatOverload(aclName,binding.Alias);
+        lab.Log(router.Name,$"PAT overload list {aclName} interface {binding.Alias}.");
+        return $"PAT overload set (list {aclName} → {binding.Alias}). Mark interfaces with ip nat inside and ip nat outside.";
+    }
     string ShowNat()
     {
         var entries=router.NatStatics??[];
@@ -435,6 +451,8 @@ public sealed class RouterConsole
             lines.Add($"{"Pro",-5}{"Inside global",-18}{"Inside local",-18}{"Outside local",-18}Outside global");
             lines.AddRange(entries.Select(n=>$"{"---",-5}{n.Global,-18}{n.Local,-18}{"---",-18}---"));
         }
+        if(router.NatOverload is { } ov)
+            lines.Add($"PAT overload: list {ov.AccessList} → interface {ov.OutsideInterface}");
         lines.Add($"Inside interfaces: {Sides(NatRole.Inside)}");
         lines.Add($"Outside interfaces: {Sides(NatRole.Outside)}");
         return string.Join("\n",lines);
@@ -884,6 +902,8 @@ public sealed class RouterConsole
                 case ["show","ip","nat","translations"] when mode is Mode.User or Mode.Privileged: result=ShowNat();break;
                 case ["ip","nat","inside","source","static",var local,var global] when mode==Mode.Configuration: result=NatStatic(local,global,false);break;
                 case ["no","ip","nat","inside","source","static",var local,var global] when mode==Mode.Configuration: result=NatStatic(local,global,true);break;
+                case ["ip","nat","inside","source","list",_,"interface",_,"overload"] when mode==Mode.Configuration: result=NatOverload(raw[5],raw[7],false);break;
+                case ["no","ip","nat","inside","source","list",_,"interface",_,"overload"] when mode==Mode.Configuration: result=NatOverload(raw[6],raw[8],true);break;
                 case ["ip","nat",var side] when mode==Mode.Interface: result=NatSide(selected!,side,false);break;
                 case ["no","ip","nat",var side] when mode==Mode.Interface: result=NatSide(selected!,side,true);break;
                 case ["ip","route",var dest,var netmask,var next] when mode==Mode.Configuration: result=Route(dest,netmask,next,false);break;

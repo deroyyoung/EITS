@@ -1,5 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Eits.Core;
 
@@ -7,14 +9,16 @@ namespace Eits.Core;
 public enum NatRole { Inside, Outside }
 /// <summary>A static 1:1 mapping: the inside host's address <see cref="Local"/> appears outside as <see cref="Global"/>.</summary>
 public sealed record NatStatic(string Local, string Global);
+/// <summary>PAT / NAT overload configuration: inside sources permitted by <see cref="AccessList"/> share <see cref="OutsideInterface"/>'s IPv4 via translated ports.</summary>
+public sealed record NatOverload(string AccessList, string OutsideInterface);
+/// <summary>Per-exchange simulated PAT translation recorded while a TCP/UDP flow crosses a router.</summary>
+public sealed record PatSession(Guid RouterId, TransportProtocol Protocol, string InsideLocal, int InsidePort, string InsideGlobal, int GlobalPort);
 
 /// <summary>
-/// Lab-only static 1:1 NAT for IPv4 (Basic NAT, RFC 2663 §4.1.1 and RFC 3022 §2.1). A packet that enters an inside
-/// interface and leaves an outside interface has its source address translated from Local to Global after routing; a
-/// packet that enters an outside interface addressed to Global has its destination translated to Local before routing,
-/// so replies and outside-initiated traffic reach the inside host. The router also answers ARP for a Global address
-/// that lies in an outside interface's subnet, as IOS does for static entries. Mappings are configuration, so there is
-/// no translation table to age, no port translation (PAT), and nothing changes when a check or grader sends traffic.
+/// Lab-only static 1:1 NAT and PAT (NAT overload) for IPv4 (RFC 2663 §4.1.1 and RFC 3022 §2.1).
+/// Static 1:1 translates addresses in both directions and answers ARP for static globals in the outside subnet.
+/// PAT overload translates inside TCP/UDP source IP:port to the outside interface IP with a deterministic port and
+/// reverses the translation on the return path.
 /// </summary>
 public static class Nat
 {
@@ -28,6 +32,8 @@ public static class Nat
         statics.Select(s => s.Local).Distinct().Count() == statics.Count && statics.Select(s => s.Global).Distinct().Count() == statics.Count &&
         !statics.Any(s => statics.Any(o => o.Local == s.Global));
     internal static bool ValidRole(NatRole? role) => role is null || Enum.IsDefined(role.Value);
+    internal static bool ValidOverload(NatOverload? overload) => overload is null ||
+        RouterAcl.ValidName(overload.AccessList) && !string.IsNullOrWhiteSpace(overload.OutsideInterface) && overload.OutsideInterface.Length <= 32;
 
     /// <summary>The NAT role of a router interface (a port or VLAN subinterface), or null.</summary>
     public static NatRole? Role(NetworkEngine.Interface iface)
@@ -50,4 +56,21 @@ public static class Nat
         iface.Device.NatStatics?.Any(s => s.Global == address.ToString()) == true &&
         IpMath.Parse(iface.Address.IPv4, out var own) && own.AddressFamily == AddressFamily.InterNetwork &&
         !own.Equals(address) && IpMath.Matches(address, own, iface.Address.Prefix4);
+
+    /// <summary>Checks whether <paramref name="origin"/> is permitted by the named ACL for PAT overload.</summary>
+    internal static bool OverloadMatches(Device router, string aclName, IPAddress origin)
+    {
+        if (origin.AddressFamily != AddressFamily.InterNetwork) return false;
+        if (RouterAcl.Find(router, aclName) is not { Entries.Count: > 0 } list) return false;
+        var hit = list.Entries.FirstOrDefault(e =>
+            IpMath.Cidr(e.Source, out var net, out var bits) && IpMath.Matches(origin, net, bits));
+        return hit?.Permit == true;
+    }
+
+    /// <summary>Deterministic translated outside port (10000–65535) for a PAT flow.</summary>
+    public static int PatPort(IPAddress insideIp, int insidePort, TransportProtocol protocol)
+    {
+        var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"pat|{insideIp}|{insidePort}|{protocol}"));
+        return 10000 + (((hash[0] << 8) | hash[1]) % 55536);
+    }
 }
