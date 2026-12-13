@@ -42,9 +42,11 @@ public static class Exercises
             2. Create Sales OU, user sales1 in Sales, and SalesStaff group. Add sales1 to it.
             3. Create DHCP scope 10.77.10.100–10.77.10.119 /24, no gateway, DNS 10.77.10.10.
             4. Renew PC01's lease, join corp.test, and sign in as sales1.
-            5. Link SalesDrive to Sales, key DriveMap, value S. Verify with gpresult.
+            5. Link SalesDrive to Sales, key DriveMap, value S. Verify on PC01 with:
+            `gpresult /r`
             6. Create Sales share. Allow SalesStaff Read on both the Share and NTFS ACLs.
-            7. From PC01, net use \\SRV01\Sales and run Grade.
+            7. From PC01, map the share, then click Grade:
+            `net use \\SRV01\Sales`
             Use any made-up lab password of at least six characters.
             """,
         Routing => """
@@ -55,22 +57,29 @@ public static class Exercises
             1. Restore the disabled cable between RTR01 and SW02.
             2. Set PC01's IPv4 gateway to 10.77.10.1 and its IPv6 gateway to 2001:db8:10::1.
             3. Set SRV01's IPv4 gateway to 10.77.20.1 and its IPv6 gateway to 2001:db8:20::1.
-            4. From PC01, ping 10.77.20.10 and 2001:db8:20::10. Read the packet path, then grade.
+            4. From PC01, run both pings, then read the packet path and grade:
+            `ping 10.77.20.10`
+            `ping 2001:db8:20::10`
             """,
         ClientConnectivity => $"""
             CONNECTIVITY 01  //  Restore IP addressing and DNS
             PC01, SRV01 and PRN01 are on the same switch. PRN01 uses {ClientServiceIp}/24.
-            1. Select PC01. Inspect its configuration with ipconfig /all, then use ipconfig /renew.
-            2. Ping {ClientServiceIp}. If that works, use nslookup {ClientServiceName} to test DNS separately.
+            1. Select PC01. Inspect its configuration, then renew its lease:
+            `ipconfig /all`
+            `ipconfig /renew`
+            2. Ping the printer. If that works, test DNS separately:
+            `ping {ClientServiceIp}`
+            `nslookup {ClientServiceName}`
             3. SRV01 hosts DHCP and DNS at {ClientServerIp}. Check the DNS address advertised by DHCP.
                Keep the pool {ClientPoolStart}–{ClientPoolEnd} /24. This LAN has no default gateway.
-               In the Console, use dhcp scope <start> <end> <prefix> - <dns> on SRV01, or use Server tools.
+               In the Console, use `dhcp scope <start> <end> <prefix> - <dns>` on SRV01, or use Server tools.
             4. Renew PC01 again, retest the name, and click Grade for separate lease, IP and DNS checks.
             """,
         ServiceDesk => $"""
             SERVICES 01  //  Bring a help desk online
             PC01 (Alice) and PC02 (Bob) are on one side of FW01. SRV01 hosts lab DNS and mail at {ServiceDeskServerIp} on the other. Addresses, routes and both mailboxes are already configured.
-            1. From PC01's Terminal, run nslookup {ServiceDeskHost}. If it fails, look at FW01's rules for Dns.
+            1. From PC01's Terminal, run this. If it fails, look at FW01's rules for Dns.
+            `nslookup {ServiceDeskHost}`
             2. On SRV01, publish an HTTP home page. From PC01's Web Browser, open http://{ServiceDeskHost}/. If DNS works but the page fails, check Http separately.
             3. In PC01's Email app, use {ServiceDeskHost} as the mail server. Send bob@corp.test a message titled {ServiceDeskMailSubject}. If delivery fails, check Smtp.
             4. On PC02, use the same mail server and Refresh inbox. If sending worked but the inbox won't refresh, check Pop3.

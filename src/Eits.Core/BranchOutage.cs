@@ -19,7 +19,9 @@ public static class BranchOutage
         Existing edge permissions and static routes should stay in place.
 
         INVESTIGATE
-        Compare PC01 and working PC02. Capture evidence before changing anything. Try ipconfig /all and ipconfig /renew.
+        Compare PC01 and working PC02. Capture evidence before changing anything. On PC01, try:
+        `ipconfig /all`
+        `ipconfig /renew`
         When PC01 gets a lease, compare access to the portal by IP and by name. Use the router CLI route display or packet trace if you need to verify the path.
         Retest PC02 and prove that PC03 still cannot reach the portal. Use Grade to verify recovery.
         Handoff: record impact, two root causes, what you changed, and the before/after checks. Save a separate copy of the repaired lab.

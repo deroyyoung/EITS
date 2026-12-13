@@ -18,6 +18,7 @@ var tests = new (string Name,Action Test)[] {
     ("console help lists one command per line under headings",ConsoleHelpReadable),
     ("tutorial steps mark the commands they ask you to run",TutorialInlineCommands),
     ("the Practice lab brief uses a reading line height that follows Text Size",ReadingLineHeight),
+    ("practice lab briefs show commands on their own lines, separate from expected output",BriefCommands),
     ("first launch opens First Steps and Routing stays the next suggested lab",FirstLaunchLab),
     ("minimizing a workspace says how to bring it back, and only a running PC promises its session",WorkspaceMinimizeStatus),
     ("first-run tour script and settings are safe and complete",FirstRunTourSettings),
@@ -8261,11 +8262,26 @@ static void TutorialInlineCommands()
     T(!output.Contains("Unknown",StringComparison.OrdinalIgnoreCase),output);
 }
 
+static void BriefCommands()
+{
+    var first=StudyText.Lines(Exercises.Brief(FirstStepsLab.Id));
+    var ping=first.ToList().FindIndex(l=>l.Kind==StudyLineKind.Command&&l.Text=="ping "+FirstStepsLab.Pc2Ip);
+    T(ping>0,"First Steps brief has no standalone ping command");
+    T(first.Skip(ping).Any(l=>l.Kind==StudyLineKind.Output&&l.Text.StartsWith("PASS",StringComparison.Ordinal)),"First Steps brief has no separate expected output");
+    T(first.All(l=>l.Kind!=StudyLineKind.Text||!l.Text.Contains("ping 10.77",StringComparison.Ordinal)),"a ping is still inside brief prose");
+    foreach(var id in new[]{Exercises.Office,Exercises.Routing,Exercises.ClientConnectivity,Exercises.ServiceDesk,BranchOutage.Id})
+        T(StudyText.Lines(Exercises.Brief(id)).Any(l=>l.Kind==StudyLineKind.Command),id+" brief has no standalone command");
+    var shown=StudyText.Plain(Exercises.Brief(Exercises.Office));
+    T(shown.Contains("net use \\\\SRV01\\Sales",StringComparison.Ordinal)&&!shown.Contains('`'),shown);
+    var desktop=DesktopDir();
+    T(File.ReadAllText(Path.Combine(desktop,"MainWindow.xaml")).Contains("<RichTextBox x:Name=\"Brief\" IsReadOnly=\"True\"",StringComparison.Ordinal),"Brief is not a read-only rich text box");
+}
+
 static void ReadingLineHeight()
 {
     Eq(21.0,AppTextSize.ReadingLineHeight(AppTextSize.Standard));Eq(27.0,AppTextSize.ReadingLineHeight(AppTextSize.ExtraLarge));
     var desktop=DesktopDir();
-    T(File.ReadAllText(Path.Combine(desktop,"MainWindow.xaml")).Contains("TextBlock.LineHeight=\"{DynamicResource LineReading}\"",StringComparison.Ordinal),"Brief has no reading line height");
+    T(File.ReadAllText(Path.Combine(desktop,"MainWindow.xaml.cs")).Contains("StudyDocument.Build(BriefText,\"LineReading\")",StringComparison.Ordinal),"Brief has no reading line height");
     T(File.ReadAllText(Path.Combine(desktop,"App.xaml")).Contains("x:Key=\"LineReading\"",StringComparison.Ordinal),"App.xaml has no LineReading default");
     T(File.ReadAllText(Path.Combine(desktop,"AppTextHost.cs")).Contains("\"LineReading\"",StringComparison.Ordinal),"AppTextHost does not update LineReading");
 }

@@ -226,15 +226,19 @@ public partial class MainWindow : Window
         UpdateLog();Titles();
     }
     int hintsRevealed;
+    /// <summary>The Practice lab brief as written, before command markup is rendered.</summary>
+    string BriefText="";
     void ResetLabBrief()
     {
         HintMode.SelectedIndex=0;hintsRevealed=0;
         var custom=lab.CustomExercise;
         HintMode.Visibility=custom is null?Visibility.Collapsed:Visibility.Visible;
         HintMode.IsEnabled=custom?.Hints.Count>0;
-        Brief.Text=custom is null?Exercises.Brief(lab.Exercise):
+        BriefText=custom is null?Exercises.Brief(lab.Exercise):
             $"{custom.Title}\n\n{custom.Ticket}\n\nPASS CRITERIA\n"+
             string.Join("\n",custom.Goals.Select(g=>"• "+LabBuilder.Describe(lab,g)));
+        // Built-in briefs mark commands like the tutorials do; a custom ticket is shown exactly as written.
+        Brief.Document=custom is null?StudyDocument.Build(BriefText,"LineReading"):StudyDocument.Plain(BriefText,"LineReading");
         RefreshHints();
     }
     void RefreshHints()
@@ -1217,7 +1221,7 @@ public partial class MainWindow : Window
         BranchOutageItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(lab.Exercise!=BranchOutage.Id || cards.Count!=9 || lines.Count!=9 ||
-           !Brief.Text.Contains("INC-1042",StringComparison.Ordinal) ||
+           !BriefText.Contains("INC-1042",StringComparison.Ordinal) ||
            !GradeOutput.Text.StartsWith("2 / 6 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("Branch outage did not open or show its expected initial grade.");
         savedRevision=lab.Revision;
@@ -1256,12 +1260,12 @@ public partial class MainWindow : Window
         Replace(previousLab,null);
         DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(lab.Exercise!=DnsOutage.First || path!=null || !Brief.Text.Contains("INC-1058",StringComparison.Ordinal) ||
+        if(lab.Exercise!=DnsOutage.First || path!=null || !BriefText.Contains("INC-1058",StringComparison.Ordinal) ||
            !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("DNS variant did not open as a fresh lab or show the expected grade.");
         DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if(lab.Exercise!=DnsOutage.Alternate || path!=null || Brief.Text!=DnsOutage.Brief ||
+        if(lab.Exercise!=DnsOutage.Alternate || path!=null || BriefText!=DnsOutage.Brief ||
            !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("DNS replay did not open the alternate starter with the same ticket and grade.");
         var documentation=new StudyWindow(StudySection.Documentation);
@@ -1604,7 +1608,7 @@ public partial class MainWindow : Window
         }
         Click(ServicesLabItem);
         if(lab.Exercise!=Exercises.ServiceDesk || Workbench.SelectedItem!=LabTab ||
-           !Brief.Text.StartsWith("SERVICES 01",StringComparison.Ordinal) || cards.Count!=5 || lines.Count!=4)
+           !BriefText.StartsWith("SERVICES 01",StringComparison.Ordinal) || cards.Count!=5 || lines.Count!=4)
             throw new InvalidOperationException("Services toolbar button did not render the expected lab.");
         ExpectGrade(1);
         // Load known-good changes, leave the actual email delivery to the desktop UI.
@@ -1643,7 +1647,7 @@ public partial class MainWindow : Window
 
         Click(ConnectivityLabItem);
         if (lab.Exercise != Exercises.ClientConnectivity || Workbench.SelectedItem != LabTab ||
-            !Brief.Text.StartsWith("CONNECTIVITY 01",StringComparison.Ordinal) || cards.Count != 4 || lines.Count != 3)
+            !BriefText.StartsWith("CONNECTIVITY 01",StringComparison.Ordinal) || cards.Count != 4 || lines.Count != 3)
             throw new InvalidOperationException("The DNS/DHCP toolbar button did not open and render the expected lab.");
 
         ExpectGrade(0);

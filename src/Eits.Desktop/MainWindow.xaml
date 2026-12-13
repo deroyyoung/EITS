@@ -267,7 +267,7 @@
                   </ComboBox>
                   <Button x:Name="RevealHint" Visibility="Collapsed" Content="Reveal next hint" Click="RevealHintClick" Margin="6,0,0,0"/>
                 </WrapPanel>
-                <TextBox x:Name="Brief" IsReadOnly="True" TextWrapping="Wrap" Background="Transparent" BorderThickness="0" Padding="0,2,0,6" TextBlock.LineHeight="{DynamicResource LineReading}" TextBlock.LineStackingStrategy="BlockLineHeight" AutomationProperties.Name="Copyable practice lab instructions"/>
+                <RichTextBox x:Name="Brief" IsReadOnly="True" IsReadOnlyCaretVisible="False" Background="Transparent" BorderThickness="0" Padding="0,2,0,6" AutomationProperties.Name="Copyable practice lab instructions"/>
                 <TextBlock x:Name="RevealedHints" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
                 <TextBlock x:Name="GradeOutput" Margin="0,11,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Accent}"/></StackPanel>
             </ScrollViewer>
