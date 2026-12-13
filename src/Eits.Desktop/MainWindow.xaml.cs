@@ -79,15 +79,15 @@ public partial class MainWindow : Window
         foreach (var kind in Enum.GetValues<DeviceKind>())
         {
             string label = kind==DeviceKind.Server?"Windows Server":kind.ToString();
-            var row=new StackPanel {Orientation=Orientation.Horizontal};
+            var row=new DockPanel {LastChildFill=true};
             var icon=DeviceIcon(kind,18);
             icon.Margin=new Thickness(0,0,6,0);
             row.Children.Add(icon);
-            var name=new TextBlock{Text=label,VerticalAlignment=VerticalAlignment.Center};
+            var name=new TextBlock{Text=label,TextWrapping=TextWrapping.Wrap,VerticalAlignment=VerticalAlignment.Center};
             paletteLabels.Add(name);
             row.Children.Add(name);
             var chip = new Button {
-                Content=row, HorizontalContentAlignment=HorizontalAlignment.Left,
+                Content=row, HorizontalContentAlignment=HorizontalAlignment.Stretch,
                 Margin=new Thickness(0,0,0,7),ToolTip=$"Click or drag to add a {kind}."
             };
             System.Windows.Automation.AutomationProperties.SetName(chip,label);
@@ -1056,6 +1056,22 @@ public partial class MainWindow : Window
         foreach(var name in comboNames)SmokeDarkChoice((ComboBox)window.FindName(name));
     }
 
+    void SmokeServerPaletteCaption()
+    {
+        UpdateLayout();
+        var caption=paletteLabels.Single(l=>l.Text=="Windows Server");
+        if(DevicesPanelRail.Width!=RailWide || caption.Parent is not DockPanel row ||
+           caption.TextWrapping!=TextWrapping.Wrap || caption.ActualWidth<=0 || caption.ActualHeight<=0)
+            throw new InvalidOperationException("The Windows Server caption must wrap in the expanded Devices rail.");
+        var bounds=caption.TransformToAncestor(row).TransformBounds(new Rect(caption.RenderSize));
+        var text=new FormattedText(caption.Text,CultureInfo.CurrentUICulture,caption.FlowDirection,
+            new Typeface(caption.FontFamily,caption.FontStyle,caption.FontWeight,caption.FontStretch),
+            caption.FontSize,caption.Foreground,VisualTreeHelper.GetDpi(caption).PixelsPerDip);
+        if(bounds.Right>row.ActualWidth+0.5 ||
+           (text.Width>caption.ActualWidth+0.5 && caption.ActualHeight<text.Height*1.5))
+            throw new InvalidOperationException("The Windows Server caption was clipped in the Devices rail.");
+    }
+
     void SmokeTextSize()
     {
         try
@@ -1063,6 +1079,7 @@ public partial class MainWindow : Window
             var before=AppSettings.Load(settingsPath);
             if(before.TextSize!=AppTextSize.Standard||TextStandardItem.IsChecked!=true||FontSize!=AppTextSize.Body(AppTextSize.Standard))
                 throw new InvalidOperationException("Text size did not start on Standard.");
+            SmokeServerPaletteCaption();
             void SelectVisibleSize(MenuItem item)
             {
                 AppearanceMenu.IsSubmenuOpen=true;
@@ -1076,7 +1093,9 @@ public partial class MainWindow : Window
             SelectVisibleSize(TextLargeItem);
             if(AppSettings.Load(settingsPath).TextSize!=AppTextSize.Large||!TextLargeItem.IsChecked||FontSize!=AppTextSize.Body(AppTextSize.Large))
                 throw new InvalidOperationException("Large text size did not apply from Appearance.");
+            SmokeServerPaletteCaption();
             SelectVisibleSize(TextExtraLargeItem);
+            SmokeServerPaletteCaption();
             var large=AppSettings.Load(settingsPath);
             if(large.TextSize!=AppTextSize.ExtraLarge||large.Theme!=before.Theme||TextExtraLargeItem.IsChecked!=true||TextStandardItem.IsChecked)
                 throw new InvalidOperationException("Extra Large text was not saved separately from the theme.");
@@ -1140,7 +1159,7 @@ public partial class MainWindow : Window
         var startup=Exercises.Create(Exercises.StartupLab);
         if(lab.Devices.Count!=startup.Devices.Count||cards.Count!=startup.Devices.Count||lines.Count!=startup.Links.Count)throw new InvalidOperationException("Startup topology did not render.");
         if(Palette.Children.Count!=Enum.GetValues<DeviceKind>().Length ||
-           Palette.Children.OfType<Button>().Any(b=>b.Content is not StackPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
+           Palette.Children.OfType<Button>().Any(b=>b.Content is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
            cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
             throw new InvalidOperationException("Device icons did not load in both the palette and canvas.");
         Guard(()=>WebImageImporter.FromPng([0]),showDialog:false);
@@ -1317,6 +1336,31 @@ public partial class MainWindow : Window
            ReadBuildIdentity("1.2.3+local")!=("1.2.3+local",null) ||
            ReadBuildIdentity(null)!=("Unknown",null))
             throw new InvalidOperationException("Help → About or its build identity is incorrect.");
+    }
+
+    (GridLength Canvas,GridLength Workbench)? regularWorkspaceRows;
+
+    void WorkspaceSizeChanged(object sender,SizeChangedEventArgs e)
+    {
+        // Keep room for the canvas beneath the wrapped toolbar on a short display.
+        // The workbench tabs and their scroll areas remain usable, and taller
+        // windows regain the learner's previous splitter allocation.
+        if(WorkbenchRow is null || CanvasRow is null || !e.HeightChanged) return;
+        if(e.NewSize.Height<500)
+        {
+            if(regularWorkspaceRows.HasValue) return;
+            regularWorkspaceRows=(CanvasRow.Height,WorkbenchRow.Height);
+            CanvasRow.Height=new GridLength(1,GridUnitType.Star);
+            WorkbenchRow.MinHeight=86;
+            WorkbenchRow.Height=new GridLength(0.26,GridUnitType.Star);
+        }
+        else if(regularWorkspaceRows is { } previous)
+        {
+            CanvasRow.Height=previous.Canvas;
+            WorkbenchRow.MinHeight=120;
+            WorkbenchRow.Height=previous.Workbench;
+            regularWorkspaceRows=null;
+        }
     }
 
     void SmokeNarrowCanvasToolbar()

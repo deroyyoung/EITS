@@ -74,7 +74,7 @@
       <Setter Property="Padding" Value="9,4"/><Setter Property="Margin" Value="0,0,2,0"/>
     </Style>
   </Window.Resources>
-  <Grid x:Name="RootGrid">
+  <Grid x:Name="RootGrid" SizeChanged="WorkspaceSizeChanged">
     <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/><RowDefinition Height="29"/></Grid.RowDefinitions>
     <!-- Header: menu bar, lab title, Tickets and Grade. -->
     <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="0,0,0,1" Padding="10,0">
@@ -182,7 +182,7 @@
       </Border>
       <Grid Grid.Column="1">
         <!-- Give the canvas most of the available height, even on a short high-DPI display. -->
-        <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="6"/><RowDefinition Height="0.38*" MinHeight="120"/></Grid.RowDefinitions>
+        <Grid.RowDefinitions><RowDefinition x:Name="CanvasRow" Height="*"/><RowDefinition Height="6"/><RowDefinition x:Name="WorkbenchRow" Height="0.38*" MinHeight="120"/></Grid.RowDefinitions>
         <Grid x:Name="CanvasHost">
           <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
           <StackPanel Grid.Row="0" Background="{DynamicResource CanvasFill}">
