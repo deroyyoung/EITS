@@ -93,7 +93,7 @@ def validate_manifest(data: Any) -> list[ValidationIssue]:
         issues.append(ValidationIssue("invalid_release_id", f"invalid release_id: {release_id!r}"))
 
     baseline_kind = data.get("baseline_kind")
-    if baseline_kind not in VALID_BASELINE_KINDS:
+    if not isinstance(baseline_kind, str) or baseline_kind not in VALID_BASELINE_KINDS:
         issues.append(ValidationIssue("invalid_baseline_kind", f"invalid baseline_kind: {baseline_kind!r}"))
 
     source_sha = data.get("source_sha")
@@ -346,7 +346,6 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--target-framework", required=True)
     b.add_argument("--installer", type=Path)
     b.add_argument("--uninstaller", type=Path)
-    b.add_argument("--output", type=Path)
 
     args = parser.parse_args(argv)
     try:
@@ -370,11 +369,7 @@ def main(argv: list[str] | None = None) -> int:
             installer_path=args.installer,
             uninstaller_path=args.uninstaller,
         )
-        rendered = json.dumps(manifest, indent=2) + "\n"
-        if args.output:
-            args.output.write_text(rendered, encoding="utf-8")
-        else:
-            sys.stdout.write(rendered)
+        sys.stdout.write(json.dumps(manifest, indent=2) + "\n")
         return 0
     except (ManifestBuildError, cpm.ManifestError, OSError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)

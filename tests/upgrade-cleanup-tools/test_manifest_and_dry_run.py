@@ -1,16 +1,22 @@
-"""Synthetic tests for offline manifest builder/validator, dry-run reporter,
-mixed/interrupted-tree refusal matrix, and locked-file outcomes.
+"""Synthetic tests for offline manifest builder/validator, dry-run reporter
+(backed by merged #191 planner), mixed/interrupted-tree refusal matrix,
+and locked-file outcomes.
 
-Strictly read-only against synthetic temp directories; never runs NSIS, never
-deletes or modifies real install/user paths, and never opens a network socket.
+Strictly read-only against controlled synthetic temp directories; never runs
+NSIS, never deletes or modifies real install/user paths, and never opens a
+network socket. On unprivileged Windows without Developer Mode, OS symlink
+creation skips cleanly while platform-independent reparse-point tests run;
+real Windows NTFS/reparse-point acceptance is separate.
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -115,6 +121,27 @@ class ManifestBuilderAndValidatorTests(unittest.TestCase):
             self.assertEqual("Uninstall.exe", m8["uninstaller_evidence"]["relative_path"])
             self.assertNotIn("Uninstall.exe", m8["files"])
 
+    def test_cli_build_is_stdout_only_and_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pub = root / "pub"
+            write_tree(pub, {"EITS.exe": b"exe"})
+            before = tree_state(root)
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = mt.main([
+                    "build", str(pub),
+                    "--release-id", "1.0.0-syn",
+                    "--baseline-kind", "synthetic_fixture",
+                    "--source-sha", SOURCE_SHA_10,
+                    "--sdk-version", "10.0.405",
+                    "--target-framework", "net10.0-windows",
+                ])
+            self.assertEqual(0, code, err.getvalue())
+            parsed = json.loads(out.getvalue())
+            self.assertEqual("1.0.0-syn", parsed["release_id"])
+            self.assertEqual(before, tree_state(root))
+
     def test_build_rejects_uninstaller_inside_publish_dir(self):
         with tempfile.TemporaryDirectory() as tmp:
             pub = Path(tmp) / "pub"
@@ -137,7 +164,14 @@ class ManifestBuilderAndValidatorTests(unittest.TestCase):
             ext.mkdir()
             (ext / "secret.txt").write_bytes(b"secret")
             write_tree(pub, {"EITS.exe": b"exe"})
-            (pub / "de").symlink_to(ext, target_is_directory=True)
+            try:
+                (pub / "de").symlink_to(ext, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(
+                    f"OS does not permit unprivileged symlink creation ({exc}); "
+                    "covered by test_reparse_point_and_enumeration_failures_refuse; "
+                    "real Windows reparse-point acceptance is separate."
+                )
             with self.assertRaisesRegex(mt.ManifestBuildError, "reparse point"):
                 mt.build_manifest(
                     pub,
@@ -147,6 +181,24 @@ class ManifestBuilderAndValidatorTests(unittest.TestCase):
                     sdk_version="10.0.405",
                     target_framework="net10.0-windows",
                 )
+
+    def test_validator_rejects_non_string_unhashable_baseline_kind_without_typeerror(self):
+        base = {
+            "schema_version": 1,
+            "release_id": "1.0.0-test",
+            "source_sha": SOURCE_SHA_10,
+            "sdk_version": "10.0.405",
+            "target_framework": "net10.0-windows",
+            "runtime_identifier": "win-x64",
+            "installer_sha256": None,
+            "uninstaller_evidence": None,
+            "controlled_directories": [],
+            "files": {"EITS.exe": {"sha256": "a" * 64, "size_bytes": 10}},
+        }
+        for bad_kind in (["published_release"], {"kind": "published_release"}, 123, None, True):
+            with self.subTest(bad_kind=bad_kind):
+                issues = mt.validate_manifest({**base, "baseline_kind": bad_kind})
+                self.assertIn("invalid_baseline_kind", [i.code for i in issues])
 
     def test_validator_rejects_unsafe_ambiguous_and_conflicting_entries(self):
         base = {
@@ -190,8 +242,33 @@ class ManifestBuilderAndValidatorTests(unittest.TestCase):
                 self.assertIn(expected_code, codes)
 
 
-class DryRunReportingTests(unittest.TestCase):
-    def test_dry_run_classifies_owned_and_preserves_user_notes_and_empty_folders(self):
+class DryRunReportingAndParityTests(unittest.TestCase):
+    def test_production_mode_refuses_qa_only_baseline_with_zero_removals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            m8, m10, uninst8, _ = build_synthetic_pair(root)
+            instdir = root / "instdir"
+            write_tree(
+                instdir,
+                {
+                    "EITS.exe": b"net8-exe",
+                    "EITS.dll": b"net8-dll",
+                    "System.Windows.Forms.dll": b"net8-winforms",
+                    "mscordaccore_amd64_amd64_8.0.11.dll": b"net8-dac",
+                    "de/System.Windows.Forms.resources.dll": b"net8-de-res",
+                    "fr/System.Windows.Forms.resources.dll": b"net8-fr-res",
+                    "Uninstall.exe": uninst8.read_bytes(),
+                },
+            )
+            # Default production_mode=True ignores internal_test_baseline (06f00aa is QA-only).
+            report = dr.build_dry_run_report(dr.snapshot_folder(instdir), [m8], m10)
+            self.assertEqual("refuse", report.decision)
+            self.assertTrue(report.production_mode)
+            self.assertIn("unknown_baseline", report.reason_codes)
+            self.assertEqual((), report.known_owned_stale)
+            self.assertEqual((), report.removable_empty_dirs)
+
+    def test_qa_mode_classifies_owned_and_preserves_user_notes_and_empty_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             m8, m10, uninst8, _ = build_synthetic_pair(root)
@@ -212,7 +289,7 @@ class DryRunReportingTests(unittest.TestCase):
             )
             before = tree_state(instdir)
             snap = dr.snapshot_folder(instdir)
-            report = dr.build_dry_run_report(snap, [m8], m10)
+            report = dr.build_dry_run_report(snap, [m8], m10, production_mode=False)
 
             self.assertEqual("proceed", report.decision)
             self.assertEqual("verified_baseline", report.uninstaller_status)
@@ -229,14 +306,115 @@ class DryRunReportingTests(unittest.TestCase):
             self.assertEqual((), report.changed_or_tampered)
             self.assertEqual(("user-note.eits.json",), report.unowned_user_files)
             self.assertEqual(("de/notes", "de/notes/sub"), report.unowned_user_dirs)
-            # de/ is NOT removable because empty user folders live under it; fr/ IS removable.
             self.assertEqual(("fr",), report.removable_empty_dirs)
             self.assertIn("decision: proceed", report.to_text())
             self.assertEqual("proceed", json.loads(report.to_json())["decision"])
-            # Strictly read-only on disk.
             self.assertEqual(before, tree_state(instdir))
 
-    def test_dry_run_reports_changed_file_and_refuses(self):
+    def test_missing_unreadable_and_mismatched_uninstaller_refuse_with_zero_removals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            m8, m10, uninst8, _ = build_synthetic_pair(root)
+            base_files = {p: meta["sha256"] for p, meta in m8["files"].items()}
+
+            # Missing Uninstall.exe
+            res_missing = dr.build_dry_run_report(dr.DiskSnapshot(files=base_files), [m8], m10, production_mode=False)
+            self.assertEqual("refuse", res_missing.decision)
+            self.assertIn("unverified_uninstaller", res_missing.reason_codes)
+            self.assertEqual((), res_missing.known_owned_stale)
+            self.assertEqual((), res_missing.removable_empty_dirs)
+
+            # Unreadable Uninstall.exe
+            res_unread = dr.build_dry_run_report(
+                dr.DiskSnapshot(files=base_files, unreadable_paths=frozenset({"Uninstall.exe"})),
+                [m8], m10, production_mode=False,
+            )
+            self.assertEqual("refuse", res_unread.decision)
+            self.assertIn("unverified_uninstaller", res_unread.reason_codes)
+            self.assertEqual((), res_unread.known_owned_stale)
+
+            # Mismatched Uninstall.exe
+            res_bad = dr.build_dry_run_report(
+                dr.DiskSnapshot(files={**base_files, "Uninstall.exe": "f" * 64}),
+                [m8], m10, production_mode=False,
+            )
+            self.assertEqual("refuse", res_bad.decision)
+            self.assertIn("unverified_uninstaller", res_bad.reason_codes)
+            self.assertEqual((), res_bad.known_owned_stale)
+
+    def test_ambiguous_baseline_and_out_of_scope_root_or_user_refuse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            m8, m10, uninst8, _ = build_synthetic_pair(root)
+            m8_dup = {**m8, "release_id": "0.1.0-net8-duplicate"}
+            base_files = {
+                **{p: meta["sha256"] for p, meta in m8["files"].items()},
+                "Uninstall.exe": m8["uninstaller_evidence"]["sha256"],
+            }
+
+            # Ambiguous baseline identity (two baselines match identically).
+            res_amb = dr.build_dry_run_report(dr.DiskSnapshot(files=base_files), [m8, m8_dup], m10, production_mode=False)
+            self.assertEqual("refuse", res_amb.decision)
+            self.assertIn("ambiguous_baseline", res_amb.reason_codes)
+            self.assertEqual((), res_amb.known_owned_stale)
+
+            # Out-of-scope install roots (/D= and machine-wide).
+            for scope in ("custom_slash_d", "machine_wide"):
+                res_root = dr.build_dry_run_report(
+                    dr.DiskSnapshot(files=base_files, install_root_scope=scope),
+                    [m8], m10, production_mode=False,
+                )
+                self.assertEqual("refuse", res_root.decision)
+                self.assertIn("out_of_scope_root", res_root.reason_codes)
+                self.assertEqual((), res_root.known_owned_stale)
+
+            # Out-of-scope user contexts (elevated or unverified).
+            for kwargs in ({"is_elevated": True}, {"user_context_verified": False}):
+                res_user = dr.build_dry_run_report(
+                    dr.DiskSnapshot(files=base_files, **kwargs),
+                    [m8], m10, production_mode=False,
+                )
+                self.assertEqual("refuse", res_user.decision)
+                self.assertIn("out_of_scope_user_context", res_user.reason_codes)
+                self.assertEqual((), res_user.known_owned_stale)
+
+    def test_reparse_point_and_enumeration_failures_refuse(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            m8, m10, _, _ = build_synthetic_pair(root)
+            base_files = {
+                **{p: meta["sha256"] for p, meta in m8["files"].items()},
+                "Uninstall.exe": m8["uninstaller_evidence"]["sha256"],
+            }
+
+            # Synthetic intermediate reparse point (runs on all OSes including standard Windows 11).
+            res_rp = dr.build_dry_run_report(
+                dr.DiskSnapshot(files=base_files, reparse_points=frozenset({"de"})),
+                [m8], m10, production_mode=False,
+            )
+            self.assertEqual("refuse", res_rp.decision)
+            self.assertIn("reparse_point", res_rp.reason_codes)
+            self.assertEqual((), res_rp.known_owned_stale)
+
+            # Directory enumeration failure must refuse and never produce a cleanup plan.
+            res_enum = dr.build_dry_run_report(
+                dr.DiskSnapshot(files=base_files, enumeration_errors=frozenset({"de"})),
+                [m8], m10, production_mode=False,
+            )
+            self.assertEqual("refuse", res_enum.decision)
+            self.assertIn("enumeration_error", res_enum.reason_codes)
+            self.assertEqual((), res_enum.known_owned_stale)
+
+            # Unreadable payload file must refuse.
+            res_read = dr.build_dry_run_report(
+                dr.DiskSnapshot(files=base_files, unreadable_paths=frozenset({"EITS.exe"})),
+                [m8], m10, production_mode=False,
+            )
+            self.assertEqual("refuse", res_read.decision)
+            self.assertIn("unreadable_file", res_read.reason_codes)
+            self.assertEqual((), res_read.known_owned_stale)
+
+    def test_dry_run_reports_changed_file_and_refuses_with_zero_removals(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             m8, m10, uninst8, _ = build_synthetic_pair(root)
@@ -253,10 +431,11 @@ class DryRunReportingTests(unittest.TestCase):
                     "Uninstall.exe": uninst8.read_bytes(),
                 },
             )
-            report = dr.build_dry_run_report(dr.snapshot_folder(instdir), [m8], m10)
+            report = dr.build_dry_run_report(dr.snapshot_folder(instdir), [m8], m10, production_mode=False)
             self.assertEqual("refuse", report.decision)
             self.assertIn("hash_mismatch", report.reason_codes)
             self.assertEqual(("System.Windows.Forms.dll",), report.changed_or_tampered)
+            self.assertEqual((), report.known_owned_stale)
             self.assertEqual((), report.removable_empty_dirs)
 
 
@@ -272,7 +451,7 @@ class MixedInterruptedRefusalMatrixTests(unittest.TestCase):
                     "mscordaccore_amd64_amd64_8.0.11.dll": m8["files"]["mscordaccore_amd64_amd64_8.0.11.dll"]["sha256"],
                 }
             )
-            report = dr.build_dry_run_report(snap, [m8], m10)
+            report = dr.build_dry_run_report(snap, [m8], m10, production_mode=False)
             self.assertEqual("refuse", report.decision)
             self.assertIn("interrupted_upgrade_unverified", report.reason_codes)
             self.assertTrue(any("docs/upgrade-recovery.md" in d for d in report.diagnostics))
@@ -284,16 +463,17 @@ class MixedInterruptedRefusalMatrixTests(unittest.TestCase):
             base_files = {p: meta["sha256"] for p, meta in m8["files"].items()}
             journals = [
                 "{truncated-json",
-                json.dumps({"source_baseline_id": m8["release_id"]}),  # incomplete
+                json.dumps({"source_baseline_id": m8["release_id"]}),
                 json.dumps({"source_baseline_id": m8["release_id"], "target_id": m10["release_id"], "phase": "cleaning"}),
                 json.dumps({"source_baseline_id": "unknown-0.0.1", "target_id": m10["release_id"], "phase": "applying"}),
             ]
             for raw_journal in journals:
                 with self.subTest(raw_journal=raw_journal):
                     snap = dr.DiskSnapshot(files=base_files, journal_raw=raw_journal)
-                    report = dr.build_dry_run_report(snap, [m8], m10)
+                    report = dr.build_dry_run_report(snap, [m8], m10, production_mode=False)
                     self.assertEqual("refuse", report.decision)
                     self.assertIn("interrupted_upgrade_refused", report.reason_codes)
+                    self.assertEqual((), report.known_owned_stale)
                     self.assertEqual((), report.removable_empty_dirs)
                     self.assertTrue(any("docs/upgrade-recovery.md" in d for d in report.diagnostics))
 
@@ -318,7 +498,7 @@ class RunningAppAndLockedFileTests(unittest.TestCase):
             )
             before = tree_state(instdir)
             snap = dr.snapshot_folder(instdir, locked_paths=[locked_path])
-            report = dr.build_dry_run_report(snap, [m8], m10)
+            report = dr.build_dry_run_report(snap, [m8], m10, production_mode=False)
             self.assertEqual("refuse", report.decision)
             self.assertIn("locked_file", report.reason_codes)
             self.assertEqual((), report.known_owned_stale)
