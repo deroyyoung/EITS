@@ -226,6 +226,61 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         lines.Add("end");
         return string.Join("\n",lines);
     }
+    /// <summary>
+    /// Read-only comparison of the running settings with the saved startup-config, in the contextual style of IOS
+    /// <c>show archive config differences</c>: each changed top-level line or interface block is listed, with <c>+</c> for
+    /// lines only in running-config and <c>-</c> for lines only in startup-config. Both sides use the same text as
+    /// <c>show startup-config</c>, so a difference means a reload would change it. Nothing is saved, logged or changed.
+    /// </summary>
+    public string Differences()
+    {
+        var saved=Blocks(Show(true));
+        var running=Blocks(Show(false));
+        var lines=new List<string>();
+        foreach(var (header,children) in running)
+        {
+            var old=saved.FirstOrDefault(b=>b.Header==header);
+            if(old.Header is null)
+            {
+                lines.Add("+"+header);
+                lines.AddRange(children.Select(c=>" +"+c.TrimStart()));
+                continue;
+            }
+            var removed=Without(old.Children,children);
+            var added=Without(children,old.Children);
+            if(removed.Count==0&&added.Count==0)continue;
+            lines.Add(header);
+            lines.AddRange(removed.Select(c=>" -"+c.TrimStart()));
+            lines.AddRange(added.Select(c=>" +"+c.TrimStart()));
+        }
+        foreach(var (header,children) in saved.Where(b=>running.All(r=>r.Header!=b.Header)))
+        {
+            lines.Add("-"+header);
+            lines.AddRange(children.Select(c=>" -"+c.TrimStart()));
+        }
+        return lines.Count==0
+            ? "No differences. The running-config matches the startup-config."
+            : "Contextual Config Diffs (+ only in running-config, - only in startup-config):\n"+string.Join("\n",lines);
+    }
+    /// <summary>Top-level lines with their indented children; "!" separators and "end" are dropped.</summary>
+    static List<(string Header,List<string> Children)> Blocks(string config)
+    {
+        var blocks=new List<(string Header,List<string> Children)>();
+        foreach(var line in config.Split('\n'))
+        {
+            if(line is "!" or "end"||line.Length==0)continue;
+            if(line.StartsWith(' ')&&blocks.Count>0)blocks[^1].Children.Add(line);
+            else blocks.Add((line,[]));
+        }
+        return blocks;
+    }
+    /// <summary>Lines of <paramref name="from"/> not matched one-for-one in <paramref name="other"/>, in order.</summary>
+    static List<string> Without(List<string> from,List<string> other)
+    {
+        var left=other.ToList();var result=new List<string>();
+        foreach(var line in from)if(!left.Remove(line))result.Add(line);
+        return result;
+    }
     /// <summary>Port-security lines in IOS order, shared with show running-config.</summary>
     internal static void AddSecurity(List<string> lines,bool? enabled,int? maximum,SecurityViolation? violation,List<string>? macs)
     {

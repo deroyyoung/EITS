@@ -48,7 +48,7 @@ public sealed class SwitchConsole
              "show port-security | show port-security address | show port-security interface <Gi1/0/n> | show ip dhcp snooping | show ip dhcp snooping binding | ?",
         Mode.Privileged => "configure terminal | disable | show interfaces status | show vlan brief | show interfaces trunk | show spanning-tree | show etherchannel summary | show etherchannel detail | " +
              "show port-security | show port-security address | show port-security interface <Gi1/0/n> | show ip dhcp snooping | show ip dhcp snooping binding | " +
-             "show running-config | show startup-config | copy running-config startup-config | reload | ?",
+             "show running-config | show startup-config | show archive config differences | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi1/0/n> | interface port-channel <1-64> | spanning-tree priority <0-61440> | no spanning-tree priority | " +
              "ip dhcp snooping | no ip dhcp snooping | ip dhcp snooping vlan <list> | no ip dhcp snooping vlan <list> | exit | end | ?",
         _ when channel is not null => "switchport mode access | switchport access vlan <1-4094> | switchport trunk allowed vlan <list> | " +
@@ -604,6 +604,7 @@ public sealed class SwitchConsole
                 case ["no", "spanning-tree", "port-priority"] when mode == Mode.Interface:
                     foreach (var t in Targets()) SetPortStp(t, null, null, false); result = $"Port priority {SpanningTree.DefaultPortPriority} (default)."; break;
                 case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
+                case ["show","archive","config","differences"] when mode==Mode.Privileged: result=startup.Differences();break;
                 case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
                 case ["reload"] when mode==Mode.Privileged:
                     result="Reload discards unsaved running settings. To restore startup-config, type reload confirm.";break;

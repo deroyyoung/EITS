@@ -83,6 +83,8 @@ var tests = new (string Name,Action Test)[] {
     ("IPv4 and IPv6 connected route with return path",Routing),
     ("longest-prefix static route",Static),
     ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
+    ("router show archive config differences lists running vs startup changes and changes nothing",RouterConfigDifferences),
+    ("switch show archive config differences lists running vs startup changes and changes nothing",SwitchConfigDifferences),
     ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
     ("router CLI static route affects simulated forwarding",RouterRouteConsole),
     ("tagged router subinterfaces route both ways and obey trunk membership",RouterOnAStick),
@@ -750,6 +752,69 @@ static void Static()
     var n=new NetworkEngine(l);T(!n.Send(a,b.Name).Success);
     r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
     var p=n.Send(a,b.Name);T(p.Success,p.Message);T(p.Trace.Any(h=>h.Contains("10.10.2.2")));
+}
+static void RouterConfigDifferences()
+{
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var cli=new RouterConsole(l,r);
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    string Diff()
+    {
+        var before=Persistence.Encode(l);var revision=l.Revision;var prompt=cli.Prompt;
+        var x=cli.Execute("show archive config differences");
+        // Comparing never saves, logs or changes anything.
+        Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);Eq(prompt,cli.Prompt);
+        T(x.Succeeded,x.Text);return x.Text;
+    }
+    T(!cli.Execute("show archive config differences").Succeeded,"user mode");
+    Run("enable");
+    r.StartupConfig=null;
+    var none=cli.Execute("show archive config differences");T(!none.Succeeded);T(none.Text.Contains("No startup-config"),none.Text);
+    Run("copy running-config startup-config");
+    Eq("No differences. The running-config matches the startup-config.",Diff());
+    Run("configure terminal");
+    Run("interface Gi0/0");Run("ip address 10.77.10.5 255.255.255.0");Run("exit");
+    Run("interface Gi0/1");Run("shutdown");Run("exit");
+    Run("interface Gi0/0.30");Run("encapsulation dot1q 30");Run("ip address 10.77.30.1 255.255.255.0");Run("exit");
+    Run("ip route 10.99.0.0 255.255.0.0 10.77.10.200");
+    Run("snmp-server location Lab bench");
+    Run("end");
+    var expected=string.Join("\n",
+        "Contextual Config Diffs (+ only in running-config, - only in startup-config):",
+        "interface Gi0/0"," -ip address 10.77.10.1/24"," +ip address 10.77.10.5/24",
+        "+interface Gi0/0.30"," +encapsulation dot1q 30"," +ip address 10.77.30.1/24"," +no shutdown",
+        "interface Gi0/1"," -no shutdown"," +shutdown",
+        "+ip route 10.99.0.0/16 10.77.10.200",
+        "+snmp-server location Lab bench");
+    Eq(expected,Diff());
+    // The saved startup-config travels with the lab, so a reopened copy reports the same differences.
+    var copy=Persistence.Decode(Persistence.Encode(l));var reopened=new RouterConsole(copy,copy.Find("RTR01")!);
+    T(reopened.Execute("enable").Succeeded);Eq(expected,reopened.Execute("show archive config differences").Text);
+    // Saving clears the differences; removing a saved line shows it with a minus.
+    Run("copy running-config startup-config");Eq("No differences. The running-config matches the startup-config.",Diff());
+    Run("configure terminal");Run("no ip route 10.99.0.0 255.255.0.0 10.77.10.200");Run("no interface Gi0/0.30");Run("end");
+    Eq(string.Join("\n","Contextual Config Diffs (+ only in running-config, - only in startup-config):",
+        "-interface Gi0/0.30"," -encapsulation dot1q 30"," -ip address 10.77.30.1/24"," -no shutdown",
+        "-ip route 10.99.0.0/16 10.77.10.200"),Diff());
+    // Configuration modes do not offer it, and a powered-off router answers with the power message only.
+    Run("configure terminal");T(!cli.Execute("show archive config differences").Succeeded);Run("end");
+    r.Online=false;var off=cli.Execute("show archive config differences");T(!off.Succeeded&&off.Text.Contains("Power on"),off.Text);
+}
+static void SwitchConfigDifferences()
+{
+    var(l,a,b,s,s2,cli)=SwitchLab();
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    Run("enable");Run("copy running-config startup-config");
+    string Diff()
+    {
+        var before=Persistence.Encode(l);var revision=l.Revision;
+        var x=cli.Execute("show archive config differences");
+        Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);T(x.Succeeded,x.Text);return x.Text;
+    }
+    Eq("No differences. The running-config matches the startup-config.",Diff());
+    Run("configure terminal");Run("spanning-tree priority 4096");Run("interface Gi1/0/1");Run("switchport access vlan 20");Run("end");
+    Eq(string.Join("\n","Contextual Config Diffs (+ only in running-config, - only in startup-config):",
+        "+spanning-tree priority 4096","interface Gi1/0/1"," -switchport access vlan 10"," +switchport access vlan 20"),Diff());
+    Run("disable");T(!cli.Execute("show archive config differences").Succeeded,"user mode");
 }
 static void RouterInterfaceConsole()
 {
