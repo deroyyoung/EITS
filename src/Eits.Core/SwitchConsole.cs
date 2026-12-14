@@ -62,6 +62,32 @@ public sealed class SwitchConsole
              "ip dhcp snooping trust | no ip dhcp snooping trust | shutdown | no shutdown | exit | end | ?"
     };
 
+    /// <summary>Command shapes accepted in the current mode, for contextual <c>?</c> help. Keep in step with <see cref="Execute"/>.</summary>
+    IEnumerable<string> Syntax()
+    {
+        string[] shows = ["show interfaces status", "show interfaces trunk", "show vlan brief", "show spanning-tree", "show etherchannel summary|detail",
+            "show port-security", "show port-security address", "show port-security interface <Gi1/0/n>", "show ip dhcp snooping", "show ip dhcp snooping binding"];
+        string[] moves = ["interface <Gi1/0/n>", "interface port-channel <1-64>", "exit", "end"];
+        switch (mode)
+        {
+            case Mode.User: return [.. shows, "enable"];
+            case Mode.Privileged: return [.. shows, "configure terminal", "disable", "exit", "show running-config", "show startup-config",
+                "copy running-config startup-config", "reload", "reload confirm"];
+            case Mode.Configuration: return [.. moves, "spanning-tree priority <0-61440>", "no spanning-tree priority",
+                "ip dhcp snooping", "no ip dhcp snooping", "ip dhcp snooping vlan <list>", "no ip dhcp snooping vlan <list>"];
+            default:
+                IEnumerable<string> commands = [.. moves, "switchport mode access|trunk", "switchport access vlan <1-4094>",
+                    "switchport trunk allowed vlan <list>", "switchport trunk allowed vlan add|remove <list>",
+                    "spanning-tree cost <1-200000000>", "no spanning-tree cost", "spanning-tree port-priority <0-240>", "no spanning-tree port-priority",
+                    "ip dhcp snooping trust", "no ip dhcp snooping trust", "shutdown", "no shutdown"];
+                // EtherChannel membership and port security belong to a physical port, not to a port-channel.
+                return channel is not null ? commands : [.. commands, "channel-group <1-64> mode active|passive|on", "no channel-group",
+                    "switchport port-security", "no switchport port-security", "switchport port-security maximum <1-64>", "no switchport port-security maximum",
+                    "switchport port-security violation protect|restrict|shutdown", "no switchport port-security violation",
+                    "switchport port-security mac-address <H.H.H>", "no switchport port-security mac-address <H.H.H>"];
+        }
+    }
+
     bool Connected(PortBinding p) => lab.Links.Contains(p.Cable);
     PortInfo Describe(PortBinding port)
     {
@@ -566,6 +592,7 @@ public sealed class SwitchConsole
             var tokens = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(s => s.ToLowerInvariant()).ToArray();
             if (tokens.Length == 0) return new(true, "");
             if (tokens is ["?"] or ["help"]) return new(true, Help);
+            if (ConsoleHelp.IsRequest(line)) { var (found, text) = ConsoleHelp.Answer(line, Syntax()); return new(found, text); }
             RequireOnline();
             string result;
             switch (tokens)
