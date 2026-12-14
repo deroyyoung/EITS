@@ -592,7 +592,7 @@ public sealed class SwitchConsole
             var tokens = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Select(s => s.ToLowerInvariant()).ToArray();
             if (tokens.Length == 0) return new(true, "");
             if (tokens is ["?"] or ["help"]) return new(true, Help);
-            if (ConsoleHelp.IsRequest(line)) { var (found, text) = ConsoleHelp.Answer(line, Syntax()); return new(found, text); }
+            if (ConsoleHelp.IsRequest(line, Syntax())) { var (found, text) = ConsoleHelp.Answer(line, Syntax()); return new(found, text); }
             RequireOnline();
             string result;
             switch (tokens)

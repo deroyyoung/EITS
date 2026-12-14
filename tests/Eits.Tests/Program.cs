@@ -793,6 +793,20 @@ static void RouterContextHelp()
     Same(["<cr>"],Ask("ip route 10.9.0.0 255.255.0.0 10.0.0.1 ?"));
     Same(["<text...>"],Ask("snmp-server location ?"));Same(["<text...>","<cr>"],Ask("snmp-server location Room 5 ?"));
     Same(["ro","<cr>"],Ask("snmp-server community labview ?"));
+    // Free text keeps a ? typed straight after it, so these commands save the text instead of asking for help.
+    Run("snmp-server location Room 5?");Eq("Room 5?",r.Snmp?.Location);
+    Run("snmp-server contact Ask the Help Desk?");Eq("Ask the Help Desk?",r.Snmp?.Contact);
+    Run("snmp-server community Lab?View ro");Run("snmp-server community Pub?");
+    T(r.Snmp!.Communities.SequenceEqual(["Lab?View","Pub?"]),string.Join(",",r.Snmp.Communities));
+    var copied=Persistence.Decode(Persistence.Encode(l)).Get(r.Id).Snmp!;
+    Eq(("Room 5?","Ask the Help Desk?"),(copied.Location,copied.Contact));T(copied.Communities.Contains("Pub?"));
+    Run("end");T(cli.Execute("show running-config").Text.Contains("snmp-server location Room 5?"));Run("configure terminal");
+    // A space before the ? still asks, and so does a ? on a keyword.
+    Same(["<text...>","<cr>"],Ask("snmp-server location Room 5?   ?"));
+    Same(["location"],Ask("snmp-server loc?"));Same(["<string>"],Ask("no snmp-server community ?"));
+    Run("no snmp-server community Pub?");Run("no snmp-server community Lab?View ro");
+    Run("no snmp-server location Room 5?");Run("no snmp-server contact");
+    Eq(null,r.Snmp);
     Run("interface Gi0/0");
     var ip=Ask("ip ?");
     // From an interface, ip access-list extended still opens an access list.

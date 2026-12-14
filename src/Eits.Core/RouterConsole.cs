@@ -67,7 +67,9 @@ public sealed class RouterConsole
                 "ntp server <IPv4>","no ntp server <IPv4>","ntp master","ntp master <1-15>","no ntp master",
                 "logging host <IPv4>","no logging host <IPv4>","logging trap <0-7|level>","no logging trap",
                 "snmp-server community <string>","snmp-server community <string> ro","no snmp-server community <string>","no snmp-server community <string> ro",
-                "snmp-server contact <text...>","snmp-server location <text...>","no snmp-server contact","no snmp-server location"];
+                "snmp-server contact <text...>","snmp-server location <text...>","no snmp-server contact","no snmp-server location",
+                // The no forms ignore any old text typed after them.
+                "no snmp-server contact <text...>","no snmp-server location <text...>"];
             case Mode.Router: return [..moves,"network <address> <wildcard> area 0","no network <address> <wildcard> area 0",
                 "router-id <A.B.C.D>","no router-id","passive-interface "+port,"no passive-interface "+port];
             case Mode.AccessList:
@@ -783,7 +785,7 @@ public sealed class RouterConsole
             string Rest(int from)=>string.Join(' ',raw[from..]);
             if(tokens.Length==0)return new(true,"");
             if(tokens is ["?"] or ["help"])return new(true,Help);
-            if(ConsoleHelp.IsRequest(line)){var(found,text)=ConsoleHelp.Answer(line,Syntax());return new(found,text);}
+            if(ConsoleHelp.IsRequest(line,Syntax())){var(found,text)=ConsoleHelp.Answer(line,Syntax());return new(found,text);}
             RequireOnline();
             string result;
             // Access list entries have a variable shape, so they are parsed before the fixed commands.
