@@ -47,7 +47,8 @@ public partial class MainWindow : Window
     readonly Dictionary<Guid, (Line Visible,Line Hit)> lines = [];
     readonly Dictionary<Guid, Border> cards = [];
     readonly Dictionary<Guid,PcWindow.Session> pcSessions=[];
-    const double CardW = 132, CardH = 65;
+    const double CardW = 132;
+    static double CardH => AppTextHost.Choice==AppTextSize.Standard?65:73;
     // Device cards keep their fixed size so saved layouts do not move; their labels grow with Text Size only
     // as far as the card holds them (Large and Extra Large use the Large size) and trim with an ellipsis beyond that.
     static double CardText(double designSize) => AppTextSize.Size(designSize, AppTextHost.Choice==AppTextSize.ExtraLarge?AppTextSize.Large:AppTextHost.Choice);
@@ -509,24 +510,25 @@ public partial class MainWindow : Window
         foreach(var d in lab.Devices)
         {
             var accent=Hue(d.Kind);
+            var detail=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:
+                d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address";
             var card=new Border {
                 Width=CardW,Height=CardH,Background=Theme("Raised"),BorderBrush=device==d||cableStart==d?accent:Theme("Stroke"),
                 BorderThickness=new Thickness(device==d||cableStart==d?2:1),CornerRadius=new CornerRadius(8),
                 Cursor=cableMode?Cursors.Cross:Cursors.SizeAll,Opacity=d.Online?1:0.60,Focusable=true,
                 ToolTip=$"{d.Name} • {KindLabel(d.Kind)}"+(HasWorkspace(d)?" • Double-click to open":"")
             };
-            var stack=new StackPanel{Margin=new Thickness(9,6,7,1)};
+            // Keep the saved positions; the larger card has room for three lines even with a replay border.
+            var stack=new StackPanel{Margin=new Thickness(7,0,6,0),VerticalAlignment=VerticalAlignment.Center,UseLayoutRounding=true};
+            stack.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=CardText(10),FontWeight=FontWeights.SemiBold});
             var row=new DockPanel();
-            var icon=DeviceIcon(d.Kind,23);
+            var icon=DeviceIcon(d.Kind,21);
             icon.Margin=new Thickness(3,0,0,0);
             DockPanel.SetDock(icon,Dock.Right);
             row.Children.Add(icon);
-            var labels=new StackPanel();
-            labels.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=CardText(10),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
-            labels.Children.Add(new TextBlock{Text=d.Name,FontSize=CardText(16),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
-            row.Children.Add(labels);
+            row.Children.Add(new TextBlock{Text=d.Name,FontSize=CardText(16),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
             stack.Children.Add(row);
-            stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=CardText(10),TextTrimming=TextTrimming.CharacterEllipsis});
+            stack.Children.Add(new TextBlock{Text=detail,Foreground=Theme("Muted"),FontSize=CardText(10),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=detail});
             System.Windows.Automation.AutomationProperties.SetName(card,$"{d.Name}, {KindLabel(d.Kind)}, {(d.Online?"online":"offline")}");
             card.Child=stack; cards[d.Id]=card; Board.Children.Add(card); Place(d,card);
             card.MouseLeftButtonDown+=(_,e)=>{
@@ -1072,6 +1074,41 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("The Windows Server caption was clipped in the Devices rail.");
     }
 
+    void SmokeReadableCardsAndGuide()
+    {
+        var testLab=new LabState();
+        var pc=testLab.Add(DeviceKind.Computer,40,40);
+        pc.Network.IPv4="255.255.255.254";
+        var original=lab;
+        try
+        {
+            Replace(testLab,null);
+            var card=cards[pc.Id];
+            // Replay uses the thickest border, which leaves the least room for labels.
+            card.BorderThickness=new Thickness(3);
+            UpdateLayout();
+            var stack=(StackPanel)card.Child;
+            var labels=stack.Children.OfType<TextBlock>().ToArray();
+            if(labels.Length!=2||labels[0].Text!="WORKSTATION"||labels[1].Text!=pc.Network.IPv4)
+                throw new InvalidOperationException("The topology card lost its device kind or IPv4 address.");
+            foreach(var label in labels)
+            {
+                var text=new FormattedText(label.Text,CultureInfo.CurrentUICulture,label.FlowDirection,
+                    new Typeface(label.FontFamily,label.FontStyle,label.FontWeight,label.FontStretch),
+                    label.FontSize,label.Foreground,VisualTreeHelper.GetDpi(label).PixelsPerDip);
+                var bounds=label.TransformToAncestor(card).TransformBounds(new Rect(label.RenderSize));
+                if(text.Width>label.ActualWidth+0.5||text.Height>label.ActualHeight+0.5||
+                   bounds.Top<card.BorderThickness.Top-0.5||bounds.Bottom>card.ActualHeight-card.BorderThickness.Bottom+0.5)
+                    throw new InvalidOperationException($"Topology card clipped '{label.Text}' at {AppTextHost.Choice}: text={text.Width}x{text.Height}, label={label.ActualWidth}x{label.ActualHeight}, bounds={bounds}, card={card.ActualWidth}x{card.ActualHeight}.");
+            }
+        }
+        finally { Replace(original,null); }
+
+        var guide=new UserGuideWindow{Owner=this,Width=520,Height=360};
+        try { guide.Show(); guide.SmokeContentsLayout(); }
+        finally { guide.Close(); }
+    }
+
     void SmokeTextSize()
     {
         try
@@ -1094,8 +1131,10 @@ public partial class MainWindow : Window
             if(AppSettings.Load(settingsPath).TextSize!=AppTextSize.Large||!TextLargeItem.IsChecked||FontSize!=AppTextSize.Body(AppTextSize.Large))
                 throw new InvalidOperationException("Large text size did not apply from Appearance.");
             SmokeServerPaletteCaption();
+            SmokeReadableCardsAndGuide();
             SelectVisibleSize(TextExtraLargeItem);
             SmokeServerPaletteCaption();
+            SmokeReadableCardsAndGuide();
             var large=AppSettings.Load(settingsPath);
             if(large.TextSize!=AppTextSize.ExtraLarge||large.Theme!=before.Theme||TextExtraLargeItem.IsChecked!=true||TextStandardItem.IsChecked)
                 throw new InvalidOperationException("Extra Large text was not saved separately from the theme.");
@@ -1136,8 +1175,8 @@ public partial class MainWindow : Window
             if(ratio<ColorContrast.MinimumText)
                 throw new InvalidOperationException($"Light text contrast is {ratio:0.00}:1.");
             var pc=lab.Devices.First(d=>d.Kind==DeviceKind.Computer);
-            var labels=(StackPanel)((DockPanel)((StackPanel)cards[pc.Id].Child).Children[0]).Children.OfType<StackPanel>().Single();
-            if(((TextBlock)labels.Children[0]).Foreground is not SolidColorBrush kind || kind.Color!=((SolidColorBrush)FindResource("DeviceComputer")).Color)
+            var label=((StackPanel)cards[pc.Id].Child).Children.OfType<TextBlock>().Single(t=>t.Text==KindLabel(pc.Kind));
+            if(label.Foreground is not SolidColorBrush kind || kind.Color!=((SolidColorBrush)FindResource("DeviceComputer")).Color)
                 throw new InvalidOperationException("A device label did not use the light theme color.");
             if(lines.Values.First().Visible.Stroke is not SolidColorBrush cable || cable.Color!=((SolidColorBrush)FindResource("LinkUp")).Color)
                 throw new InvalidOperationException("A cable did not use the light theme color.");
@@ -1160,7 +1199,7 @@ public partial class MainWindow : Window
         if(lab.Devices.Count!=startup.Devices.Count||cards.Count!=startup.Devices.Count||lines.Count!=startup.Links.Count)throw new InvalidOperationException("Startup topology did not render.");
         if(Palette.Children.Count!=Enum.GetValues<DeviceKind>().Length ||
            Palette.Children.OfType<Button>().Any(b=>b.Content is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
-           cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
+           cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children.OfType<DockPanel>().SingleOrDefault() is not { } row || row.Children[0] is not Image {Source: DrawingImage}))
             throw new InvalidOperationException("Device icons did not load in both the palette and canvas.");
         Guard(()=>WebImageImporter.FromPng([0]),showDialog:false);
         if(!Status.Text.Contains("valid PNG file",StringComparison.Ordinal))
