@@ -248,7 +248,7 @@ public sealed class NetworkEngine(LabState lab)
     /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
     /// <param name="hopLimit">The packet's TTL: how many layer 3 hops it may take. It stops where the TTL runs out, so nothing past that point learns from it.</param>
     /// <param name="arrivalSources">Collects the packet's source address as each hop received it; NAT may have translated it on the way.</param>
-    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null, TransportFilter? transport = null, HashSet<(Guid FirewallId, TransportProtocol Protocol, string Source, int SourcePort, string Destination, int DestinationPort)>? statefulSessions = null, Dictionary<(Guid RouterId, TransportProtocol Protocol, string GlobalIp, int GlobalPort), PatSession>? patSessions = null)
+    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic? protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null, TransportFilter? transport = null, HashSet<(Guid FirewallId, TransportProtocol Protocol, string Source, int SourcePort, string Destination, int DestinationPort)>? statefulSessions = null, Dictionary<(Guid RouterId, TransportProtocol Protocol, string GlobalIp, int GlobalPort), PatSession>? patSessions = null)
     {
         var current = start;
         var visited = new HashSet<Guid>();
@@ -336,7 +336,9 @@ public sealed class NetworkEngine(LabState lab)
             // Firewall rules filter traffic to the firewall itself as well as traffic through it.
             if (current.Kind == DeviceKind.Firewall)
             {
-                var label = transport is { } t ? $"{t.Protocol.ToString().ToUpperInvariant()}/{t.DestinationPort} ({protocol})" : protocol.ToString();
+                var label = transport is { } t
+                    ? (protocol is { } p ? $"{t.Protocol.ToString().ToUpperInvariant()}/{t.DestinationPort} ({p})" : $"{t.Protocol.ToString().ToUpperInvariant()}/{t.DestinationPort}")
+                    : protocol?.ToString() ?? "Unknown";
                 if (current.StatefulFirewall == true && transport is { } st && statefulSessions is not null &&
                     statefulSessions.Contains((current.Id, st.Protocol, origin.ToString(), st.SourcePort, target.ToString(), st.DestinationPort)))
                 {
@@ -345,7 +347,7 @@ public sealed class NetworkEngine(LabState lab)
                 else
                 {
                     var rule = current.Rules.FirstOrDefault(r =>
-                        (r.Protocol is null || r.Protocol == protocol) &&
+                        (r.Protocol is null || (protocol is not null && r.Protocol == protocol)) &&
                         (r.Transport is null || (transport is { } tf && r.Transport == tf.Protocol)) &&
                         (r.Port is null || (transport is { } tp && (r.Port == tp.DestinationPort || r.Port == tp.SourcePort))) &&
                         MatchRule(r.Source, origin) && MatchRule(r.Destination, target));

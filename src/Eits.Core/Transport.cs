@@ -87,8 +87,8 @@ public sealed class TransportEngine(LabState lab)
     public const int EphemeralMax = 65535;
     readonly NetworkEngine net = new(lab);
 
-    /// <summary>Maps a well-known transport/port pair to its simulated <see cref="Traffic"/> category.</summary>
-    public static Traffic TrafficFor(TransportProtocol protocol, int port) => (protocol, port) switch
+    /// <summary>Maps a well-known transport/port pair to its simulated <see cref="Traffic"/> category, or null for unmapped TCP/UDP ports (never falling back to ICMP).</summary>
+    public static Traffic? TrafficFor(TransportProtocol protocol, int port) => (protocol, port) switch
     {
         (_, 53) => Traffic.Dns,
         (TransportProtocol.Udp, 67 or 68) => Traffic.Dhcp,
@@ -100,7 +100,7 @@ public sealed class TransportEngine(LabState lab)
         (TransportProtocol.Udp, 123) => Traffic.Ntp,
         (TransportProtocol.Udp, 161) => Traffic.Snmp,
         (TransportProtocol.Udp, 514) => Traffic.Syslog,
-        _ => Traffic.Icmp
+        _ => null
     };
 
     /// <summary>Human-readable service name for a well-known port, or a generic label for custom ports.</summary>

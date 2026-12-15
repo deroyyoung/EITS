@@ -480,4 +480,88 @@ static class TransportOsiTests
         var sym = transport.ConnectTcp(pc, "10.20.1.10", 80);
         T(sym.Success && sym.Outcome == TransportOutcome.Established, sym.Message);
     }
+
+    public static void UnmappedTcpUdpPortsDoNotMatchIcmpRulesAndOutcomesAreDeterministic()
+    {
+        // Unmapped TCP/UDP ports map to null (never Traffic.Icmp); well-known simulated ports still map.
+        Eq<Traffic?>(null, TransportEngine.TrafficFor(TransportProtocol.Tcp, 443));
+        Eq<Traffic?>(null, TransportEngine.TrafficFor(TransportProtocol.Tcp, 8080));
+        Eq<Traffic?>(null, TransportEngine.TrafficFor(TransportProtocol.Udp, 5000));
+        Eq<Traffic?>(Traffic.Http, TransportEngine.TrafficFor(TransportProtocol.Tcp, 80));
+        Eq<Traffic?>(Traffic.Dns, TransportEngine.TrafficFor(TransportProtocol.Udp, 53));
+
+        var (lab, pc, fw, srv) = BuildRoutedFirewallLab();
+        var net = new NetworkEngine(lab);
+        var transport = new TransportEngine(lab);
+
+        // Legacy ICMP-only allow rule must permit ICMP, yet MUST block unmapped TCP/UDP ports (TimedOut).
+        fw.Rules.Add(new FirewallRule("*", "*", Traffic.Icmp, true));
+        var icmp = net.Send(pc, "10.20.1.10", Traffic.Icmp);
+        T(icmp.Success, $"Legacy ICMP rule should permit ping: {icmp.Message}");
+
+        var tcp443First = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        var tcp443Second = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        T(!tcp443First.Success && tcp443First.Outcome == TransportOutcome.TimedOut, $"TCP/443 must not match ICMP-only rule: {tcp443First.Message}");
+        Eq(TcpState.TimedOut, tcp443First.FinalState);
+        T(!tcp443First.Message.Contains("Icmp", StringComparison.OrdinalIgnoreCase), $"Unmapped TCP/443 error should not label traffic as Icmp: {tcp443First.Message}");
+        Eq(tcp443First.Outcome, tcp443Second.Outcome);
+        Eq(tcp443First.SourcePort, tcp443Second.SourcePort);
+        Eq(tcp443First.Segments.Count, tcp443Second.Segments.Count);
+
+        var udp5000First = transport.SendUdp(pc, "10.20.1.10", 5000);
+        var udp5000Second = transport.SendUdp(pc, "10.20.1.10", 5000);
+        T(!udp5000First.Success && udp5000First.Outcome == TransportOutcome.TimedOut, $"UDP/5000 must not match ICMP-only rule: {udp5000First.Message}");
+        Eq(TcpState.Stateless, udp5000First.FinalState);
+        T(!udp5000First.Message.Contains("Icmp", StringComparison.OrdinalIgnoreCase), $"Unmapped UDP/5000 error should not label traffic as Icmp: {udp5000First.Message}");
+        Eq(udp5000First.Outcome, udp5000Second.Outcome);
+        Eq(udp5000First.SourcePort, udp5000Second.SourcePort);
+
+        // With an explicit allow-all rule, closed ports are deterministically Refused (not TimedOut).
+        fw.Rules.Clear();
+        fw.Rules.Add(new FirewallRule("*", "*", null, true));
+
+        var tcpRefused1 = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        var tcpRefused2 = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        Eq(TransportOutcome.Refused, tcpRefused1.Outcome);
+        Eq(TcpState.Refused, tcpRefused1.FinalState);
+        Eq(tcpRefused1.Outcome, tcpRefused2.Outcome);
+        Eq(tcpRefused1.SourcePort, tcpRefused2.SourcePort);
+        Eq(string.Join("|", tcpRefused1.Segments.Select(s => s.Flags)), string.Join("|", tcpRefused2.Segments.Select(s => s.Flags)));
+        T(tcpRefused1.Segments.Any(s => s.Flags == "RST, ACK"), "Expected RST, ACK on refused TCP/443.");
+
+        var udpRefused1 = transport.SendUdp(pc, "10.20.1.10", 5000);
+        var udpRefused2 = transport.SendUdp(pc, "10.20.1.10", 5000);
+        Eq(TransportOutcome.Refused, udpRefused1.Outcome);
+        Eq(TcpState.Stateless, udpRefused1.FinalState);
+        Eq(udpRefused1.Outcome, udpRefused2.Outcome);
+        Eq(udpRefused1.SourcePort, udpRefused2.SourcePort);
+        Eq(string.Join("|", udpRefused1.Segments.Select(s => s.Flags)), string.Join("|", udpRefused2.Segments.Select(s => s.Flags)));
+        T(udpRefused1.Segments.Any(s => s.Flags == "ICMP Port Unreachable"), "Expected ICMP Port Unreachable on refused UDP/5000.");
+
+        // One-way forward allow on closed TCP/443 blocks the RST, ACK on the return path -> deterministic TimedOut.
+        fw.Rules.Clear();
+        fw.Rules.Add(new FirewallRule("10.10.1.0/24", "10.20.1.10/32", null, true, TransportProtocol.Tcp, 443));
+        var rstLost1 = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        var rstLost2 = transport.ConnectTcp(pc, "10.20.1.10", 443);
+        Eq(TransportOutcome.TimedOut, rstLost1.Outcome);
+        Eq(rstLost1.Outcome, rstLost2.Outcome);
+        Eq(rstLost1.SourcePort, rstLost2.SourcePort);
+        T(rstLost1.Segments.Any(s => s.Flags == "RST, ACK"), "Server should generate RST, ACK before return path drops it.");
+
+        // Offline server -> deterministic TimedOut.
+        fw.Rules.Clear();
+        fw.Rules.Add(new FirewallRule("*", "*", null, true));
+        srv.Online = false;
+        var offline1 = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        var offline2 = transport.ConnectTcp(pc, "10.20.1.10", 80);
+        Eq(TransportOutcome.TimedOut, offline1.Outcome);
+        Eq(offline1.Outcome, offline2.Outcome);
+        Eq(offline1.SourcePort, offline2.SourcePort);
+
+        // Grouped Console Help from #212 keeps TRANSPORT & OSI commands readable and within width limit.
+        T(LabShell.Help.Contains("TRANSPORT & OSI", StringComparison.Ordinal), "Missing TRANSPORT & OSI help heading.");
+        T(LabShell.Help.Contains("netstat [-ano]", StringComparison.Ordinal), "Missing netstat in Console Help.");
+        T(LabShell.Help.Contains("tnc <IP|device> -port", StringComparison.Ordinal), "Missing tnc in Console Help.");
+        T(LabShell.Help.Contains("osi <IP|device>", StringComparison.Ordinal), "Missing osi in Console Help.");
+    }
 }
