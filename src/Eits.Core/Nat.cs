@@ -73,4 +73,25 @@ public static class Nat
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes($"pat|{insideIp}|{insidePort}|{protocol}"));
         return 10000 + (((hash[0] << 8) | hash[1]) % 55536);
     }
+
+    /// <summary>Allocates a deterministic translated outside port (10000–65535), linearly probing if another active inside flow already holds the hashed port.</summary>
+    public static int AllocatePatPort(
+        Guid routerId,
+        IPAddress insideIp,
+        int insidePort,
+        TransportProtocol protocol,
+        string outsideIp,
+        IReadOnlyDictionary<(Guid RouterId, TransportProtocol Protocol, string GlobalIp, int GlobalPort), PatSession> active)
+    {
+        int start = PatPort(insideIp, insidePort, protocol);
+        string inside = insideIp.ToString();
+        for (int offset = 0; offset < 55536; offset++)
+        {
+            int candidate = 10000 + ((start - 10000 + offset) % 55536);
+            if (!active.TryGetValue((routerId, protocol, outsideIp, candidate), out var existing) ||
+                (existing.InsideLocal == inside && existing.InsidePort == insidePort))
+                return candidate;
+        }
+        throw new InvalidOperationException("PAT outside port table is exhausted.");
+    }
 }

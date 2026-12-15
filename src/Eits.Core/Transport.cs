@@ -458,7 +458,7 @@ public sealed class TransportEngine(LabState lab)
         // Step 4: TCP final ACK (ESTABLISHED) + graceful close (FIN → FIN, ACK → ACK).
         var ackSeg = new TransportSegment("OUT", TransportProtocol.Tcp, origin.ToString(), srcPort, destination.ToString(), port, "ACK", "Handshake complete (ESTABLISHED)");
         var finSeg = new TransportSegment("OUT", TransportProtocol.Tcp, origin.ToString(), srcPort, destination.ToString(), port, "FIN, ACK", "Client initiates graceful close");
-        var finAckSeg = new TransportSegment("IN", TransportProtocol.Tcp, outbound.target.ToString(), port, outbound.origin.ToString(), srcPort, "FIN, ACK", $"{responder.Name} acknowledges close");
+        var finAckSeg = new TransportSegment("IN", TransportProtocol.Tcp, outbound.target.ToString(), port, outbound.origin.ToString(), replyDstPort, "FIN, ACK", $"{responder.Name} acknowledges close");
         var finalAck = new TransportSegment("OUT", TransportProtocol.Tcp, origin.ToString(), srcPort, destination.ToString(), port, "ACK", "Connection closed cleanly (CLOSED)");
         segments.Add(ackSeg);
         segments.Add(finSeg);

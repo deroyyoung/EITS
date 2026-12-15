@@ -402,9 +402,20 @@ static class TransportOsiTests
         T(dns1.Success && dns1.Outcome == TransportOutcome.Delivered, $"PC1 PAT UDP/53 failed: {dns1.Message}");
         T(http1.Trace.Any(l => l.Contains("PAT inside source 10.10.1.10:") && l.Contains("203.0.113.1:")), string.Join("\n", http1.Trace));
         T(http1.Trace.Any(l => l.Contains("PAT outside destination 203.0.113.1:") && l.Contains("10.10.1.10:")), string.Join("\n", http1.Trace));
-        T(Nat.PatPort(System.Net.IPAddress.Parse("10.10.1.10"), http1.SourcePort, TransportProtocol.Tcp) !=
-          Nat.PatPort(System.Net.IPAddress.Parse("10.10.1.20"), http2.SourcePort, TransportProtocol.Tcp),
-          "Distinct inside PCs should receive distinct translated PAT ports.");
+        var patPort1 = Nat.PatPort(System.Net.IPAddress.Parse("10.10.1.10"), http1.SourcePort, TransportProtocol.Tcp);
+        var patPort2 = Nat.PatPort(System.Net.IPAddress.Parse("10.10.1.20"), http2.SourcePort, TransportProtocol.Tcp);
+        T(patPort1 != patPort2, "Distinct inside PCs should receive distinct translated PAT ports.");
+        var finAck = http1.Segments.Last(s => s.Direction == "IN" && s.Flags == "FIN, ACK");
+        Eq(patPort1, finAck.DestinationPort, "Server FIN, ACK under PAT must target the translated outside port.");
+
+        // Deterministic collision probing: if another inside host already holds the hashed outside port, probe linearly without clobbering.
+        var collidingTable = new Dictionary<(Guid RouterId, TransportProtocol Protocol, string GlobalIp, int GlobalPort), PatSession>
+        {
+            [(r1.Id, TransportProtocol.Tcp, "203.0.113.1", patPort1)] =
+                new PatSession(r1.Id, TransportProtocol.Tcp, "10.10.1.99", 55000, "203.0.113.1", patPort1)
+        };
+        var probed = Nat.AllocatePatPort(r1.Id, System.Net.IPAddress.Parse("10.10.1.10"), http1.SourcePort, TransportProtocol.Tcp, "203.0.113.1", collidingTable);
+        T(probed != patPort1 && probed is >= 10000 and <= 65535, $"Expected collision probe away from {patPort1}, got {probed}.");
 
         var showNat = cli.Execute("show ip nat translations").Text;
         T(showNat.Contains("PAT overload: list NAT_LAN"), showNat);

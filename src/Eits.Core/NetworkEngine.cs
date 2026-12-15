@@ -276,7 +276,7 @@ public sealed class NetworkEngine(LabState lab)
                 Nat.OverloadMatches(current, overload.AccessList, origin) &&
                 IpMath.Parse(route.output.Address.IPv4, out var outsideIp) && outsideIp.AddressFamily == AddressFamily.InterNetwork)
             {
-                int globalPort = Nat.PatPort(origin, patOut.SourcePort, patOut.Protocol);
+                int globalPort = Nat.AllocatePatPort(current.Id, origin, patOut.SourcePort, patOut.Protocol, outsideIp.ToString(), patSessions);
                 patSessions[(current.Id, patOut.Protocol, outsideIp.ToString(), globalPort)] =
                     new PatSession(current.Id, patOut.Protocol, origin.ToString(), patOut.SourcePort, outsideIp.ToString(), globalPort);
                 trace.Add($"{current.Name}: PAT inside source {origin}:{patOut.SourcePort} → {outsideIp}:{globalPort}");
