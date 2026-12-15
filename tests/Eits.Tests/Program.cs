@@ -83,6 +83,8 @@ var tests = new (string Name,Action Test)[] {
     ("IPv4 and IPv6 connected route with return path",Routing),
     ("longest-prefix static route",Static),
     ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
+    ("change-window snapshots record router show output and compare pre- and post-check without changing the lab",RouterChangeSnapshots),
+    ("change-window snapshots record switch show output, refuse mismatched devices and survive a powered-off device",SwitchChangeSnapshots),
     ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
     ("router CLI static route affects simulated forwarding",RouterRouteConsole),
     ("tagged router subinterfaces route both ways and obey trunk membership",RouterOnAStick),
@@ -750,6 +752,78 @@ static void Static()
     var n=new NetworkEngine(l);T(!n.Send(a,b.Name).Success);
     r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
     var p=n.Send(a,b.Name);T(p.Success,p.Message);T(p.Trace.Any(h=>h.Contains("10.10.2.2")));
+}
+static void SnapshotCommands(string[] expected,string[] actual)=>
+    T(expected.SequenceEqual(actual),$"Expected {string.Join(", ",expected)}; got {string.Join(", ",actual)}.");
+static void RouterChangeSnapshots()
+{
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var cli=new RouterConsole(l,r);
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    ChangeSnapshot Take(LabState lab,Device device,string label,string? prompt=null)
+    {
+        var before=Persistence.Encode(lab);var revision=lab.Revision;
+        var snap=ChangeSnapshot.Capture(lab,device,label);
+        // Capturing never changes the lab, its event log or the learner's CLI mode, and nothing is saved in the lab file.
+        Eq(before,Persistence.Encode(lab));Eq(revision,lab.Revision);if(prompt is not null)Eq(prompt,cli.Prompt);
+        return snap;
+    }
+    Run("enable");Run("configure terminal");
+    var pre=Take(l,r,ChangeSnapshot.PreCheck,"RTR01(config)#");
+    SnapshotCommands(["show ip interface brief","show ip route","show ip ospf neighbor"],pre.Sections.Select(x=>x.Command).ToArray());
+    Run("end");Eq(new RouterConsole(l,r).Execute("show ip route").Text,pre.Sections[1].Output);Run("configure terminal");
+    // Two snapshots with no change in between compare clean.
+    Eq("RTR01: Pre-check vs Pre-check (- only in Pre-check, + only in Pre-check)\nNo changes in any recorded command.",
+        ChangeSnapshot.Compare(pre,Take(l,r,ChangeSnapshot.PreCheck)));
+    Run("interface Gi0/1");Run("shutdown");Run("end");
+    var post=Take(l,r,ChangeSnapshot.PostCheck,"RTR01#");
+    Eq(string.Join("\n",
+        "RTR01: Pre-check vs Post-check (- only in Pre-check, + only in Post-check)",
+        "show ip interface brief",
+        " - Gi0/1       10.77.20.1/24          up/up                   SW02",
+        " + Gi0/1       10.77.20.1/24          administratively down   SW02",
+        "show ip route",
+        " - C  10.77.20.0/24 via Gi0/1",
+        "Unchanged: show ip ospf neighbor."),ChangeSnapshot.Compare(pre,post));
+    var changes=ChangeSnapshot.Changes(pre,post);
+    T(changes.Select(c=>c.Changed).SequenceEqual([true,true,false]));
+    Eq(pre.Sections[1].Output,changes[1].Before);Eq(post.Sections[1].Output,changes[1].After);
+    // A powered-off router records the power message, so the comparison shows the outage rather than failing.
+    r.Online=false;var off=Take(l,r,ChangeSnapshot.PostCheck);
+    T(off.Sections.All(x=>x.Output.Contains("Power on")),off.Sections[0].Output);
+    T(ChangeSnapshot.Changes(post,off).All(c=>c.Changed&&c.Added.Count==1));
+    r.Online=true;
+
+    // OSPF neighbors: on the capstone baseline, cutting the HQ to BR1 carrier drops that adjacency in the post-check.
+    var cap=Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-baseline.eits.json")));
+    var hq=cap.Devices.Single(d=>d.Name=="HQ-RTR");var br1=cap.Devices.Single(d=>d.Name=="BR1-RTR");
+    var before=Take(cap,hq,ChangeSnapshot.PreCheck);
+    T(before.Sections[2].Output.Contains("FULL"),before.Sections[2].Output);
+    cap.Links.Single(k=>k.Has(hq.Id)&&k.Has(br1.Id)).Enabled=false;
+    var after=Take(cap,hq,ChangeSnapshot.PostCheck);
+    var ospf=ChangeSnapshot.Changes(before,after).Single(c=>c.Command=="show ip ospf neighbor");
+    T(ospf.Changed&&ospf.Removed.Any(x=>x.Contains("FULL")),ChangeSnapshot.Compare(before,after));
+    T(ChangeSnapshot.Changes(before,after).Single(c=>c.Command=="show ip route").Changed);
+}
+static void SwitchChangeSnapshots()
+{
+    var(l,a,b,s,s2,cli)=SwitchLab();
+    var pre=ChangeSnapshot.Capture(l,s,ChangeSnapshot.PreCheck);
+    SnapshotCommands(["show interfaces status","show vlan brief","show interfaces trunk","show spanning-tree","show etherchannel summary"],pre.Sections.Select(x=>x.Command).ToArray());
+    T(cli.Execute("enable").Succeeded);T(cli.Execute("configure terminal").Succeeded);T(cli.Execute("interface Gi1/0/1").Succeeded);
+    T(cli.Execute("switchport access vlan 20").Succeeded);T(cli.Execute("end").Succeeded);
+    var saved=Persistence.Encode(l);var revision=l.Revision;
+    var post=ChangeSnapshot.Capture(l,s,ChangeSnapshot.PostCheck);
+    Eq(saved,Persistence.Encode(l));Eq(revision,l.Revision);Eq("SW01#",cli.Prompt);
+    var report=ChangeSnapshot.Compare(pre,post).Split('\n');
+    Eq("SW01: Pre-check vs Post-check (- only in Pre-check, + only in Post-check)",report[0]);
+    T(report.Contains("show interfaces status")&&report.Contains("show vlan brief"));
+    T(report.Any(x=>x.StartsWith(" - Gi1/0/1")&&x.Contains(" 10 "))&&report.Any(x=>x.StartsWith(" + Gi1/0/1")&&x.Contains(" 20 ")),string.Join("\n",report));
+    Eq("Unchanged: show interfaces trunk, show spanning-tree, show etherchannel summary.",report[^1]);
+    // Only one device per comparison, and only routers and switches.
+    var other=ChangeSnapshot.Capture(l,s2,ChangeSnapshot.PostCheck);
+    T(Rejected(()=>ChangeSnapshot.Changes(pre,other)).Contains("same device"));
+    Reject(()=>ChangeSnapshot.Capture(l,a,ChangeSnapshot.PreCheck));
+    Reject(()=>ChangeSnapshot.Capture(new LabState(),s,ChangeSnapshot.PreCheck));
 }
 static void RouterInterfaceConsole()
 {
