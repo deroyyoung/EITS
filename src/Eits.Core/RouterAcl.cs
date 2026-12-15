@@ -166,7 +166,7 @@ public sealed partial class RouterAcl(LabState lab)
         }
         var hit = list.Entries.FirstOrDefault(e =>
             (e.Transport is null || (transport is { } tf && e.Transport == tf.Protocol)) &&
-            (e.Port is null || (transport is { } tp && (e.Port == tp.DestinationPort || e.Port == tp.SourcePort))) &&
+            (e.Port is null || (transport is { } tp && e.Port == tp.DestinationPort)) &&
             Covers(e.Source, source) && Covers(e.Destination, destination));
         if (hit is not null && commit)
         {

@@ -53,6 +53,7 @@ var tests = new (string Name,Action Test)[] {
     ("PAT overload shares one outside IP across multiple inside PCs with distinct ports and survives reload",TransportOsiTests.PatOverloadSharesSingleOutsideIpAcrossMultipleInsidePcsAndReloads),
     ("asymmetric routing across two stateful firewalls drops return SYN-ACK until symmetry is restored",TransportOsiTests.AsymmetricRoutingThroughTwoStatefulFirewallsDropsReturnTraffic),
     ("unmapped TCP/UDP ports never match legacy ICMP rules and refused vs timed-out outcomes are deterministic",TransportOsiTests.UnmappedTcpUdpPortsDoNotMatchIcmpRulesAndOutcomesAreDeterministic),
+    ("router extended ACL eq port matches destination port only and persistence rejects port without transport or bad TransportProtocol",TransportOsiTests.RouterAclDestinationPortAndFirewallPersistenceValidation),
     ("a standard sign-in on a server cannot change DNS and the record list stays",StandardOnServerCannotChangeDns),
     ("a standard sign-in on a server cannot change directory objects and the user list stays",StandardOnServerCannotChangeDirectory),
     ("Dns Admins can change server DNS but not a PC adapter or users",DnsAdminsCanChangeDnsButNotUsers),

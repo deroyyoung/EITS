@@ -564,4 +564,67 @@ static class TransportOsiTests
         T(LabShell.Help.Contains("tnc <IP|device> -port", StringComparison.Ordinal), "Missing tnc in Console Help.");
         T(LabShell.Help.Contains("osi <IP|device>", StringComparison.Ordinal), "Missing osi in Console Help.");
     }
+
+    public static void RouterAclDestinationPortAndFirewallPersistenceValidation()
+    {
+        // Router extended ACL `eq <port>` matches destination port ONLY (IOS semantics):
+        // an inbound ACL on the server-facing interface with `permit tcp any any eq 80` must NOT match return SYN,ACK (src=80, dst=ephemeral).
+        var lab = new LabState { Name = "ACL Direction Lab" };
+        var pc = lab.Add(DeviceKind.Computer, 60, 100);
+        pc.Name = "PC1";
+        pc.Network = new() { IPv4 = "10.10.1.10", Prefix4 = 24, Gateway4 = "10.10.1.1" };
+        var r1 = lab.Add(DeviceKind.Router, 220, 100);
+        r1.Name = "R1";
+        var srv = lab.Add(DeviceKind.Server, 380, 100);
+        srv.Name = "SRV1";
+        srv.Network = new() { IPv4 = "10.20.1.10", Prefix4 = 24, Gateway4 = "10.20.1.1" };
+        srv.Server.WebHome = new WebPage("App", "ACL test");
+
+        lab.Connect(pc, r1).At(r1.Id).Network = new() { IPv4 = "10.10.1.1", Prefix4 = 24 };
+        lab.Connect(r1, srv).At(r1.Id).Network = new() { IPv4 = "10.20.1.1", Prefix4 = 24 };
+
+        var cli = new RouterConsole(lab, r1);
+        cli.Execute("enable");
+        cli.Execute("configure terminal");
+        cli.Execute("ip access-list extended SRV_IN");
+        cli.Execute("permit tcp any any eq 80");
+        cli.Execute("exit");
+        cli.Execute("interface Gi0/1");
+        cli.Execute("ip access-group SRV_IN in");
+        cli.Execute("end");
+
+        var transport = new TransportEngine(lab);
+        var blockedReturn = transport.ConnectTcp(pc, "10.20.1.10", 80, learnArp: true);
+        T(!blockedReturn.Success && blockedReturn.Outcome == TransportOutcome.TimedOut && blockedReturn.Message.Contains("SRV_IN"),
+            $"Return traffic with src=80, dst=ephemeral must NOT match `eq 80`: {blockedReturn.Message}");
+
+        // Permitting return TCP without destination port restriction allows the handshake to complete.
+        cli.Execute("configure terminal");
+        cli.Execute("ip access-list extended SRV_IN");
+        cli.Execute("permit tcp host 10.20.1.10 10.10.1.0 0.0.0.255");
+        cli.Execute("end");
+        var ok = transport.ConnectTcp(pc, "10.20.1.10", 80, learnArp: true);
+        T(ok.Success && ok.Outcome == TransportOutcome.Established, $"Expected TCP/80 to succeed once return TCP is permitted: {ok.Message}");
+
+        // Persistence must reject FirewallRule with Port but null Transport, and malformed TransportProtocol enum strings.
+        var (fwLab, _, fw, _) = BuildRoutedFirewallLab();
+        fw.Rules.Add(new FirewallRule("*", "*", null, true, TransportProtocol.Tcp, 80));
+        var validJson = Persistence.Encode(fwLab);
+        Persistence.Decode(validJson);
+
+        fw.Rules[0] = new FirewallRule("*", "*", null, true, null, 80);
+        bool portWithoutTransportRejected = false;
+        try { Persistence.Decode(Persistence.Encode(fwLab)); }
+        catch (InvalidDataException) { portWithoutTransportRejected = true; }
+        T(portWithoutTransportRejected, "Expected Persistence.Decode to reject FirewallRule with Port but no Transport.");
+
+        foreach (var badProto in new[] { "\"Transport\": \"Tcp, Udp\"", "\"Transport\": \"7\"", "\"Transport\": \"sctp\"" })
+        {
+            var mutated = validJson.Replace("\"Transport\": \"Tcp\"", badProto, StringComparison.Ordinal);
+            bool badEnumRejected = false;
+            try { Persistence.Decode(mutated); }
+            catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidDataException) { badEnumRejected = true; }
+            T(badEnumRejected, $"Expected Persistence.Decode to reject malformed {badProto}.");
+        }
+    }
 }
