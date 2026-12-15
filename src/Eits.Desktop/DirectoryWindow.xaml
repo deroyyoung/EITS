@@ -32,16 +32,20 @@
         <TreeView.Resources>
           <Style TargetType="TreeViewItem">
   <Setter Property="HeaderTemplate"><Setter.Value><DataTemplate>
-            <Border x:Name="DirectoryHeader" Padding="5,3" Background="Transparent" CornerRadius="3">
+            <Border x:Name="DirectoryHeader" Padding="5,3" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="3">
               <TextBlock x:Name="DirectoryLabel" Text="{Binding}" Foreground="{DynamicResource Text}"/>
             </Border>
             <DataTemplate.Triggers>
               <DataTrigger Binding="{Binding IsMouseOver, ElementName=DirectoryHeader}" Value="True">
                 <Setter TargetName="DirectoryHeader" Property="Background" Value="{DynamicResource ControlHover}"/>
+                <Setter TargetName="DirectoryLabel" Property="Foreground" Value="{DynamicResource SelectedText}"/>
               </DataTrigger>
               <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True">
                 <Setter TargetName="DirectoryHeader" Property="Background" Value="{DynamicResource ControlSelected}"/>
                 <Setter TargetName="DirectoryLabel" Property="Foreground" Value="{DynamicResource SelectedText}"/>
+              </DataTrigger>
+              <DataTrigger Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource AncestorType=TreeViewItem}}" Value="True">
+                <Setter TargetName="DirectoryHeader" Property="BorderBrush" Value="{DynamicResource Accent}"/>
               </DataTrigger>
             </DataTemplate.Triggers>
           </DataTemplate></Setter.Value></Setter>
@@ -60,9 +64,9 @@
                   <GridViewRowPresenter Content="{TemplateBinding Content}" VerticalAlignment="Center"/>
                 </Border>
                 <ControlTemplate.Triggers>
-                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="DirectoryRow" Property="Background" Value="{DynamicResource ControlHover}"/></Trigger>
+                  <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="DirectoryRow" Property="Background" Value="{DynamicResource ControlHover}"/><Setter Property="Foreground" Value="{DynamicResource SelectedText}"/></Trigger>
                   <Trigger Property="IsSelected" Value="True"><Setter TargetName="DirectoryRow" Property="Background" Value="{DynamicResource ControlSelected}"/><Setter Property="Foreground" Value="{DynamicResource SelectedText}"/></Trigger>
-                  <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="DirectoryRow" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
+                  <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="DirectoryRow" Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter TargetName="DirectoryRow" Property="BorderThickness" Value="2"/></Trigger>
                 </ControlTemplate.Triggers>
               </ControlTemplate>
             </Setter.Value></Setter>

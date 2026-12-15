@@ -25,6 +25,7 @@ var tests = new (string Name,Action Test)[] {
     ("Start Here opens First Steps and will not replace an unsaved lab without a yes",StartHereEntry),
     ("workspace theme text stays readable on the dark blue workspace and was not on white",WorkspaceThemeContrast),
     ("light and dark themes share brush keys and meet WCAG AA",LightAndDarkThemeContrast),
+    ("light theme focus rings, primary button contrast, high-contrast pairings, and pinned Windows screens",LightThemeFocusAndHighContrastAudit),
     ("theme preference defaults to Dark and round-trips without clearing the tour",ThemePreferenceRoundTrip),
     ("window placement keeps a centered or restored window inside the work area",WindowPlacementFits),
     ("DHCP relay selects per-VLAN scopes and preserves leases and helper configuration",DhcpRelayScopes),
@@ -8035,6 +8036,65 @@ static void LightAndDarkThemeContrast()
     Eq("#E6EFFA",dark["Text"]);
     Eq("#0C111B",dark["Bg"]);
     T(light["Text"]!=dark["Text"]&&light["Bg"]!=dark["Bg"]);
+}
+
+static void LightThemeFocusAndHighContrastAudit()
+{
+    var light=ThemeBrushes("Themes/Light.xaml");
+    var dark=ThemeBrushes("Themes/Dark.xaml");
+
+    // In Light mode, PrimaryFill equals Accent; the Primary button focus ring must use a brush (Text) that contrasts with adjacent surfaces.
+    T(ColorContrast.Ratio(light["Text"],light["Bg"])>=ColorContrast.MinimumText);
+    T(ColorContrast.Ratio(light["Text"],light["Panel"])>=ColorContrast.MinimumText);
+    T(ColorContrast.Ratio(dark["Text"],dark["PrimaryFill"])>=ColorContrast.MinimumText);
+
+    // Every App.xaml interactive control type must define explicit keyboard focus styling, and ListBoxItem hover must pair with SelectedText for High Contrast.
+    var appXaml=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","App.xaml")));
+    T(appXaml.Contains("x:Name=\"FocusRing\"",StringComparison.Ordinal),"Button focus ring missing in App.xaml.");
+    T(appXaml.Contains("BorderBrush=\"{DynamicResource Text}\" BorderThickness=\"2\"",StringComparison.Ordinal),"Primary button distinct focus ring missing in App.xaml.");
+    T(appXaml.Contains("Property=\"IsMouseOver\" Value=\"True\"><Setter TargetName=\"ListRow\" Property=\"Background\" Value=\"{DynamicResource ControlHover}\"/><Setter Property=\"Foreground\" Value=\"{DynamicResource SelectedText}\"/>",StringComparison.Ordinal),
+        "ListBoxItem hover must set SelectedText for High Contrast.");
+    foreach(var target in new[]{"TargetType=\"TextBox\"","TargetType=\"PasswordBox\"","TargetType=\"CheckBox\"","TargetType=\"TabItem\""})
+    {
+        var idx=appXaml.IndexOf(target,StringComparison.Ordinal);
+        T(idx>=0,$"{target} style missing in App.xaml.");
+        var end=appXaml.IndexOf("</Style>",idx,StringComparison.Ordinal);
+        var block=appXaml[idx..end];
+        T(block.Contains("IsKeyboardFocused",StringComparison.Ordinal),$"{target} is missing IsKeyboardFocused trigger in App.xaml.");
+    }
+
+    // High-contrast hover/selection pairings across workspace windows must set SelectedText when using Highlight-backed surfaces.
+    var fwXaml=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","FirewallWindow.xaml")));
+    T(fwXaml.Contains("Property=\"Foreground\" Value=\"{DynamicResource SelectedText}\"",StringComparison.Ordinal),"FirewallWindow TraceComboOption missing SelectedText.");
+    var ticketXaml=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","TicketWindow.xaml")));
+    T(ticketXaml.Contains("Property=\"Foreground\" Value=\"{DynamicResource SelectedText}\"",StringComparison.Ordinal),"TicketWindow TicketPriorityOption missing SelectedText.");
+    var dirXaml=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","DirectoryWindow.xaml")));
+    T(dirXaml.Contains("TargetName=\"DirectoryLabel\" Property=\"Foreground\" Value=\"{DynamicResource SelectedText}\"",StringComparison.Ordinal),"DirectoryWindow tree hover missing SelectedText.");
+    var builderXaml=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","LabBuilderWindow.xaml")));
+    T(builderXaml.Contains("TargetName=\"Row\" Property=\"Background\" Value=\"{DynamicResource ControlHover}\"/><Setter Property=\"Foreground\" Value=\"{DynamicResource SelectedText}\"/>",StringComparison.Ordinal),"LabBuilderWindow StepLink hover missing SelectedText.");
+    var guideXaml=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","UserGuideWindow.xaml")));
+    T(guideXaml.Contains("Property=\"Background\" Value=\"{DynamicResource ControlSelected}\"",StringComparison.Ordinal) &&
+      guideXaml.Contains("Property=\"Foreground\" Value=\"{DynamicResource SelectedText}\"",StringComparison.Ordinal),
+      "UserGuideWindow Hyperlink focus must pair ControlSelected with SelectedText.");
+
+    // High Contrast host must also synchronize WPF SystemColors selection brush keys, and TourOverlay must not hardcode dark-theme teal glow.
+    var themeHost=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","AppThemeHost.cs")));
+    T(themeHost.Contains("SystemColors.HighlightBrushKey",StringComparison.Ordinal) &&
+      themeHost.Contains("SystemColors.HighlightTextBrushKey",StringComparison.Ordinal),
+      "AppThemeHost.HighContrast must map SystemColors highlight brush keys.");
+    var tour=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","TourOverlay.cs")));
+    T(!tour.Contains("0x73,0xDD,0xCF",StringComparison.Ordinal) && tour.Contains("SystemParameters.HighContrast",StringComparison.Ordinal),
+      "TourOverlay must adapt spotlight glow/borders to theme and High Contrast.");
+
+    // Simulated Windows screens keep their pinned Dark.xaml styling untouched.
+    foreach(var win in new[]{"PcWindow.xaml","ServerWindow.xaml","AddRolesWizardWindow.xaml"})
+        T(File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop",win))).Contains("Themes/Dark.xaml",StringComparison.Ordinal),
+          $"{win} must remain pinned to Themes/Dark.xaml.");
+
+    // User guide documents Appearance keyboard switching and High Contrast.
+    var mainGuide=File.ReadAllText(RepoFile(Path.Combine("docs","user-guide","main-window.md")));
+    T(mainGuide.Contains("Alt+A",StringComparison.Ordinal) && mainGuide.Contains("high contrast",StringComparison.OrdinalIgnoreCase),
+      "User guide must document Light/Dark keyboard shortcut and High Contrast.");
 }
 
 static void AssertReadable(IReadOnlyDictionary<string,string> theme,string name)

@@ -51,6 +51,10 @@ static class AppThemeHost
         var dictionary = new ResourceDictionary();
         foreach (var (key, role) in AppTheme.HighContrastRoles)
             dictionary.Add(key, Role(role));
+        dictionary[SystemColors.HighlightBrushKey] = SystemColors.HighlightBrush;
+        dictionary[SystemColors.HighlightTextBrushKey] = SystemColors.HighlightTextBrush;
+        dictionary[SystemColors.InactiveSelectionHighlightBrushKey] = SystemColors.HighlightBrush;
+        dictionary[SystemColors.InactiveSelectionHighlightTextBrushKey] = SystemColors.HighlightTextBrush;
         return dictionary;
     }
 
