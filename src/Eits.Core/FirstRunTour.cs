@@ -60,6 +60,9 @@ public sealed class AppSettings
     /// <summary>Workspace appearance for this PC. Dark when missing or unrecognized. Not stored in the lab file.</summary>
     public string Theme { get; set; } = AppTheme.Dark;
 
+    /// <summary>App-wide text size for this PC (Standard, Large or Extra Large). Standard when missing or unrecognized.</summary>
+    public string TextSize { get; set; } = AppTextSize.Standard;
+
     public bool ShouldShowTour => TourVersionCompleted < FirstRunTour.Version;
 
     const int MaxBytes = 16 * 1024;
@@ -82,6 +85,7 @@ public sealed class AppSettings
             var settings = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(path, Encoding.UTF8));
             if (settings is null || settings.TourVersionCompleted < 0) return new();
             settings.Theme = AppTheme.Normalize(settings.Theme);
+            settings.TextSize = AppTextSize.Normalize(settings.TextSize);
             return settings;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException or System.Security.SecurityException)
@@ -94,6 +98,7 @@ public sealed class AppSettings
     public void Save(string path)
     {
         Theme = AppTheme.Normalize(Theme);
+        TextSize = AppTextSize.Normalize(TextSize);
         var folder = Path.GetDirectoryName(Path.GetFullPath(path))!;
         Directory.CreateDirectory(folder);
         var temp = Path.Combine(folder, $".settings-{Guid.NewGuid():N}.tmp");

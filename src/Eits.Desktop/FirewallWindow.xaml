@@ -107,7 +107,7 @@
         <Image Source="{StaticResource DeviceIconFirewall}" Width="28" Height="28"/>
       </Border>
       <StackPanel VerticalAlignment="Center">
-        <TextBlock x:Name="Heading" FontSize="21" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="Heading" FontSize="{DynamicResource Font21}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
         <TextBlock x:Name="Power" Style="{StaticResource Caption}"/>
       </StackPanel>
     </DockPanel>

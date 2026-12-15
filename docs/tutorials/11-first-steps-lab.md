@@ -24,7 +24,17 @@ PC01 and SW01 start cabled together. A *switch* connects devices on one network.
 3. In the **DEVICES** rail on the left, click **Computer**. **Expected:** a new card named **PC02** appears on the canvas and the status bar says it was added. (You can also drag the button onto the canvas.)
 4. Click **Connect cable** in the toolbar above the canvas (or press **C**). Click **PC02**, then click **SW01**. **Expected:** a line joins PC02 to SW01. Click **Connect cable** again to turn cable mode off.
 5. Click **PC02**. In **Configure** set **IPv4 address** to `10.77.1.20` and **IPv4 prefix or mask** to `24`. Leave the gateway blank, because both PCs are on the same network and no router is involved. Click **Apply device configuration**. **Expected:** the PC02 card now shows `10.77.1.20`.
-6. Click **PC01**, open the **Console** tab, type `ping 10.77.1.20` and click **Run**. **Expected:** the output starts with `PASS  PC02 replied from 10.77.1.20`. A ping is a small test message: if the other device answers, the path works.
+6. Click **PC01**, open the **Console** tab, type this command and click **Run**:
+
+   **`ping 10.77.1.20`**
+
+   **Expected:** the output starts with this line:
+
+   ```text
+   PASS  PC02 replied from 10.77.1.20.
+   ```
+
+   A ping is a small test message: if the other device answers, the path works.
 7. Click **Grade** at the top right. **Expected:** the result card says **Passed** with **4/4**, and the **Practice lab** tab says `4 / 4 objectives met`.
 
 > **Screenshot placeholder (to be captured after the UI redesign):** First Steps solved, grade 4/4.

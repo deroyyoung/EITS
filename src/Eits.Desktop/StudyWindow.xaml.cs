@@ -1,7 +1,10 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
 using Eits.Core;
 
 namespace Eits.Desktop;
@@ -40,12 +43,16 @@ public partial class StudyWindow : Window
     {
         TopicTitle.Text=topic?.Title??"No matching topics";
         Support.Text=topic?.Support??"";
-        Details.Text=topic?.Body??"Try a shorter search, such as DNS or VLAN.";
+        ShowDetails(topic?.Body??"Try a shorter search, such as DNS or VLAN.");
         ReferenceLabel.Text=topic?.Reference?.Name??"";
         OfficialLink.Visibility=topic?.Reference is not null?Visibility.Visible:Visibility.Collapsed;
         ReferenceFeedback.Text="";
         ReferenceFeedback.Visibility=Visibility.Collapsed;
     }
+
+    string DetailsText => new TextRange(Details.Document.ContentStart,Details.Document.ContentEnd).Text.Trim();
+
+    void ShowDetails(string body)=>Details.Document=StudyDocument.Build(body);
 
     void OpenOfficialReference(object sender,RoutedEventArgs e)
     {
@@ -65,7 +72,7 @@ public partial class StudyWindow : Window
     internal void Smoke(string query,string expectedTitle,bool hasReference)
     {
         Query.Text=query;
-        if(TopicTitle.Text!=expectedTitle || Details.Text.Length==0 ||
+        if(TopicTitle.Text!=expectedTitle || DetailsText.Length==0 ||
             (OfficialLink.Visibility==Visibility.Visible)!=hasReference)
             throw new InvalidOperationException("Study topic did not display the expected content.");
         Query.Text="no matching study topic";

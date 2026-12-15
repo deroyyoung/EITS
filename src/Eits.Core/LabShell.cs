@@ -7,35 +7,89 @@ public sealed class LabShell(LabState lab)
 {
     readonly WindowsServices svc = new(lab);
     readonly NetworkEngine net = new(lab);
+    /// <summary>Console help: one command per line, grouped under headings, with a short description in a second column.</summary>
     public const string Help = """
-        EITS command console • No host commands or network traffic are executed.
-        Select a topology device before running a command. Quote names with spaces.
-        CMD: ipconfig | ipconfig /all | ipconfig /renew | ping <IP|device> | tracert [-d] [-h n] <IP|device>
-             getmac | arp -a | nslookup <DNS name> [server] | whoami | gpresult /r | net use \\SERVER\SHARE [read|write]
-             signin-local <user> <password>    Local student or administrator on a PC; administrator on a server
-             signin <user> <password>          Domain account. On a server, .\ or the server name is local
-        PowerShell-style aliases: Get-NetIPConfiguration, Test-Connection, Resolve-DnsName,
-             Add-Computer -DomainName <name>, Get-ADUser, Get-ADGroup, Get-ADComputer,
-             Get-ADOrganizationalUnit, Get-GPO, Get-SmbShare, Get-DnsServerResourceRecord,
-             Get-DhcpServerv4Scope, Get-WinEvent
-        SIMULATOR SERVER ADMIN (on selected server):
-             domain new <domain>               ou add <ou>
-             user add <user> <ou> <lab-password>
-             group add <group>                 group member <group> <user>
-             dns enable                        dns add <name> <ip>
-             dhcp scope <first IPv4> <last IPv4> <prefix|mask> <gateway|-> <dns|->
-             dhcp reserve <IPv4> <client>       get-dhcpserverv4scope
-             dhcp remove <first IPv4>
-             gpo link <name> <ou> <key> <value>
-             share add <name>                   syslog (messages this server collected)
-             acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>
-        SIMULATOR CLIENT ADMIN:
-             join <domain> [ou]                signin <user> <lab-password>
-             signout                           gpresult
-        FILES: pwd | ls [path] | cd <path> | mkdir <path> | touch <file> | cp <from> <to> | cat <file>
-        SNMP (PC or server): snmpget -v2c -c <community> <router> <oid> | snmpwalk -v2c -c <community> <router> [oid]
-        TRANSPORT & OSI: netstat [-ano] | tnc <IP|device> -port <1-65535> [-udp] | osi <IP|device> [tcp|udp <port>]
-        OTHER: roles | subnet <ip/prefix> | subnet <IPv4> <mask> | help
+        EITS COMMAND CONSOLE
+        Nothing here runs on your real PC or network. Select a device first.
+        Quote names that contain spaces. Command words work in any case;
+        passwords must be typed exactly as shown.
+
+        NETWORK (CMD)
+          ipconfig                          Show this device's addresses
+          ipconfig /all                     Show addresses, DNS and DHCP details
+          ipconfig /renew                   Ask DHCP for a new address
+          ping <IP|device>                  Test whether a device replies
+          tracert [-d] [-h n] <IP|device>   Show each hop on the way
+          getmac                            Show the MAC address
+          arp -a                            Show the ARP cache
+          nslookup <DNS name> [server]      Look up a DNS name
+          whoami                            Show who is signed in
+          gpresult /r                       Show applied Group Policy
+          net use \\SERVER\SHARE [read|write]  Map a network drive
+
+        SIGN IN
+          signin-local <user> <password>    Local student or administrator on a PC;
+                                            administrator on a server
+          signin <user> <password>          Domain account. On a server, .\ or the
+                                            server name is local
+
+        POWERSHELL-STYLE ALIASES
+          Get-NetIPConfiguration    Test-Connection           Resolve-DnsName
+          Add-Computer -DomainName <name>
+          Get-ADUser                Get-ADGroup               Get-ADComputer
+          Get-ADOrganizationalUnit  Get-GPO                   Get-SmbShare
+          Get-DnsServerResourceRecord  Get-DhcpServerv4Scope  Get-WinEvent
+
+        SERVER ADMIN (selected server)
+          domain new <domain>               Create a domain
+          ou add <ou>                       Add an organizational unit
+          user add <user> <ou> <lab-password>  Add a user
+          group add <group>                 Add a group
+          group member <group> <user>       Add a user to a group
+          dns enable                        Turn on DNS
+          dns add <name> <ip>               Add a DNS record
+          dhcp scope <first IPv4> <last IPv4> <prefix|mask> <gateway|-> <dns|->
+                                            Create a DHCP scope
+          dhcp reserve <IPv4> <client>      Reserve an address
+          dhcp remove <first IPv4>          Remove a scope
+          get-dhcpserverv4scope             List DHCP scopes
+          gpo link <name> <ou> <key> <value>  Link a Group Policy
+          share add <name>                  Add a file share
+          acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>
+                                            Set share or NTFS permissions
+          syslog                            Messages this server collected
+
+        CLIENT ADMIN
+          join <domain> [ou]                Join a domain
+          signin <user> <lab-password>      Sign in with a domain account
+          signout                           Sign out
+          gpresult                          Show applied Group Policy
+
+        FILES
+          pwd                               Show the current folder
+          ls [path]                         List a folder
+          cd <path>                         Change folder
+          mkdir <path>                      Make a folder
+          touch <file>                      Make an empty file
+          cp <from> <to>                    Copy a file
+          cat <file>                        Show a file
+
+        SNMP (PC or server)
+          snmpget -v2c -c <community> <router> <oid>
+          snmpwalk -v2c -c <community> <router> [oid]
+
+        TRANSPORT & OSI
+          netstat [-ano]                    List active TCP/UDP listeners
+          tnc <IP|device> -port <1-65535> [-udp]
+                                            Test a TCP or UDP port (alias Test-NetConnection)
+          osi <IP|device> [tcp|udp <port>]  Inspect L1-L7 OSI layers
+
+        OTHER
+          roles                             List server roles
+          subnet <ip/prefix>                Work out a subnet
+          subnet <IPv4> <mask>              Work out a subnet from a mask
+          help                              Show this list
+
         Use invented credentials only. Passwords are never echoed in the console.
         """;
     public static bool IsSecret(string command)

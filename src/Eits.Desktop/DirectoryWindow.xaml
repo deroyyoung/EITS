@@ -7,7 +7,7 @@
   <Grid>
   <DockPanel Margin="18">
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-      <TextBlock Text="Active Directory Users and Computers" FontSize="24" FontWeight="SemiBold"/>
+      <TextBlock Text="Active Directory Users and Computers" FontSize="{DynamicResource Font24}" FontWeight="SemiBold"/>
       <TextBlock x:Name="Summary" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,4,0,8"/>
       <WrapPanel x:Name="CreateTools">
         <Button Content="New user" Click="NewUserClick"/>
@@ -130,7 +130,7 @@
         </TabControl>
         <ScrollViewer x:Name="OtherDetails" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
           <StackPanel Margin="10">
-            <TextBlock x:Name="ObjectTitle" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock x:Name="ObjectTitle" FontSize="{DynamicResource Font18}" FontWeight="SemiBold" TextWrapping="Wrap"/>
             <TextBox x:Name="ObjectInfo" IsReadOnly="True" TextWrapping="Wrap" Margin="0,8,0,8" AutomationProperties.Name="Selected object details"/>
             <WrapPanel x:Name="RestoreTools" Visibility="Collapsed">
               <Button Content="Restore" Click="RestoreClick"/>
@@ -145,7 +145,7 @@
     <Border Background="{DynamicResource Panel}" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" Padding="20"
             MaxWidth="460" HorizontalAlignment="Center" VerticalAlignment="Center">
       <StackPanel>
-        <TextBlock x:Name="AccessDeniedTitle" FontSize="18" FontWeight="SemiBold"/>
+        <TextBlock x:Name="AccessDeniedTitle" FontSize="{DynamicResource Font18}" FontWeight="SemiBold"/>
         <TextBlock x:Name="AccessDeniedDetail" TextWrapping="Wrap" Margin="0,8,0,8"/>
         <TextBlock TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,0,0,12"
                    Text="Simulation only. This console follows Appearance, Light or Dark. The lab was not changed."/>

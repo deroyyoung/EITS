@@ -6,7 +6,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
   <DockPanel Margin="18">
     <StackPanel DockPanel.Dock="Top" Margin="0,0,0,12">
-      <TextBlock Text="Address Plan" FontSize="24" FontWeight="SemiBold"/>
+      <TextBlock Text="Address Plan" FontSize="{DynamicResource Font24}" FontWeight="SemiBold"/>
       <TextBlock Text="Read-only IPv4 inventory. Warnings flag settings to review, not necessarily faults. Nothing is changed."
                  TextWrapping="Wrap" Margin="0,3,0,0"/>
     </StackPanel>
@@ -18,7 +18,7 @@
           <ListBox.ItemTemplate>
             <DataTemplate>
               <StackPanel Margin="6" MaxWidth="860">
-                <TextBlock Text="{Binding Network}" Foreground="{DynamicResource Accent}" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock Text="{Binding Network}" Foreground="{DynamicResource Accent}" FontSize="{DynamicResource Font16}" FontWeight="SemiBold"/>
                 <TextBlock Text="{Binding Mask,StringFormat='Mask: {0}'}" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding UsableRange,StringFormat='Usable range: {0}'}" TextWrapping="Wrap"/>
                 <TextBlock Text="{Binding VlanHints,StringFormat='VLAN hints: {0}'}" TextWrapping="Wrap"/>

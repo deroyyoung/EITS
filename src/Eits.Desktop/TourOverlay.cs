@@ -30,10 +30,10 @@ public sealed class TourOverlay : Grid
         Padding = new Thickness(16,14,16,12), IsHitTestVisible = true };
     const double CardWidth = 360, CardEdge = 12, CardGap = 14;
     readonly ScrollViewer bodyScroll = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
-    readonly TextBlock stepLabel = new() { FontSize = 11, FontWeight = FontWeights.SemiBold };
-    readonly TextBlock title = new() { FontSize = 16, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0,6,0,6), TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock stepLabel = new() { FontWeight = FontWeights.SemiBold };
+    readonly TextBlock title = new() { FontWeight = FontWeights.SemiBold, Margin = new Thickness(0,6,0,6), TextWrapping = TextWrapping.Wrap };
     readonly TextBlock body = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 19 };
-    readonly TextBlock keys = new() { FontSize = 11, Margin = new Thickness(0,10,0,0), TextWrapping = TextWrapping.Wrap, Text = "Esc skips  ·  Enter or → next  ·  ← back  ·  Help ▸ Show tour again" };
+    readonly TextBlock keys = new() { Margin = new Thickness(0,10,0,0), TextWrapping = TextWrapping.Wrap, Text = "Esc skips  ·  Enter or → next  ·  ← back  ·  Help ▸ Show tour again" };
     readonly Button back = new() { Content = "Back" };
     readonly Button next = new();
     readonly Button skip = new();
@@ -72,6 +72,9 @@ public sealed class TourOverlay : Grid
         Bind(title, TextBlock.ForegroundProperty, "Text");
         Bind(body, TextBlock.ForegroundProperty, "Text");
         Bind(keys, TextBlock.ForegroundProperty, "Muted");
+        Bind(stepLabel, TextBlock.FontSizeProperty, "Font11");
+        Bind(title, TextBlock.FontSizeProperty, "Font16");
+        Bind(keys, TextBlock.FontSizeProperty, "Font11");
         next.Style = (Style)host.FindResource("Primary");
         back.Click += (_,_) => Back();
         next.Click += (_,_) => Next();

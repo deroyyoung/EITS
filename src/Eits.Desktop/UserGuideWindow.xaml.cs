@@ -125,8 +125,8 @@ public partial class UserGuideWindow : Window
         {
             PagePadding = new Thickness(18, 12, 18, 18),
             FontFamily = new FontFamily("Segoe UI"),
-            FontSize = 14,
-            LineHeight = 21,
+            FontSize = G(14),
+            LineHeight = G(21),
             TextAlignment = TextAlignment.Left,
             IsHyphenationEnabled = false,
         };
@@ -145,7 +145,7 @@ public partial class UserGuideWindow : Window
             {
                 var p = Para(file, h.Text);
                 p.FontWeight = FontWeights.SemiBold;
-                p.FontSize = h.Level switch { 1 => 24, 2 => 19, 3 => 16, _ => 15 };
+                p.FontSize = G(h.Level switch { 1 => 24, 2 => 19, 3 => 16, _ => 15 });
                 p.Margin = new Thickness(0, h.Level == 1 ? 0 : 16, 0, 6);
                 p.Tag = h.Anchor;
                 anchors.TryAdd(h.Anchor, p);
@@ -168,8 +168,8 @@ public partial class UserGuideWindow : Window
                 var p = new Paragraph
                 {
                     FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
-                    FontSize = 13,
-                    LineHeight = 19,
+                    FontSize = G(13),
+                    LineHeight = G(19),
                     BorderThickness = new Thickness(1),
                     Padding = new Thickness(10, 8, 10, 8),
                     Margin = new Thickness(0, 4, 0, 10),
@@ -315,9 +315,45 @@ public partial class UserGuideWindow : Window
     }
 
     /// <summary>Follows the shared brush by key, so the page recolors when the app's theme dictionary changes.</summary>
+    // The guide's sizes were designed for Standard text, so Standard keeps its layout and Large/Extra Large scale it.
+    static double G(double standardSize) => AppTextSize.FromStandard(standardSize, AppTextHost.Choice);
+
     static void Bind(FrameworkContentElement element, DependencyProperty property, string key) => element.SetResourceReference(property, key);
 
     // ---- Smoke check, run by MainWindow --smoke (and so by the packaged-app check) ----
+
+    internal void SmokeContentsLayout()
+    {
+        static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                yield return child;
+                foreach (var descendant in Descendants(child)) yield return descendant;
+            }
+        }
+
+        bool wrapped = false;
+        foreach (var chapter in UserGuide.Chapters)
+        {
+            ContentsList.ScrollIntoView(chapter);
+            UpdateLayout();
+            if (ContentsList.ItemContainerGenerator.ContainerFromItem(chapter) is not System.Windows.Controls.ListBoxItem row ||
+                AutomationProperties.GetName(row) != chapter.Title ||
+                Descendants(row).OfType<System.Windows.Controls.TextBlock>().SingleOrDefault(t => t.Text == chapter.Title) is not { ActualWidth: > 0 } label)
+                throw new InvalidOperationException($"User guide: contents row '{chapter.Title}' did not render with its full name.");
+            var text = new FormattedText(chapter.Title, System.Globalization.CultureInfo.CurrentUICulture, label.FlowDirection,
+                new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch),
+                label.FontSize, label.Foreground, VisualTreeHelper.GetDpi(label).PixelsPerDip);
+            bool needsWrap = text.Width > label.ActualWidth + 0.5;
+            text.MaxTextWidth = label.ActualWidth;
+            if (label.TextWrapping != TextWrapping.Wrap || label.ActualHeight + 0.75 < text.Height)
+                throw new InvalidOperationException($"User guide: contents title '{chapter.Title}' was clipped at {AppTextHost.Choice}.");
+            wrapped |= needsWrap;
+        }
+        if (!wrapped) throw new InvalidOperationException("User guide: the contents smoke did not exercise a title that needs wrapping.");
+    }
 
     internal void Smoke()
     {
