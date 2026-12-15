@@ -108,6 +108,7 @@
               <Separator/>
               <MenuItem Header="Help desk _tickets…" Click="TicketsClick"/>
               <MenuItem Header="Lab _Builder…" Click="LabBuilderClick"/>
+              <MenuItem x:Name="GeneratePracticeMenuItem" Header="Generate _Practice Copy…" Click="GeneratePracticeCopyClick" ToolTip="Open a fresh unsaved repair copy from a healthy Lab Builder lab without changing the original file."/>
               <MenuItem x:Name="AddressPlanMenuItem" Header="_Address Plan" InputGestureText="A" Click="AddressPlanMenuClick"/>
               <Separator/>
               <MenuItem x:Name="GradeMenuItem" Header="_Grade" InputGestureText="Ctrl+G" Click="GradeClick"/>
@@ -259,6 +260,7 @@
               <StackPanel Margin="12,8">
                 <WrapPanel Margin="0,0,0,7">
                   <Button Content="Lab Builder" Click="LabBuilderClick" ToolTip="Create a custom ticket, grading goals and hints"/>
+                  <Button x:Name="GeneratePracticeButton" Content="Generate Practice Copy" Click="GeneratePracticeCopyClick" ToolTip="Open a fresh unsaved repair copy from this healthy Lab Builder lab without changing the original file."/>
                   <Button x:Name="DnsVariantButton" Content="Start / replay DNS variant" Click="DnsVariantClick" ToolTip="Open a fresh starter without overwriting a saved lab."/>
                   <ComboBox x:Name="HintMode" Visibility="Collapsed" MinWidth="100" SelectionChanged="HintModeChanged" AutomationProperties.Name="Practice hint mode">
                     <ComboBoxItem Content="No Hints"/><ComboBoxItem Content="Guided"/>
