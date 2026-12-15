@@ -227,13 +227,19 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         return string.Join("\n",lines);
     }
     /// <summary>
-    /// Read-only comparison of the running settings with the saved startup-config, in the contextual style of IOS
+    /// Read-only text comparison of the saved startup-config with the running settings, in the contextual style of IOS
     /// <c>show archive config differences</c>: each changed top-level line or interface block is listed, with <c>+</c> for
-    /// lines only in running-config and <c>-</c> for lines only in startup-config. Both sides use the same text as
-    /// <c>show startup-config</c>, so a difference means a reload would change it. Nothing is saved, logged or changed.
+    /// lines only in running-config and <c>-</c> for lines only in startup-config. Both sides use the
+    /// <c>show startup-config</c> text. It is not an exact reload preview: reload skips saved ports whose cable is gone and
+    /// leaves ports on new cables unchanged, so when the cabling has changed a closing note says so. Nothing is saved,
+    /// logged or changed.
     /// </summary>
     public string Differences()
     {
+        var config=RequireSaved();
+        var current=Links().Select(l=>l.Id).ToHashSet();
+        int removedCables=config.Ports.Count(p=>!current.Contains(p.LinkId));
+        int newCables=current.Count(id=>config.Ports.All(p=>p.LinkId!=id));
         var saved=Blocks(Show(true));
         var running=Blocks(Show(false));
         var lines=new List<string>();
@@ -258,9 +264,13 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             lines.Add("-"+header);
             lines.AddRange(children.Select(c=>" -"+c.TrimStart()));
         }
-        return lines.Count==0
-            ? "No differences. The running-config matches the startup-config."
-            : "Contextual Config Diffs (+ only in running-config, - only in startup-config):\n"+string.Join("\n",lines);
+        if(lines.Count==0)return "No differences. The running-config matches the startup-config.";
+        var text="Contextual Config Diffs (+ only in running-config, - only in startup-config):\n"+string.Join("\n",lines);
+        if(removedCables+newCables>0)
+            text+=$"\nNote: this compares saved and running text; it is not a reload preview. The cabling has changed since saving: "+
+                $"reload skips {(removedCables==1?"1 saved port whose cable was":$"{removedCables} saved ports whose cables were")} removed "+
+                $"and leaves {(newCables==1?"1 port on a new cable":$"{newCables} ports on new cables")} unchanged.";
+        return text;
     }
     /// <summary>Top-level lines with their indented children; "!" separators and "end" are dropped.</summary>
     static List<(string Header,List<string> Children)> Blocks(string config)
@@ -270,7 +280,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         {
             if(line is "!" or "end"||line.Length==0)continue;
             if(line.StartsWith(' ')&&blocks.Count>0)blocks[^1].Children.Add(line);
-            else blocks.Add((line,[]));
+            else blocks.Add((line.StartsWith("! Removed cable ",StringComparison.Ordinal)?"! Saved port on a removed cable":line,[]));
         }
         return blocks;
     }

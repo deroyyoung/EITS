@@ -795,6 +795,21 @@ static void RouterConfigDifferences()
     Eq(string.Join("\n","Contextual Config Diffs (+ only in running-config, - only in startup-config):",
         "-interface Gi0/0.30"," -encapsulation dot1q 30"," -ip address 10.77.30.1/24"," -no shutdown",
         "-ip route 10.99.0.0/16 10.77.10.200"),Diff());
+    // Cabling changes: the diff compares saved and running text, so it lists a saved port whose cable is gone and a port
+    // on a new cable, and its note says reload skips the first and leaves the second alone.
+    Run("copy running-config startup-config");
+    var gone=l.Links.Where(x=>x.Has(r.Id)).ElementAt(1);l.Links.Remove(gone);
+    var extra=l.Add(DeviceKind.Computer,0,0);l.Connect(r,extra);
+    var moved=string.Join("\n","Contextual Config Diffs (+ only in running-config, - only in startup-config):",
+        "+interface Gi0/1"," +no shutdown",
+        "-! Saved port on a removed cable"," -ip address 10.77.20.1/24"," -ipv6 address 2001:db8:20::1/64"," -shutdown",
+        "Note: this compares saved and running text; it is not a reload preview. The cabling has changed since saving: "+
+        "reload skips 1 saved port whose cable was removed and leaves 1 port on a new cable unchanged.");
+    Eq(moved,Diff());
+    // Reload does what the note says: the new cable's port keeps its running settings and the removed one is not recreated.
+    var reloaded=cli.Execute("reload confirm");T(reloaded.Succeeded&&reloaded.Text.Contains("skipped 1 removed; left 1 new unchanged"),reloaded.Text);
+    T(l.Links.Last().At(r.Id).Enabled&&!l.Links.Contains(gone));
+    Run("enable");Eq(moved,Diff());
     // Configuration modes do not offer it, and a powered-off router answers with the power message only.
     Run("configure terminal");T(!cli.Execute("show archive config differences").Succeeded);Run("end");
     r.Online=false;var off=cli.Execute("show archive config differences");T(!off.Succeeded&&off.Text.Contains("Power on"),off.Text);
