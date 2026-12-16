@@ -83,6 +83,9 @@ var tests = new (string Name,Action Test)[] {
     ("IPv4 and IPv6 connected route with return path",Routing),
     ("longest-prefix static route",Static),
     ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
+    ("router contextual ? help lists next words for the current mode and changes nothing",RouterContextHelp),
+    ("switch contextual ? help follows the mode and port-channel scope and changes nothing",SwitchContextHelp),
+    ("contextual ? help covers every command named in router and switch help in each mode",ContextHelpCoversHelp),
     ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
     ("router CLI static route affects simulated forwarding",RouterRouteConsole),
     ("tagged router subinterfaces route both ways and obey trunk membership",RouterOnAStick),
@@ -750,6 +753,160 @@ static void Static()
     var n=new NetworkEngine(l);T(!n.Send(a,b.Name).Success);
     r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
     var p=n.Send(a,b.Name);T(p.Success,p.Message);T(p.Trace.Any(h=>h.Contains("10.10.2.2")));
+}
+static void Same(string[] expected,string[] actual)=>
+    T(expected.SequenceEqual(actual),$"Expected {string.Join(", ",expected)}; got {string.Join(", ",actual)}.");
+static string[] HelpChoices(Func<string,(bool Succeeded,string Text)> run,string line)
+{
+    var (ok,text)=run(line);T(ok,$"{line}: {text}");
+    return text.Split('\n').Select(x=>x.Trim()).ToArray();
+}
+static void RouterContextHelp()
+{
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var cli=new RouterConsole(l,r);
+    string[] Ask(string line)=>HelpChoices(x=>{var y=cli.Execute(x);return(y.Succeeded,y.Text);},line);
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    void Unknown(string line){var x=cli.Execute(line);T(!x.Succeeded,line);Eq(ConsoleHelp.Unrecognized,x.Text);}
+    var before=Persistence.Encode(l);var revision=l.Revision;
+    // Plain ? still prints the full mode summary.
+    Eq(cli.Help,cli.Execute("?").Text);
+    // User mode offers read-only show commands; privileged-only words are absent until enable.
+    var shows=Ask("show ?");
+    foreach(var word in new[]{"access-lists","clock","ip","ntp","vrrp"})T(shows.Contains(word),word);
+    T(!shows.Contains("running-config")&&!shows.Contains("logging"));
+    Same(["show"],Ask("sh?"));Same(["enable"],Ask("en?"));
+    Unknown("conf?");Unknown("configure ?");Unknown("bogus ?");
+    Same(["interface","neighbor","<cr>"],Ask("show ip ospf ?"));
+    Same(["brief","<Gi0/n[.VLAN]>"],Ask("show ip interface ?"));
+    Same(["<cr>"],Ask("show ip interface brief ?"));
+    Same(["<cr>"],Ask("SHOW IP ROUTE ?"));
+    Same(["<Gi0/n[.VLAN]>"],Ask("show ip interface Gi?"));
+    Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);Eq("RTR01>",cli.Prompt);
+    Run("enable");
+    shows=Ask("show ?");T(shows.Contains("running-config")&&shows.Contains("startup-config")&&shows.Contains("logging"));
+    Same(["configure"],Ask("con?"));Same(["terminal"],Ask("configure ?"));
+    Same(["confirm","<cr>"],Ask("reload ?"));
+    Same(["<day>"],Ask("clock set 10:00:00 ?"));
+    Run("configure terminal");
+    Same(["access-list","nat","route"],Ask("ip ?"));
+    Same(["<destination>"],Ask("ip route ?"));Same(["<next-hop>"],Ask("ip route 10.9.0.0 255.255.0.0 ?"));
+    Same(["<cr>"],Ask("ip route 10.9.0.0 255.255.0.0 10.0.0.1 ?"));
+    Same(["<text...>"],Ask("snmp-server location ?"));Same(["<text...>","<cr>"],Ask("snmp-server location Room 5 ?"));
+    Same(["ro","<cr>"],Ask("snmp-server community labview ?"));
+    // Free text keeps a ? typed straight after it, so these commands save the text instead of asking for help.
+    Run("snmp-server location Room 5?");Eq("Room 5?",r.Snmp?.Location);
+    Run("snmp-server contact Ask the Help Desk?");Eq("Ask the Help Desk?",r.Snmp?.Contact);
+    Run("snmp-server community Lab?View ro");Run("snmp-server community Pub?");
+    T(r.Snmp!.Communities.SequenceEqual(["Lab?View","Pub?"]),string.Join(",",r.Snmp.Communities));
+    var copied=Persistence.Decode(Persistence.Encode(l)).Get(r.Id).Snmp!;
+    Eq(("Room 5?","Ask the Help Desk?"),(copied.Location,copied.Contact));T(copied.Communities.Contains("Pub?"));
+    Run("end");T(cli.Execute("show running-config").Text.Contains("snmp-server location Room 5?"));Run("configure terminal");
+    // A space before the ? still asks, and so does a ? on a keyword.
+    Same(["<text...>","<cr>"],Ask("snmp-server location Room 5?   ?"));
+    Same(["location"],Ask("snmp-server loc?"));Same(["<string>"],Ask("no snmp-server community ?"));
+    Run("no snmp-server community Pub?");Run("no snmp-server community Lab?View ro");
+    Run("no snmp-server location Room 5?");Run("no snmp-server contact");
+    Eq(null,r.Snmp);
+    Run("interface Gi0/0");
+    var ip=Ask("ip ?");
+    // From an interface, ip access-list extended still opens an access list.
+    Same(["access-group","access-list","address","helper-address","nat","ospf"],ip);
+    Same(["inside","outside"],Ask("ip nat ?"));
+    Same(["in","out","<name>"],Ask("no ip access-group ?"));
+    Unknown("encapsulation ?");
+    Run("exit");Run("interface Gi0/0.30");
+    Same(["dot1q"],Ask("encapsulation ?"));Same(["<30>"],Ask("encapsulation dot1q ?"));
+    Run("exit");Run("router ospf 1");
+    Same(["<address>"],Ask("network ?"));Same(["0"],Ask("network 10.0.0.0 0.0.0.255 area ?"));
+    Run("ip access-list extended HELP");
+    var entry=Ask("permit ip ?");
+    Same(["any","host","<A.B.C.D/len>","<A.B.C.D>"],entry);
+    Same(["<A.B.C.D>"],Ask("permit ip host ?"));
+    Same(["any","host","<A.B.C.D/len>","<A.B.C.D>"],Ask("10 deny ip any ?"));
+    Same(["<cr>"],Ask("deny ip any any ?"));
+    Same(["ip","router","<sequence>"],Ask("no ?"));
+    Run("no ip access-list extended HELP");Run("end");
+    // Asking for help never runs or saves a command: the prompt and the saved lab match after the questions above,
+    // apart from the configuration they deliberately entered and removed.
+    Eq("RTR01#",cli.Prompt);
+    var asked=new RouterConsole(l,r);var reopened=Persistence.Encode(l);
+    foreach(var q in new[]{"show ?","sh?","enable ?","reload ?","copy ?","bogus ?"})asked.Execute(q);
+    Eq(reopened,Persistence.Encode(l));Eq("RTR01>",asked.Prompt);
+    // A powered-off router still answers ? and changes nothing.
+    r.Online=false;var off=Persistence.Encode(l);var offRevision=l.Revision;
+    Same(["show"],HelpChoices(x=>{var y=asked.Execute(x);return(y.Succeeded,y.Text);},"sh?"));
+    T(!asked.Execute("show ip route").Succeeded);
+    Eq(off,Persistence.Encode(l));Eq(offRevision,l.Revision);
+}
+static void SwitchContextHelp()
+{
+    var(l,a,b,s,s2,cli)=SwitchLab();
+    string[] Ask(string line)=>HelpChoices(x=>{var y=cli.Execute(x);return(y.Succeeded,y.Text);},line);
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    var before=Persistence.Encode(l);var revision=l.Revision;
+    Eq(cli.Help,cli.Execute("?").Text);
+    Same(["etherchannel","interfaces","ip","port-security","spanning-tree","vlan"],Ask("show ?"));
+    Same(["detail","summary"],Ask("show etherchannel ?"));
+    Same(["address","interface","<cr>"],Ask("show port-security ?"));
+    T(!cli.Execute("show run?").Succeeded);
+    Run("enable");Same(["running-config"],Ask("show run?"));
+    Run("configure terminal");
+    Same(["dhcp"],Ask("ip ?"));Same(["vlan","<cr>"],Ask("ip dhcp snooping ?"));
+    Same(["port-channel","<Gi1/0/n>"],Ask("interface ?"));
+    Run("interface Gi1/0/1");
+    Same(["access","mode","port-security","trunk"],Ask("switchport ?"));
+    Same(["access","trunk"],Ask("switchport mode ?"));
+    Same(["add","remove","<list>"],Ask("switchport trunk allowed vlan ?"));
+    Same(["<list>"],Ask("switchport trunk allowed vlan add ?"));
+    Same(["protect","restrict","shutdown"],Ask("switchport port-security violation ?"));
+    Same(["active","on","passive"],Ask("channel-group 1 mode ?"));
+    Same(["channel-group"],Ask("ch?"));
+    Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);
+    // A port-channel takes the shared settings only; membership and port security belong to physical ports.
+    Run("channel-group 1 mode on");Run("exit");Run("interface port-channel 1");
+    Same(["access","mode","trunk"],Ask("switchport ?"));
+    T(!cli.Execute("channel-group ?").Succeeded);
+    Run("end");Eq("SW01#",cli.Prompt);
+    s.Online=false;var saved=Persistence.Encode(l);var savedRevision=l.Revision;
+    Same(["show"],Ask("sh?"));T(!cli.Execute("show vlan brief").Succeeded);
+    Eq(saved,Persistence.Encode(l));Eq(savedRevision,l.Revision);
+}
+static void ContextHelpCoversHelp()
+{
+    // Each command that the ? summary names in a mode has at least its first word in the contextual help for that mode.
+    static string Unbracket(string help)
+    {
+        var text=new StringBuilder();int depth=0;
+        foreach(var c in help){if(c=='[')depth++;else if(c==']')depth--;else if(depth==0)text.Append(c);}
+        return text.ToString();
+    }
+    static IEnumerable<string> FirstWords(string help)=>Unbracket(help).Split(" | ").Select(x=>x.Split(' ')[0])
+        .Where(x=>x is not "?" and not "[<sequence>]" && !x.StartsWith('(')).Select(x=>x.Split('|')[0]).Distinct();
+    void Check(string mode,string help,Func<string,(bool,string)> run)
+    {
+        foreach(var word in FirstWords(help))
+        {
+            var (ok,text)=run(word+" ?");
+            T(ok,$"{mode}: {word} ? gave {text}");
+        }
+    }
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var router=new RouterConsole(l,r);
+    (bool,string) R(string x){var y=router.Execute(x);return(y.Succeeded,y.Text);}
+    void Go(string c)=>T(router.Execute(c).Succeeded,c);
+    Check("user",router.Help,R);Go("enable");Check("privileged",router.Help,R);
+    Go("configure terminal");Check("config",router.Help,R);
+    Go("interface Gi0/0.40");Check("subinterface",router.Help,R);Go("exit");
+    Go("interface Gi0/0");Check("interface",router.Help,R);
+    Go("router ospf 1");Check("router",router.Help,R);
+    Go("ip access-list extended COVER");Check("access-list",router.Help,R);Same(["deny","permit"],HelpChoices(R,"10 ?"));
+
+    var(sl,_,_,sw,_,cli)=SwitchLab();
+    (bool,string) S(string x){var y=cli.Execute(x);return(y.Succeeded,y.Text);}
+    void SGo(string c)=>T(cli.Execute(c).Succeeded,c);
+    Check("switch user",cli.Help,S);SGo("enable");Check("switch privileged",cli.Help,S);
+    SGo("configure terminal");Check("switch config",cli.Help,S);
+    SGo("interface Gi1/0/1");Check("switch interface",cli.Help,S);
+    SGo("channel-group 2 mode on");SGo("exit");SGo("interface port-channel 2");Check("port-channel",cli.Help,S);
 }
 static void RouterInterfaceConsole()
 {
