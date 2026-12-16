@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     Device? cableStart;
     bool cableMode;
     string? path;
+    bool requireNewSavePath;
+    const string PracticeSaveExists="Choose a new filename: a generated practice copy cannot overwrite an existing file.";
     int savedRevision;
     MouseDrag? drag;
     DeviceKind? paletteDrag;
@@ -47,7 +49,8 @@ public partial class MainWindow : Window
     readonly Dictionary<Guid, (Line Visible,Line Hit)> lines = [];
     readonly Dictionary<Guid, Border> cards = [];
     readonly Dictionary<Guid,PcWindow.Session> pcSessions=[];
-    const double CardW = 132, CardH = 65;
+    const double CardW = 132;
+    static double CardH => AppTextHost.Choice==AppTextSize.Standard?65:73;
     // Device cards keep their fixed size so saved layouts do not move; their labels grow with Text Size only
     // as far as the card holds them (Large and Extra Large use the Large size) and trim with an ellipsis beyond that.
     static double CardText(double designSize) => AppTextSize.Size(designSize, AppTextHost.Choice==AppTextSize.ExtraLarge?AppTextSize.Large:AppTextHost.Choice);
@@ -187,7 +190,7 @@ public partial class MainWindow : Window
         pcSessions.Clear();
         // The lab time runs while the lab is open; only elapsed time is used, never the host's date.
         if(!smokeMode)next.Clock.Timer=TimeProvider.System;
-        lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
+        lab=next; path=file; requireNewSavePath=false; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
         ResetConsoleHistory(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
@@ -270,6 +273,24 @@ public partial class MainWindow : Window
         w.Height=Math.Max(w.MinHeight,Math.Min(w.Height,area.Height-28));
         w.ShowDialog();
         if(!ReferenceEquals(previous,lab.CustomExercise)){ResetLabBrief();GradeOutput.Text="";HideGradeResult();Titles();Say("Custom lab applied.");}
+    }
+    void GeneratePracticeCopyClick(object sender,RoutedEventArgs e)=>Guard(()=>
+    {
+        if(SeededFaults.CompatibilityProblem(lab) is { } problem)
+            throw new InvalidOperationException(problem);
+        var dialog=new PracticeCopyWindow{Owner=this};
+        if(dialog.ShowDialog()!=true)return;
+        OpenGeneratedPracticeCopy(dialog.SeedText,dialog.AllowGuidedHints);
+    });
+    internal SeededLab? OpenGeneratedPracticeCopy(string seedText,bool allowGuidedHints)
+    {
+        var generated=SeededFaults.GeneratePracticeCopy(lab,seedText,allowGuidedHints);
+        if(!CanReplace())return null;
+        // Open as a fresh unsaved copy (path = null) so the original saved file is never overwritten.
+        Replace(generated.Learner,null);
+        requireNewSavePath=true;
+        Say("Opened a fresh unsaved practice copy. The original file was not changed.");
+        return generated;
     }
     void DnsVariantClick(object sender,RoutedEventArgs e)
     {
@@ -456,13 +477,21 @@ public partial class MainWindow : Window
     void SaveClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if(path is null)
         {
-            var dialog=new SaveFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json",DefaultExt=".eits.json",AddExtension=true,FileName=lab.Name,InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
+            var dialog=new SaveFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json",DefaultExt=".eits.json",AddExtension=true,FileName=lab.Name,OverwritePrompt=!requireNewSavePath,InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
             if(dialog.ShowDialog(this)!=true) return;
-            Persistence.Write(dialog.FileName,lab); path=dialog.FileName;
+            PersistLab(dialog.FileName);
         }
-        else Persistence.Write(path,lab);
-        savedRevision=lab.Revision; Titles(); Say($"Saved {System.IO.Path.GetFileName(path)}.");
+        else PersistLab(path);
+        Titles(); Say($"Saved {System.IO.Path.GetFileName(path)}.");
     });
+    void PersistLab(string file)
+    {
+        if(requireNewSavePath)Persistence.WriteNew(file,lab,PracticeSaveExists);
+        else Persistence.Write(file,lab);
+        path=file;
+        requireNewSavePath=false;
+        savedRevision=lab.Revision;
+    }
     static readonly (string ProductVersion,string? SourceCommit) BuildIdentity=ReadBuildIdentity(
         typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 
@@ -509,24 +538,25 @@ public partial class MainWindow : Window
         foreach(var d in lab.Devices)
         {
             var accent=Hue(d.Kind);
+            var detail=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:
+                d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address";
             var card=new Border {
                 Width=CardW,Height=CardH,Background=Theme("Raised"),BorderBrush=device==d||cableStart==d?accent:Theme("Stroke"),
                 BorderThickness=new Thickness(device==d||cableStart==d?2:1),CornerRadius=new CornerRadius(8),
                 Cursor=cableMode?Cursors.Cross:Cursors.SizeAll,Opacity=d.Online?1:0.60,Focusable=true,
                 ToolTip=$"{d.Name} • {KindLabel(d.Kind)}"+(HasWorkspace(d)?" • Double-click to open":"")
             };
-            var stack=new StackPanel{Margin=new Thickness(9,6,7,1)};
+            // Keep the saved positions; the larger card has room for three lines even with a replay border.
+            var stack=new StackPanel{Margin=new Thickness(7,0,6,0),VerticalAlignment=VerticalAlignment.Center,UseLayoutRounding=true};
+            stack.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=CardText(10),FontWeight=FontWeights.SemiBold});
             var row=new DockPanel();
-            var icon=DeviceIcon(d.Kind,23);
+            var icon=DeviceIcon(d.Kind,21);
             icon.Margin=new Thickness(3,0,0,0);
             DockPanel.SetDock(icon,Dock.Right);
             row.Children.Add(icon);
-            var labels=new StackPanel();
-            labels.Children.Add(new TextBlock{Text=KindLabel(d.Kind),Foreground=accent,FontSize=CardText(10),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
-            labels.Children.Add(new TextBlock{Text=d.Name,FontSize=CardText(16),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
-            row.Children.Add(labels);
+            row.Children.Add(new TextBlock{Text=d.Name,FontSize=CardText(16),FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
             stack.Children.Add(row);
-            stack.Children.Add(new TextBlock{Text=!d.Online?"Offline":d.Network.IPv4!=""?d.Network.IPv4:d.Network.IPv6!=""?d.Network.IPv6:d.IsGateway?"Routed ports":d.Kind==DeviceKind.Switch?"Layer 2":"No IP address",Foreground=Theme("Muted"),FontSize=CardText(10),TextTrimming=TextTrimming.CharacterEllipsis});
+            stack.Children.Add(new TextBlock{Text=detail,Foreground=Theme("Muted"),FontSize=CardText(10),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=detail});
             System.Windows.Automation.AutomationProperties.SetName(card,$"{d.Name}, {KindLabel(d.Kind)}, {(d.Online?"online":"offline")}");
             card.Child=stack; cards[d.Id]=card; Board.Children.Add(card); Place(d,card);
             card.MouseLeftButtonDown+=(_,e)=>{
@@ -1072,6 +1102,41 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("The Windows Server caption was clipped in the Devices rail.");
     }
 
+    void SmokeReadableCardsAndGuide()
+    {
+        var testLab=new LabState();
+        var pc=testLab.Add(DeviceKind.Computer,40,40);
+        pc.Network.IPv4="255.255.255.254";
+        var original=lab;
+        try
+        {
+            Replace(testLab,null);
+            var card=cards[pc.Id];
+            // Replay uses the thickest border, which leaves the least room for labels.
+            card.BorderThickness=new Thickness(3);
+            UpdateLayout();
+            var stack=(StackPanel)card.Child;
+            var labels=stack.Children.OfType<TextBlock>().ToArray();
+            if(labels.Length!=2||labels[0].Text!="WORKSTATION"||labels[1].Text!=pc.Network.IPv4)
+                throw new InvalidOperationException("The topology card lost its device kind or IPv4 address.");
+            foreach(var label in labels)
+            {
+                var text=new FormattedText(label.Text,CultureInfo.CurrentUICulture,label.FlowDirection,
+                    new Typeface(label.FontFamily,label.FontStyle,label.FontWeight,label.FontStretch),
+                    label.FontSize,label.Foreground,VisualTreeHelper.GetDpi(label).PixelsPerDip);
+                var bounds=label.TransformToAncestor(card).TransformBounds(new Rect(label.RenderSize));
+                if(text.Width>label.ActualWidth+0.5||text.Height>label.ActualHeight+0.5||
+                   bounds.Top<card.BorderThickness.Top-0.5||bounds.Bottom>card.ActualHeight-card.BorderThickness.Bottom+0.5)
+                    throw new InvalidOperationException($"Topology card clipped '{label.Text}' at {AppTextHost.Choice}: text={text.Width}x{text.Height}, label={label.ActualWidth}x{label.ActualHeight}, bounds={bounds}, card={card.ActualWidth}x{card.ActualHeight}.");
+            }
+        }
+        finally { Replace(original,null); }
+
+        var guide=new UserGuideWindow{Owner=this,Width=520,Height=360};
+        try { guide.Show(); guide.SmokeContentsLayout(); }
+        finally { guide.Close(); }
+    }
+
     void SmokeTextSize()
     {
         try
@@ -1094,8 +1159,10 @@ public partial class MainWindow : Window
             if(AppSettings.Load(settingsPath).TextSize!=AppTextSize.Large||!TextLargeItem.IsChecked||FontSize!=AppTextSize.Body(AppTextSize.Large))
                 throw new InvalidOperationException("Large text size did not apply from Appearance.");
             SmokeServerPaletteCaption();
+            SmokeReadableCardsAndGuide();
             SelectVisibleSize(TextExtraLargeItem);
             SmokeServerPaletteCaption();
+            SmokeReadableCardsAndGuide();
             var large=AppSettings.Load(settingsPath);
             if(large.TextSize!=AppTextSize.ExtraLarge||large.Theme!=before.Theme||TextExtraLargeItem.IsChecked!=true||TextStandardItem.IsChecked)
                 throw new InvalidOperationException("Extra Large text was not saved separately from the theme.");
@@ -1136,8 +1203,8 @@ public partial class MainWindow : Window
             if(ratio<ColorContrast.MinimumText)
                 throw new InvalidOperationException($"Light text contrast is {ratio:0.00}:1.");
             var pc=lab.Devices.First(d=>d.Kind==DeviceKind.Computer);
-            var labels=(StackPanel)((DockPanel)((StackPanel)cards[pc.Id].Child).Children[0]).Children.OfType<StackPanel>().Single();
-            if(((TextBlock)labels.Children[0]).Foreground is not SolidColorBrush kind || kind.Color!=((SolidColorBrush)FindResource("DeviceComputer")).Color)
+            var label=((StackPanel)cards[pc.Id].Child).Children.OfType<TextBlock>().Single(t=>t.Text==KindLabel(pc.Kind));
+            if(label.Foreground is not SolidColorBrush kind || kind.Color!=((SolidColorBrush)FindResource("DeviceComputer")).Color)
                 throw new InvalidOperationException("A device label did not use the light theme color.");
             if(lines.Values.First().Visible.Stroke is not SolidColorBrush cable || cable.Color!=((SolidColorBrush)FindResource("LinkUp")).Color)
                 throw new InvalidOperationException("A cable did not use the light theme color.");
@@ -1160,7 +1227,7 @@ public partial class MainWindow : Window
         if(lab.Devices.Count!=startup.Devices.Count||cards.Count!=startup.Devices.Count||lines.Count!=startup.Links.Count)throw new InvalidOperationException("Startup topology did not render.");
         if(Palette.Children.Count!=Enum.GetValues<DeviceKind>().Length ||
            Palette.Children.OfType<Button>().Any(b=>b.Content is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}) ||
-           cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children[0] is not DockPanel row || row.Children[0] is not Image {Source: DrawingImage}))
+           cards.Values.Any(c=>c.Child is not StackPanel stack || stack.Children.OfType<DockPanel>().SingleOrDefault() is not { } row || row.Children[0] is not Image {Source: DrawingImage}))
             throw new InvalidOperationException("Device icons did not load in both the palette and canvas.");
         Guard(()=>WebImageImporter.FromPng([0]),showDialog:false);
         if(!Status.Text.Contains("valid PNG file",StringComparison.Ordinal))
@@ -1290,6 +1357,7 @@ public partial class MainWindow : Window
         Replace(LabBuilder.LearnerCopy(authorLab,lesson,false),null);
         if(HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
             throw new InvalidOperationException("A hint-free starter exposed guided controls.");
+        SmokeGeneratePracticeCopy();
         Replace(previousLab,null);
         DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1716,5 +1784,98 @@ public partial class MainWindow : Window
         Command("PC01","ipconfig /renew","DHCP lease: 10.77.30.100");
         Command("PC01","nslookup print.corp.test","print.corp.test → 10.77.30.20");
         ExpectGrade(3);
+    }
+
+    void SmokeGeneratePracticeCopy()
+    {
+        // Dialog smoke: focus, contrast, invalid seed refusal, valid seed parsing.
+        var dialog=new PracticeCopyWindow{Owner=this};
+        try
+        {
+            SmokeWorkspaceContrast(dialog);
+            dialog.Smoke();
+        }
+        finally { if(dialog.IsLoaded)dialog.Close(); }
+
+        // Incompatible topologies give clear messages and leave the current lab untouched.
+        var incompatible=new LabState{Name="Incompatible domain lab"};
+        var dc=incompatible.Add(DeviceKind.Server,80,80);dc.Network.IPv4="10.40.0.10";
+        var pc=incompatible.Add(DeviceKind.Computer,260,80);pc.Network.IPv4="10.40.0.20";
+        var svc=new WindowsServices(incompatible);
+        svc.CreateDomain(dc,"corp.test");
+        dc.Server.Directory!.Computers.Add(new DirectoryComputer(pc.Id,pc.Name,"Computers"));
+        pc.Domain="corp.test";
+        LabBuilder.Apply(incompatible,new CustomLab("Domain only","Verify membership.",[new(GoalKind.DomainMembership,pc.Id,dc.Id)],[]));
+        Replace(incompatible,null);
+        if(SeededFaults.CompatibilityProblem(lab)!="No fault template fits this topology and its goals.")
+            throw new InvalidOperationException("Incompatible healthy topology did not return a clear message.");
+
+        // Build a healthy Lab Builder lab, save it to disk, and open it with path != null.
+        var sourceLab=new LabState{Name="Practice source"};
+        var a=sourceLab.Add(DeviceKind.Computer,60,120);a.Network=new(){IPv4="10.55.1.10",Prefix4=24,Gateway4="10.55.1.1"};
+        var r=sourceLab.Add(DeviceKind.Router,220,120);
+        var b=sourceLab.Add(DeviceKind.Server,380,120);b.Network=new(){IPv4="10.55.2.10",Prefix4=24,Gateway4="10.55.2.1"};
+        sourceLab.Connect(a,r).At(r.Id).Network=new(){IPv4="10.55.1.1",Prefix4=24};
+        sourceLab.Connect(r,b).At(r.Id).Network=new(){IPv4="10.55.2.1",Prefix4=24};
+        LabBuilder.Apply(sourceLab,new CustomLab("Branch link","Keep PC01 reaching SRV01.",[new(GoalKind.ReachIPv4,a.Id,b.Id)],["Author hint that must never appear."]));
+
+        var tempFile=System.IO.Path.Combine(System.IO.Path.GetTempPath(),$"eits-practice-source-{Guid.NewGuid():N}.eits.json");
+        var copyFile=System.IO.Path.Combine(System.IO.Path.GetTempPath(),$"eits-practice-learner-{Guid.NewGuid():N}.eits.json");
+        try
+        {
+            Persistence.Write(tempFile,sourceLab);
+            var originalBytes=System.IO.File.ReadAllBytes(tempFile);
+            Replace(Persistence.Read(tempFile),tempFile);
+
+            // Generate in No Hints mode: opens a fresh unsaved copy, leaves source file untouched, hides fix and hints.
+            var first=OpenGeneratedPracticeCopy("5",allowGuidedHints:false)
+                ?? throw new InvalidOperationException("Generate Practice Copy returned null unexpectedly.");
+            if(path is not null)
+                throw new InvalidOperationException("Generated practice copy kept the original file path instead of opening unsaved.");
+            if(!System.IO.File.ReadAllBytes(tempFile).SequenceEqual(originalBytes))
+                throw new InvalidOperationException("Generate Practice Copy modified the original saved file.");
+            if(Workbench.SelectedItem!=LabTab || HintMode.SelectedIndex!=0 || HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
+                throw new InvalidOperationException("No Hints practice copy did not stay in No Hints mode.");
+            if(!BriefText.Contains("Generated ticket.",StringComparison.Ordinal) ||
+               BriefText.Contains(first.Key.Summary,StringComparison.Ordinal) ||
+               BriefText.Contains(first.Key.Repair,StringComparison.Ordinal) ||
+               BriefText.Contains(first.Key.Template,StringComparison.Ordinal) ||
+               BriefText.Contains("Author hint",StringComparison.Ordinal) ||
+               Status.Text.Contains(first.Key.Repair,StringComparison.Ordinal))
+                throw new InvalidOperationException("Generated practice copy leaked fix details in No Hints mode.");
+            if(Exercises.Grade(lab).All(g=>g.Pass))
+                throw new InvalidOperationException("Generated practice copy did not start with a failing goal.");
+
+            bool refused=false;
+            try { PersistLab(tempFile); }
+            catch(InvalidOperationException ex) when(ex.Message==PracticeSaveExists) { refused=true; }
+            if(!refused || path is not null || !System.IO.File.ReadAllBytes(tempFile).SequenceEqual(originalBytes))
+                throw new InvalidOperationException("The first practice save did not protect the original file.");
+            PersistLab(copyFile);
+            if(path!=copyFile || Exercises.Grade(Persistence.Read(copyFile)).All(g=>g.Pass))
+                throw new InvalidOperationException("The first practice save did not create a separate broken lab.");
+
+            // Repairing the generated fault restores all goals.
+            SeededFaults.Repair(lab,first.Key);
+            if(!Exercises.Grade(lab).All(g=>g.Pass))
+                throw new InvalidOperationException("Generated practice copy was not repairable with its key.");
+            PersistLab(copyFile);
+            if(!Exercises.Grade(Persistence.Read(copyFile)).All(g=>g.Pass))
+                throw new InvalidOperationException("Resaving the new practice file did not save the repair.");
+
+            // Reopen the untouched source file and verify the same seed reproduces the same fault cleanly.
+            Replace(Persistence.Read(tempFile),tempFile);
+            var second=OpenGeneratedPracticeCopy("5",allowGuidedHints:true)
+                ?? throw new InvalidOperationException("Second Generate Practice Copy returned null.");
+            if(first.Key!=second.Key || HintMode.SelectedIndex!=0 || !HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
+                throw new InvalidOperationException("Same seed did not reproduce the same fault or failed to open in No Hints first.");
+            if(!System.IO.File.ReadAllBytes(tempFile).SequenceEqual(originalBytes))
+                throw new InvalidOperationException("Second Generate Practice Copy modified the original saved file.");
+        }
+        finally
+        {
+            if(System.IO.File.Exists(tempFile))System.IO.File.Delete(tempFile);
+            if(System.IO.File.Exists(copyFile))System.IO.File.Delete(copyFile);
+        }
     }
 }

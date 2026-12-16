@@ -33,7 +33,7 @@ public sealed class RouterConsole
     {
         Mode.User => "enable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | show clock | show ntp status | show ntp associations | ?",
         Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | " +
-             "clear access-list counters [<name>] | show clock | show ntp status | show ntp associations | show logging | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+             "clear access-list counters [<name>] | show clock | show ntp status | show ntp associations | show logging | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | show archive config differences | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | " +
              "ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | ip access-list extended <name> | no ip access-list extended <name> | " +
              "ntp server <IPv4> | no ntp server <IPv4> | ntp master [1-15] | no ntp master | logging host <IPv4> | no logging host <IPv4> | logging trap <0-7|level> | no logging trap | " +
@@ -45,6 +45,46 @@ public sealed class RouterConsole
              "ip address <IPv4> <mask> | ip helper-address <IPv4> | no ip helper-address <IPv4> | no ip address | ip ospf cost <1-65535> | ip ospf hello-interval <1-65535> | ip ospf dead-interval <1-65535> | no ip ospf cost|hello-interval|dead-interval | " +
              "ip nat inside | ip nat outside | no ip nat inside|outside | ip access-group <name> in|out | no ip access-group [<name>] in|out | vrrp <1-255> ip <IPv4> | vrrp <1-255> priority <1-254> | vrrp <1-255> preempt | no vrrp <1-255> preempt | no vrrp <1-255> | shutdown | no shutdown | exit | end | ?"
     };
+
+    /// <summary>Command shapes accepted in the current mode, for contextual <c>?</c> help. Keep in step with <see cref="Execute"/>.</summary>
+    IEnumerable<string> Syntax()
+    {
+        const string port="<Gi0/n[.VLAN]>";
+        string[] shows=["show access-lists","show access-lists <name>","show ip interface brief","show ip interface "+port,"show ip route",
+            "show ip ospf","show ip ospf neighbor","show ip ospf interface","show ip ospf interface brief","show ip nat translations",
+            "show vrrp","show vrrp brief","show clock","show ntp status","show ntp associations"];
+        // Commands that move between configuration sub-modes from any of them.
+        string[] moves=["interface "+port,"ip access-list extended <name>","no ip access-list extended <name>",
+            "router ospf <1-65535>","no router ospf <1-65535>","exit","end"];
+        switch(mode)
+        {
+            case Mode.User: return [..shows,"enable"];
+            case Mode.Privileged: return [..shows,"configure terminal","disable","exit","show running-config","show startup-config","show archive config differences","show logging",
+                "copy running-config startup-config","reload","reload confirm","clear access-list counters","clear access-list counters <name>",
+                "clock set <hh:mm:ss> <day> <month> <year>"];
+            case Mode.Configuration: return [..moves,"no interface <Gi0/n.VLAN>","ip route <destination> <mask> <next-hop>","no ip route <destination> <mask> <next-hop>",
+                "ip nat inside source static <local> <global>","no ip nat inside source static <local> <global>",
+                "ntp server <IPv4>","no ntp server <IPv4>","ntp master","ntp master <1-15>","no ntp master",
+                "logging host <IPv4>","no logging host <IPv4>","logging trap <0-7|level>","no logging trap",
+                "snmp-server community <string>","snmp-server community <string> ro","no snmp-server community <string>","no snmp-server community <string> ro",
+                "snmp-server contact <text...>","snmp-server location <text...>","no snmp-server contact","no snmp-server location",
+                // The no forms ignore any old text typed after them.
+                "no snmp-server contact <text...>","no snmp-server location <text...>"];
+            case Mode.Router: return [..moves,"network <address> <wildcard> area 0","no network <address> <wildcard> area 0",
+                "router-id <A.B.C.D>","no router-id","passive-interface "+port,"no passive-interface "+port];
+            case Mode.AccessList:
+                string[] ends=["any","host <A.B.C.D>","<A.B.C.D/len>","<A.B.C.D> <wildcard>"];
+                var entries=from s in ends from d in ends select $"permit|deny ip {s} {d}";
+                return [..moves,..entries,..entries.Select(e=>"<sequence> "+e),"no <sequence>"];
+            default:
+                IEnumerable<string> commands=[..moves,"ip address <IPv4> <mask>","no ip address","ip helper-address <IPv4>","no ip helper-address <IPv4>",
+                    "ip ospf cost|hello-interval|dead-interval <1-65535>","no ip ospf cost|hello-interval|dead-interval",
+                    "ip nat inside|outside","no ip nat inside|outside","ip access-group <name> in|out","no ip access-group <name> in|out","no ip access-group in|out",
+                    "vrrp <1-255> ip <IPv4>","vrrp <1-255> priority <1-254>","vrrp <1-255> preempt","no vrrp <1-255> preempt","no vrrp <1-255>",
+                    "shutdown","no shutdown"];
+                return selected?.Vlan is int vlan ? [..commands,$"encapsulation dot1q <{vlan}>"] : commands;
+        }
+    }
 
     VlanSubinterface? Subinterface(PortBinding b) =>
         b.Cable.At(router.Id).Subinterfaces?.FirstOrDefault(s=>s.Vlan==b.Vlan);
@@ -745,6 +785,7 @@ public sealed class RouterConsole
             string Rest(int from)=>string.Join(' ',raw[from..]);
             if(tokens.Length==0)return new(true,"");
             if(tokens is ["?"] or ["help"])return new(true,Help);
+            if(ConsoleHelp.IsRequest(line,Syntax())){var(found,text)=ConsoleHelp.Answer(line,Syntax());return new(found,text);}
             RequireOnline();
             string result;
             // Access list entries have a variable shape, so they are parsed before the fixed commands.
@@ -774,6 +815,7 @@ public sealed class RouterConsole
                 case ["no","ip","access-group",var direction] when mode==Mode.Interface: result=Bind(null,direction,true);break;
                 case ["show","ip","interface","brief"] when mode is Mode.User or Mode.Privileged: result=ShowInterfaces();break;
                 case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
+                case ["show","archive","config","differences"] when mode==Mode.Privileged: result=startup.Differences();break;
                 case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
                 case ["reload"] when mode==Mode.Privileged:
                     result="Reload discards unsaved running settings. To restore startup-config, type reload confirm.";break;

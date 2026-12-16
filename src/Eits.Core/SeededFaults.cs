@@ -32,6 +32,34 @@ public static class SeededFaults
     /// <summary>The compatible faults for this lab, in the deterministic order a seed chooses from. Seeds in the keys are -1.</summary>
     public static IReadOnlyList<SeededFault> Candidates(LabState source) => Compatible(source, Healthy(source)).Select(c => c.Key).ToArray();
 
+    /// <summary>Parses a user-entered non-negative integer seed for practice copy generation.</summary>
+    public static int ParseSeed(string? text)
+    {
+        var trimmed = text?.Trim() ?? "";
+        if (!int.TryParse(trimmed, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var seed))
+            throw new InvalidOperationException("Enter a seed of 0 or more.");
+        return seed;
+    }
+
+    /// <summary>Returns null when the lab can generate a seeded practice copy, or a clear user-facing explanation when it cannot. Never modifies <paramref name="source"/>.</summary>
+    public static string? CompatibilityProblem(LabState source)
+    {
+        try
+        {
+            return Candidates(source).Count == 0
+                ? "No fault template fits this topology and its goals."
+                : null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Validates <paramref name="seedText"/> and generates a fresh unsaved practice copy from <paramref name="source"/> without changing it.</summary>
+    public static SeededLab GeneratePracticeCopy(LabState source, string? seedText, bool guided) =>
+        Generate(source, ParseSeed(seedText), guided);
+
     public static SeededLab Generate(LabState source, int seed, bool guided)
     {
         if (seed < 0) throw new InvalidOperationException("Enter a seed of 0 or more.");

@@ -322,6 +322,39 @@ public partial class UserGuideWindow : Window
 
     // ---- Smoke check, run by MainWindow --smoke (and so by the packaged-app check) ----
 
+    internal void SmokeContentsLayout()
+    {
+        static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                yield return child;
+                foreach (var descendant in Descendants(child)) yield return descendant;
+            }
+        }
+
+        bool wrapped = false;
+        foreach (var chapter in UserGuide.Chapters)
+        {
+            ContentsList.ScrollIntoView(chapter);
+            UpdateLayout();
+            if (ContentsList.ItemContainerGenerator.ContainerFromItem(chapter) is not System.Windows.Controls.ListBoxItem row ||
+                AutomationProperties.GetName(row) != chapter.Title ||
+                Descendants(row).OfType<System.Windows.Controls.TextBlock>().SingleOrDefault(t => t.Text == chapter.Title) is not { ActualWidth: > 0 } label)
+                throw new InvalidOperationException($"User guide: contents row '{chapter.Title}' did not render with its full name.");
+            var text = new FormattedText(chapter.Title, System.Globalization.CultureInfo.CurrentUICulture, label.FlowDirection,
+                new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch),
+                label.FontSize, label.Foreground, VisualTreeHelper.GetDpi(label).PixelsPerDip);
+            bool needsWrap = text.Width > label.ActualWidth + 0.5;
+            text.MaxTextWidth = label.ActualWidth;
+            if (label.TextWrapping != TextWrapping.Wrap || label.ActualHeight + 0.75 < text.Height)
+                throw new InvalidOperationException($"User guide: contents title '{chapter.Title}' was clipped at {AppTextHost.Choice}.");
+            wrapped |= needsWrap;
+        }
+        if (!wrapped) throw new InvalidOperationException("User guide: the contents smoke did not exercise a title that needs wrapping.");
+    }
+
     internal void Smoke()
     {
         static void Check(bool ok, string message) { if (!ok) throw new InvalidOperationException("User guide: " + message); }
