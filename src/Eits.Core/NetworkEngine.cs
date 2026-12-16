@@ -248,7 +248,7 @@ public sealed class NetworkEngine(LabState lab)
     /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
     /// <param name="hopLimit">The packet's TTL: how many layer 3 hops it may take. It stops where the TTL runs out, so nothing past that point learns from it.</param>
     /// <param name="arrivalSources">Collects the packet's source address as each hop received it; NAT may have translated it on the way.</param>
-    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null)
+    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic? protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null, TransportFilter? transport = null, HashSet<(Guid FirewallId, TransportProtocol Protocol, string Source, int SourcePort, string Destination, int DestinationPort)>? statefulSessions = null, Dictionary<(Guid RouterId, TransportProtocol Protocol, string GlobalIp, int GlobalPort), PatSession>? patSessions = null)
     {
         var current = start;
         var visited = new HashSet<Guid>();
@@ -262,16 +262,31 @@ public sealed class NetworkEngine(LabState lab)
             if (!visited.Add(current.Id)) return (null, $"Routing loop at {current.Name}.",current.Id,origin,target);
             var selection = Select(current, target, v6);
             if (selection is not { } route) return (null, $"{current.Name} has no route to {target}.",current.Id,origin,target);
-            // Static NAT, inside to outside: the source is translated after the routing decision (RFC 3022 §2.1).
+            // Static NAT or PAT overload, inside to outside: source is translated after routing (RFC 3022 §2.1).
             if (!v6 && ingress is not null && Nat.Source(ingress, route.output, origin) is { } global)
             {
                 trace.Add($"{current.Name}: NAT inside source {origin} → {global}");
                 steps.Add(new(PacketStage.Forward,current.Id,null,trace[^1]));
                 origin = global;
             }
+            else if (!v6 && ingress is not null && transport is { } patOut && patSessions is not null &&
+                Nat.Role(ingress) == NatRole.Inside && Nat.Role(route.output) == NatRole.Outside &&
+                current.NatOverload is { } overload &&
+                AdapterName(route.output).Equals(overload.OutsideInterface, StringComparison.OrdinalIgnoreCase) &&
+                Nat.OverloadMatches(current, overload.AccessList, origin) &&
+                IpMath.Parse(route.output.Address.IPv4, out var outsideIp) && outsideIp.AddressFamily == AddressFamily.InterNetwork)
+            {
+                int globalPort = Nat.AllocatePatPort(current.Id, origin, patOut.SourcePort, patOut.Protocol, outsideIp.ToString(), patSessions);
+                patSessions[(current.Id, patOut.Protocol, outsideIp.ToString(), globalPort)] =
+                    new PatSession(current.Id, patOut.Protocol, origin.ToString(), patOut.SourcePort, outsideIp.ToString(), globalPort);
+                trace.Add($"{current.Name}: PAT inside source {origin}:{patOut.SourcePort} → {outsideIp}:{globalPort}");
+                steps.Add(new(PacketStage.Forward,current.Id,null,trace[^1]));
+                origin = outsideIp;
+                transport = patOut with { SourcePort = globalPort };
+            }
             // An outbound list filters traffic the router forwards, not traffic it sends itself. As on IOS it runs after
             // inside-to-outside NAT, so it sees the translated (global) source.
-            if (hop > 0 && acl.Check(route.output, AdapterName(route.output), false, origin, target, learnArp, trace) is { } outDenied)
+            if (hop > 0 && acl.Check(route.output, AdapterName(route.output), false, origin, target, learnArp, trace, transport) is { } outDenied)
                 return (null, outDenied, current.Id, origin, target);
             steps.Add(new(PacketStage.Resolution,current.Id,route.output.Cable?.Id,$"{current.Name}: {resolution} for {route.next}."));
             var blocked = new List<string>();
@@ -296,26 +311,51 @@ public sealed class NetworkEngine(LabState lab)
                 steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label,stage.Vlan));
             // An inbound list filters traffic to the router itself as well as traffic through it. As on IOS it runs before
             // outside-to-inside NAT, so it sees the global destination; the source is as the packet arrived.
-            if (acl.Check(next.Interface, AdapterName(next.Interface), true, origin, target, learnArp, trace) is { } inDenied)
+            if (acl.Check(next.Interface, AdapterName(next.Interface), true, origin, target, learnArp, trace, transport) is { } inDenied)
                 return (null, inDenied, current.Id, origin, target);
-            // Static NAT, outside to inside: a packet for a static global is readdressed to the inside host before routing.
-            // An address the router itself owns is never translated, so a mapping can't take over the router's own interface.
-            if (!v6 && !Adapters(current).Any(i => i.Address.IPv4 == target.ToString()) && Nat.Destination(ingress, target) is { } local)
+            // Static NAT or PAT return, outside to inside: readdress destination before routing.
+            bool patUntranslated = false;
+            if (!v6 && transport is { } patIn && patSessions is not null && Nat.Role(ingress) == NatRole.Outside &&
+                patSessions.TryGetValue((current.Id, patIn.Protocol, target.ToString(), patIn.DestinationPort), out var patMatch))
+            {
+                trace.Add($"{current.Name}: PAT outside destination {target}:{patIn.DestinationPort} → {patMatch.InsideLocal}:{patMatch.InsidePort}");
+                steps.Add(new(PacketStage.Forward,current.Id,null,trace[^1]));
+                target = IPAddress.Parse(patMatch.InsideLocal);
+                transport = patIn with { DestinationPort = patMatch.InsidePort };
+                patUntranslated = true;
+            }
+            else if (!v6 && !Adapters(current).Any(i => i.Address.IPv4 == target.ToString()) && Nat.Destination(ingress, target) is { } local)
             {
                 trace.Add($"{current.Name}: NAT destination {target} → {local}");
                 steps.Add(new(PacketStage.Forward,current.Id,null,trace[^1]));
                 target = local;
             }
             // A gateway owns every address on its active ports, not only the one facing the sender.
-            bool delivered = route.next.Equals(target) && !Nat.AnswersArp(next.Interface, route.next) || Interfaces(current, virtualToo: true).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target));
+            bool delivered = !patUntranslated && (route.next.Equals(target) && !Nat.AnswersArp(next.Interface, route.next) || Interfaces(current, virtualToo: true).Any(i => IpMath.Parse(i.Address.Ip(v6), out var own) && own.Equals(target)));
             if (!delivered && !current.IsGateway) return (null, $"{current.Name} cannot forward packets.",current.Id,origin,target);
             // Firewall rules filter traffic to the firewall itself as well as traffic through it.
             if (current.Kind == DeviceKind.Firewall)
             {
-                var rule = current.Rules.FirstOrDefault(r => (r.Protocol is null || r.Protocol == protocol) &&
-                    MatchRule(r.Source, origin) && MatchRule(r.Destination, target));
-                if (rule?.Allow != true) return (null, $"{current.Name} blocked {protocol} ({(rule is null ? "default deny" : "matched deny")}).",current.Id,origin,target);
-                trace.Add($"{current.Name}: allowed {protocol}");
+                var label = transport is { } t
+                    ? (protocol is { } p ? $"{t.Protocol.ToString().ToUpperInvariant()}/{t.DestinationPort} ({p})" : $"{t.Protocol.ToString().ToUpperInvariant()}/{t.DestinationPort}")
+                    : protocol?.ToString() ?? "Unknown";
+                if (current.StatefulFirewall == true && transport is { } st && statefulSessions is not null &&
+                    statefulSessions.Contains((current.Id, st.Protocol, origin.ToString(), st.SourcePort, target.ToString(), st.DestinationPort)))
+                {
+                    trace.Add($"{current.Name}: allowed established return {label} (stateful session)");
+                }
+                else
+                {
+                    var rule = current.Rules.FirstOrDefault(r =>
+                        (r.Protocol is null || (protocol is not null && r.Protocol == protocol)) &&
+                        (r.Transport is null || (transport is { } tf && r.Transport == tf.Protocol)) &&
+                        (r.Port is null || (transport is { } tp && (r.Port == tp.DestinationPort || r.Port == tp.SourcePort))) &&
+                        MatchRule(r.Source, origin) && MatchRule(r.Destination, target));
+                    if (rule?.Allow != true) return (null, $"{current.Name} blocked {label} ({(rule is null ? "default deny" : "matched deny")}).",current.Id,origin,target);
+                    trace.Add($"{current.Name}: allowed {label}");
+                    if (current.StatefulFirewall == true && transport is { } outTf && statefulSessions is not null)
+                        statefulSessions.Add((current.Id, outTf.Protocol, target.ToString(), outTf.DestinationPort, origin.ToString(), outTf.SourcePort));
+                }
             }
             if (delivered) return (current, "", null, origin, target);
             steps.Add(new(PacketStage.Forward,current.Id,null,$"{current.Name}: routing toward {target}."));

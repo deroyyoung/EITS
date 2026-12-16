@@ -43,6 +43,18 @@ var tests = new (string Name,Action Test)[] {
     ("Workstation local roles, monotonic session boundaries and restricted settings", WorkstationRoles),
     ("a standard account cannot change PC DNS and the address stays",StandardCannotChangePcDns),
     ("PC DNS approval validates the current session and changes only DNS",PcDnsApprovalTest.Run),
+    ("TCP transport: deterministic ephemeral port, 3-way handshake, graceful close and RST refusal",TransportOsiTests.TcpHandshakeRefusedAndClose),
+    ("firewall rules distinguish TCP/UDP transport and port, detect asymmetric return timeout and persist",TransportOsiTests.FirewallDistinguishesTransportAndPortAndReturnPath),
+    ("UDP transport: request/reply, one-way Syslog/514 and ICMP port unreachable refusal",TransportOsiTests.UdpExchangeOneWayAndPortUnreachable),
+    ("OSI 7-layer breakdown pinpoints healthy, L4 refused and L1 offline states",TransportOsiTests.OsiSevenLayerBreakdownPinpointsFailureLayer),
+    ("console commands netstat, tnc/test-netconnection and osi work offline",TransportOsiTests.ConsoleCommandsNetstatTncAndOsi),
+    ("router extended ACLs match tcp/udp and eq port, format in IOS style, persist and reload",TransportOsiTests.RouterExtendedAclMatchesTcpUdpAndPort),
+    ("stateful firewall allows established return traffic without reverse rules and validates on load",TransportOsiTests.StatefulFirewallAllowsEstablishedReturnTrafficAndPersists),
+    ("Transport & OSI guided lab grades staged router ACL and service listener repairs and survives save/reopen",TransportOsiTests.TransportOsiGuidedLabWalkthroughAndGrading),
+    ("PAT overload shares one outside IP across multiple inside PCs with distinct ports and survives reload",TransportOsiTests.PatOverloadSharesSingleOutsideIpAcrossMultipleInsidePcsAndReloads),
+    ("asymmetric routing across two stateful firewalls drops return SYN-ACK until symmetry is restored",TransportOsiTests.AsymmetricRoutingThroughTwoStatefulFirewallsDropsReturnTraffic),
+    ("unmapped TCP/UDP ports never match legacy ICMP rules and refused vs timed-out outcomes are deterministic",TransportOsiTests.UnmappedTcpUdpPortsDoNotMatchIcmpRulesAndOutcomesAreDeterministic),
+    ("router extended ACL eq port matches destination port only and persistence rejects port without transport or bad TransportProtocol",TransportOsiTests.RouterAclDestinationPortAndFirewallPersistenceValidation),
     ("a standard sign-in on a server cannot change DNS and the record list stays",StandardOnServerCannotChangeDns),
     ("a standard sign-in on a server cannot change directory objects and the user list stays",StandardOnServerCannotChangeDirectory),
     ("Dns Admins can change server DNS but not a PC adapter or users",DnsAdminsCanChangeDnsButNotUsers),
@@ -84,6 +96,13 @@ var tests = new (string Name,Action Test)[] {
     ("IPv4 and IPv6 connected route with return path",Routing),
     ("longest-prefix static route",Static),
     ("router console mode, shared interface config and persistence",RouterInterfaceConsole),
+    ("router contextual ? help lists next words for the current mode and changes nothing",RouterContextHelp),
+    ("switch contextual ? help follows the mode and port-channel scope and changes nothing",SwitchContextHelp),
+    ("contextual ? help covers every command named in router and switch help in each mode",ContextHelpCoversHelp),
+    ("change-window snapshots record router show output and compare pre- and post-check without changing the lab",RouterChangeSnapshots),
+    ("change-window snapshots record switch show output, refuse mismatched devices and survive a powered-off device",SwitchChangeSnapshots),
+    ("router show archive config differences lists running vs startup changes and changes nothing",RouterConfigDifferences),
+    ("switch show archive config differences lists running vs startup changes and changes nothing",SwitchConfigDifferences),
     ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
     ("router CLI static route affects simulated forwarding",RouterRouteConsole),
     ("tagged router subinterfaces route both ways and obey trunk membership",RouterOnAStick),
@@ -136,6 +155,7 @@ var tests = new (string Name,Action Test)[] {
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
     ("seeded fault preview: same seed gives the same repairable fault, the source is never changed or overwritten, and No Hints reveals no fix",SeededFaultPreview),
+    ("generate practice copy flow: seed parsing, incompatible topologies, untouched source file, repeatable repairable copy and No Hints isolation",GeneratePracticeCopyFlowAndIncompatibleTopologies),
     ("VLSM planner: prefix boundaries, /31 and /32, non-overlap with full coverage, the capacity rule, stable output and all-or-nothing failures",VlsmPlannerCore),
     ("LACP lab: passive/passive fault, bundle and connectivity before, during and after a member failure, saved and variants",LacpMemberFailureLab),
     ("VLAN trunk lab: mode and allowed-list faults, every quoted output, save/reload/reopen and variants",VlanTrunkLab),
@@ -751,6 +771,323 @@ static void Static()
     var n=new NetworkEngine(l);T(!n.Send(a,b.Name).Success);
     r.Routes.Add(new("10.10.3.0/24","10.10.2.2"));
     var p=n.Send(a,b.Name);T(p.Success,p.Message);T(p.Trace.Any(h=>h.Contains("10.10.2.2")));
+}
+static void Same(string[] expected,string[] actual)=>
+    T(expected.SequenceEqual(actual),$"Expected {string.Join(", ",expected)}; got {string.Join(", ",actual)}.");
+static string[] HelpChoices(Func<string,(bool Succeeded,string Text)> run,string line)
+{
+    var (ok,text)=run(line);T(ok,$"{line}: {text}");
+    return text.Split('\n').Select(x=>x.Trim()).ToArray();
+}
+static void RouterContextHelp()
+{
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var cli=new RouterConsole(l,r);
+    string[] Ask(string line)=>HelpChoices(x=>{var y=cli.Execute(x);return(y.Succeeded,y.Text);},line);
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    void Unknown(string line){var x=cli.Execute(line);T(!x.Succeeded,line);Eq(ConsoleHelp.Unrecognized,x.Text);}
+    var before=Persistence.Encode(l);var revision=l.Revision;
+    // Plain ? still prints the full mode summary.
+    Eq(cli.Help,cli.Execute("?").Text);
+    // User mode offers read-only show commands; privileged-only words are absent until enable.
+    var shows=Ask("show ?");
+    foreach(var word in new[]{"access-lists","clock","ip","ntp","vrrp"})T(shows.Contains(word),word);
+    T(!shows.Contains("running-config")&&!shows.Contains("logging"));
+    Same(["show"],Ask("sh?"));Same(["enable"],Ask("en?"));
+    Unknown("conf?");Unknown("configure ?");Unknown("bogus ?");
+    Same(["interface","neighbor","<cr>"],Ask("show ip ospf ?"));
+    Same(["brief","<Gi0/n[.VLAN]>"],Ask("show ip interface ?"));
+    Same(["<cr>"],Ask("show ip interface brief ?"));
+    Same(["<cr>"],Ask("SHOW IP ROUTE ?"));
+    Same(["<Gi0/n[.VLAN]>"],Ask("show ip interface Gi?"));
+    Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);Eq("RTR01>",cli.Prompt);
+    Run("enable");
+    shows=Ask("show ?");T(shows.Contains("running-config")&&shows.Contains("startup-config")&&shows.Contains("logging"));
+    Same(["configure"],Ask("con?"));Same(["terminal"],Ask("configure ?"));
+    Same(["confirm","<cr>"],Ask("reload ?"));
+    Same(["<day>"],Ask("clock set 10:00:00 ?"));
+    Run("configure terminal");
+    Same(["access-list","nat","route"],Ask("ip ?"));
+    Same(["<destination>"],Ask("ip route ?"));Same(["<next-hop>"],Ask("ip route 10.9.0.0 255.255.0.0 ?"));
+    Same(["<cr>"],Ask("ip route 10.9.0.0 255.255.0.0 10.0.0.1 ?"));
+    Same(["<text...>"],Ask("snmp-server location ?"));Same(["<text...>","<cr>"],Ask("snmp-server location Room 5 ?"));
+    Same(["ro","<cr>"],Ask("snmp-server community labview ?"));
+    // Free text keeps a ? typed straight after it, so these commands save the text instead of asking for help.
+    Run("snmp-server location Room 5?");Eq("Room 5?",r.Snmp?.Location);
+    Run("snmp-server contact Ask the Help Desk?");Eq("Ask the Help Desk?",r.Snmp?.Contact);
+    Run("snmp-server community Lab?View ro");Run("snmp-server community Pub?");
+    T(r.Snmp!.Communities.SequenceEqual(["Lab?View","Pub?"]),string.Join(",",r.Snmp.Communities));
+    var copied=Persistence.Decode(Persistence.Encode(l)).Get(r.Id).Snmp!;
+    Eq(("Room 5?","Ask the Help Desk?"),(copied.Location,copied.Contact));T(copied.Communities.Contains("Pub?"));
+    Run("end");T(cli.Execute("show running-config").Text.Contains("snmp-server location Room 5?"));Run("configure terminal");
+    // A space before the ? still asks, and so does a ? on a keyword.
+    Same(["<text...>","<cr>"],Ask("snmp-server location Room 5?   ?"));
+    Same(["location"],Ask("snmp-server loc?"));Same(["<string>"],Ask("no snmp-server community ?"));
+    Run("no snmp-server community Pub?");Run("no snmp-server community Lab?View ro");
+    Run("no snmp-server location Room 5?");Run("no snmp-server contact");
+    Eq(null,r.Snmp);
+    Run("interface Gi0/0");
+    var ip=Ask("ip ?");
+    // From an interface, ip access-list extended still opens an access list.
+    Same(["access-group","access-list","address","helper-address","nat","ospf"],ip);
+    Same(["inside","outside"],Ask("ip nat ?"));
+    Same(["in","out","<name>"],Ask("no ip access-group ?"));
+    Unknown("encapsulation ?");
+    Run("exit");Run("interface Gi0/0.30");
+    Same(["dot1q"],Ask("encapsulation ?"));Same(["<30>"],Ask("encapsulation dot1q ?"));
+    Run("exit");Run("router ospf 1");
+    Same(["<address>"],Ask("network ?"));Same(["0"],Ask("network 10.0.0.0 0.0.0.255 area ?"));
+    Run("ip access-list extended HELP");
+    var entry=Ask("permit ip ?");
+    Same(["any","host","<A.B.C.D/len>","<A.B.C.D>"],entry);
+    Same(["<A.B.C.D>"],Ask("permit ip host ?"));
+    Same(["any","host","<A.B.C.D/len>","<A.B.C.D>"],Ask("10 deny ip any ?"));
+    Same(["<cr>"],Ask("deny ip any any ?"));
+    Same(["ip","router","<sequence>"],Ask("no ?"));
+    Run("no ip access-list extended HELP");Run("end");
+    // Asking for help never runs or saves a command: the prompt and the saved lab match after the questions above,
+    // apart from the configuration they deliberately entered and removed.
+    Eq("RTR01#",cli.Prompt);
+    var asked=new RouterConsole(l,r);var reopened=Persistence.Encode(l);
+    foreach(var q in new[]{"show ?","sh?","enable ?","reload ?","copy ?","bogus ?"})asked.Execute(q);
+    Eq(reopened,Persistence.Encode(l));Eq("RTR01>",asked.Prompt);
+    // A powered-off router still answers ? and changes nothing.
+    r.Online=false;var off=Persistence.Encode(l);var offRevision=l.Revision;
+    Same(["show"],HelpChoices(x=>{var y=asked.Execute(x);return(y.Succeeded,y.Text);},"sh?"));
+    T(!asked.Execute("show ip route").Succeeded);
+    Eq(off,Persistence.Encode(l));Eq(offRevision,l.Revision);
+}
+static void SwitchContextHelp()
+{
+    var(l,a,b,s,s2,cli)=SwitchLab();
+    string[] Ask(string line)=>HelpChoices(x=>{var y=cli.Execute(x);return(y.Succeeded,y.Text);},line);
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    var before=Persistence.Encode(l);var revision=l.Revision;
+    Eq(cli.Help,cli.Execute("?").Text);
+    Same(["etherchannel","interfaces","ip","port-security","spanning-tree","vlan"],Ask("show ?"));
+    Same(["detail","summary"],Ask("show etherchannel ?"));
+    Same(["address","interface","<cr>"],Ask("show port-security ?"));
+    T(!cli.Execute("show run?").Succeeded);
+    Run("enable");Same(["running-config"],Ask("show run?"));
+    Run("configure terminal");
+    Same(["dhcp"],Ask("ip ?"));Same(["vlan","<cr>"],Ask("ip dhcp snooping ?"));
+    Same(["port-channel","<Gi1/0/n>"],Ask("interface ?"));
+    Run("interface Gi1/0/1");
+    Same(["access","mode","port-security","trunk"],Ask("switchport ?"));
+    Same(["access","trunk"],Ask("switchport mode ?"));
+    Same(["add","remove","<list>"],Ask("switchport trunk allowed vlan ?"));
+    Same(["<list>"],Ask("switchport trunk allowed vlan add ?"));
+    Same(["protect","restrict","shutdown"],Ask("switchport port-security violation ?"));
+    Same(["active","on","passive"],Ask("channel-group 1 mode ?"));
+    Same(["channel-group"],Ask("ch?"));
+    Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);
+    // A port-channel takes the shared settings only; membership and port security belong to physical ports.
+    Run("channel-group 1 mode on");Run("exit");Run("interface port-channel 1");
+    Same(["access","mode","trunk"],Ask("switchport ?"));
+    T(!cli.Execute("channel-group ?").Succeeded);
+    Run("end");Eq("SW01#",cli.Prompt);
+    s.Online=false;var saved=Persistence.Encode(l);var savedRevision=l.Revision;
+    Same(["show"],Ask("sh?"));T(!cli.Execute("show vlan brief").Succeeded);
+    Eq(saved,Persistence.Encode(l));Eq(savedRevision,l.Revision);
+}
+static void ContextHelpCoversHelp()
+{
+    // Each command that the ? summary names in a mode has at least its first word in the contextual help for that mode.
+    static string Unbracket(string help)
+    {
+        var text=new StringBuilder();int depth=0;
+        foreach(var c in help){if(c=='[')depth++;else if(c==']')depth--;else if(depth==0)text.Append(c);}
+        return text.ToString();
+    }
+    static IEnumerable<string> FirstWords(string help)=>Unbracket(help).Split(" | ").Select(x=>x.Split(' ')[0])
+        .Where(x=>x is not "?" and not "[<sequence>]" && !x.StartsWith('(')).Select(x=>x.Split('|')[0]).Distinct();
+    void Check(string mode,string help,Func<string,(bool,string)> run)
+    {
+        foreach(var word in FirstWords(help))
+        {
+            var (ok,text)=run(word+" ?");
+            T(ok,$"{mode}: {word} ? gave {text}");
+        }
+    }
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var router=new RouterConsole(l,r);
+    (bool,string) R(string x){var y=router.Execute(x);return(y.Succeeded,y.Text);}
+    void Go(string c)=>T(router.Execute(c).Succeeded,c);
+    Check("user",router.Help,R);Go("enable");Check("privileged",router.Help,R);
+    Go("configure terminal");Check("config",router.Help,R);
+    Go("interface Gi0/0.40");Check("subinterface",router.Help,R);Go("exit");
+    Go("interface Gi0/0");Check("interface",router.Help,R);
+    Go("router ospf 1");Check("router",router.Help,R);
+    Go("ip access-list extended COVER");Check("access-list",router.Help,R);Same(["deny","permit"],HelpChoices(R,"10 ?"));
+
+    var(sl,_,_,sw,_,cli)=SwitchLab();
+    (bool,string) S(string x){var y=cli.Execute(x);return(y.Succeeded,y.Text);}
+    void SGo(string c)=>T(cli.Execute(c).Succeeded,c);
+    Check("switch user",cli.Help,S);SGo("enable");Check("switch privileged",cli.Help,S);
+    SGo("configure terminal");Check("switch config",cli.Help,S);
+    SGo("interface Gi1/0/1");Check("switch interface",cli.Help,S);
+    SGo("channel-group 2 mode on");SGo("exit");SGo("interface port-channel 2");Check("port-channel",cli.Help,S);
+}
+static void SnapshotCommands(string[] expected,string[] actual)=>
+    T(expected.SequenceEqual(actual),$"Expected {string.Join(", ",expected)}; got {string.Join(", ",actual)}.");
+static void RouterChangeSnapshots()
+{
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var cli=new RouterConsole(l,r);
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    ChangeSnapshot Take(LabState lab,Device device,string label,string? prompt=null)
+    {
+        var before=Persistence.Encode(lab);var revision=lab.Revision;
+        var snap=ChangeSnapshot.Capture(lab,device,label);
+        // Capturing never changes the lab, its event log or the learner's CLI mode, and nothing is saved in the lab file.
+        Eq(before,Persistence.Encode(lab));Eq(revision,lab.Revision);if(prompt is not null)Eq(prompt,cli.Prompt);
+        return snap;
+    }
+    Run("enable");Run("configure terminal");
+    var pre=Take(l,r,ChangeSnapshot.PreCheck,"RTR01(config)#");
+    SnapshotCommands(["show ip interface brief","show ip route","show ip ospf neighbor"],pre.Sections.Select(x=>x.Command).ToArray());
+    Run("end");Eq(new RouterConsole(l,r).Execute("show ip route").Text,pre.Sections[1].Output);Run("configure terminal");
+    // Two snapshots with no change in between compare clean.
+    Eq("RTR01: Pre-check vs Pre-check (- only in Pre-check, + only in Pre-check)\nNo changes in any recorded command.",
+        ChangeSnapshot.Compare(pre,Take(l,r,ChangeSnapshot.PreCheck)));
+    Run("interface Gi0/1");Run("shutdown");Run("end");
+    var post=Take(l,r,ChangeSnapshot.PostCheck,"RTR01#");
+    Eq(string.Join("\n",
+        "RTR01: Pre-check vs Post-check (- only in Pre-check, + only in Post-check)",
+        "show ip interface brief",
+        " - Gi0/1       10.77.20.1/24          up/up                   SW02",
+        " + Gi0/1       10.77.20.1/24          administratively down   SW02",
+        "show ip route",
+        " - C  10.77.20.0/24 via Gi0/1",
+        "Unchanged: show ip ospf neighbor."),ChangeSnapshot.Compare(pre,post));
+    var changes=ChangeSnapshot.Changes(pre,post);
+    T(changes.Select(c=>c.Changed).SequenceEqual([true,true,false]));
+    Eq(pre.Sections[1].Output,changes[1].Before);Eq(post.Sections[1].Output,changes[1].After);
+    // A powered-off router records the power message, so the comparison shows the outage rather than failing.
+    r.Online=false;var off=Take(l,r,ChangeSnapshot.PostCheck);
+    T(off.Sections.All(x=>x.Output.Contains("Power on")),off.Sections[0].Output);
+    T(ChangeSnapshot.Changes(post,off).All(c=>c.Changed&&c.Added.Count==1));
+    r.Online=true;
+
+    // OSPF neighbors: on the capstone baseline, cutting the HQ to BR1 carrier drops that adjacency in the post-check.
+    var cap=Persistence.Read(RepoFile(Path.Combine("docs","labs","enterprise-capstone-baseline.eits.json")));
+    var hq=cap.Devices.Single(d=>d.Name=="HQ-RTR");var br1=cap.Devices.Single(d=>d.Name=="BR1-RTR");
+    var before=Take(cap,hq,ChangeSnapshot.PreCheck);
+    T(before.Sections[2].Output.Contains("FULL"),before.Sections[2].Output);
+    cap.Links.Single(k=>k.Has(hq.Id)&&k.Has(br1.Id)).Enabled=false;
+    var after=Take(cap,hq,ChangeSnapshot.PostCheck);
+    var ospf=ChangeSnapshot.Changes(before,after).Single(c=>c.Command=="show ip ospf neighbor");
+    T(ospf.Changed&&ospf.Removed.Any(x=>x.Contains("FULL")),ChangeSnapshot.Compare(before,after));
+    T(ChangeSnapshot.Changes(before,after).Single(c=>c.Command=="show ip route").Changed);
+}
+static void SwitchChangeSnapshots()
+{
+    var(l,a,b,s,s2,cli)=SwitchLab();
+    var pre=ChangeSnapshot.Capture(l,s,ChangeSnapshot.PreCheck);
+    SnapshotCommands(["show interfaces status","show vlan brief","show interfaces trunk","show spanning-tree","show etherchannel summary"],pre.Sections.Select(x=>x.Command).ToArray());
+    T(cli.Execute("enable").Succeeded);T(cli.Execute("configure terminal").Succeeded);T(cli.Execute("interface Gi1/0/1").Succeeded);
+    T(cli.Execute("switchport access vlan 20").Succeeded);T(cli.Execute("end").Succeeded);
+    var saved=Persistence.Encode(l);var revision=l.Revision;
+    var post=ChangeSnapshot.Capture(l,s,ChangeSnapshot.PostCheck);
+    Eq(saved,Persistence.Encode(l));Eq(revision,l.Revision);Eq("SW01#",cli.Prompt);
+    var report=ChangeSnapshot.Compare(pre,post).Split('\n');
+    Eq("SW01: Pre-check vs Post-check (- only in Pre-check, + only in Post-check)",report[0]);
+    T(report.Contains("show interfaces status")&&report.Contains("show vlan brief"));
+    T(report.Any(x=>x.StartsWith(" - Gi1/0/1")&&x.Contains(" 10 "))&&report.Any(x=>x.StartsWith(" + Gi1/0/1")&&x.Contains(" 20 ")),string.Join("\n",report));
+    Eq("Unchanged: show interfaces trunk, show spanning-tree, show etherchannel summary.",report[^1]);
+    // Only one device per comparison, and only routers and switches.
+    var other=ChangeSnapshot.Capture(l,s2,ChangeSnapshot.PostCheck);
+    T(Rejected(()=>ChangeSnapshot.Changes(pre,other)).Contains("same device"));
+    Reject(()=>ChangeSnapshot.Capture(l,a,ChangeSnapshot.PreCheck));
+    Reject(()=>ChangeSnapshot.Capture(new LabState(),s,ChangeSnapshot.PreCheck));
+}
+static void RouterConfigDifferences()
+{
+    var l=Exercises.Create(Exercises.Routing,true);var r=l.Find("RTR01")!;var cli=new RouterConsole(l,r);
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    string Diff()
+    {
+        var before=Persistence.Encode(l);var revision=l.Revision;var prompt=cli.Prompt;
+        var x=cli.Execute("show archive config differences");
+        // Comparing never saves, logs or changes anything.
+        Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);Eq(prompt,cli.Prompt);
+        T(x.Succeeded,x.Text);return x.Text;
+    }
+    T(!cli.Execute("show archive config differences").Succeeded,"user mode");
+    string[] Ask(string line)=>HelpChoices(x=>{var y=cli.Execute(x);return(y.Succeeded,y.Text);},line);
+    T(!Ask("show ?").Contains("archive"),"User mode must not offer archive.");
+    Run("enable");
+    T(Ask("show ?").Contains("archive"),"Privileged mode must offer archive.");
+    Same(["config"],Ask("show archive ?"));
+    Same(["differences"],Ask("show archive config ?"));
+    Same(["<cr>"],Ask("show archive config differences ?"));
+    r.StartupConfig=null;
+    var none=cli.Execute("show archive config differences");T(!none.Succeeded);T(none.Text.Contains("No startup-config"),none.Text);
+    Run("copy running-config startup-config");
+    Eq("No differences. The running-config matches the startup-config.",Diff());
+    Run("configure terminal");
+    Run("interface Gi0/0");Run("ip address 10.77.10.5 255.255.255.0");Run("exit");
+    Run("interface Gi0/1");Run("shutdown");Run("exit");
+    Run("interface Gi0/0.30");Run("encapsulation dot1q 30");Run("ip address 10.77.30.1 255.255.255.0");Run("exit");
+    Run("ip route 10.99.0.0 255.255.0.0 10.77.10.200");
+    Run("snmp-server location Lab bench");
+    Run("end");
+    var expected=string.Join("\n",
+        "Contextual Config Diffs (+ only in running-config, - only in startup-config):",
+        "interface Gi0/0"," -ip address 10.77.10.1/24"," +ip address 10.77.10.5/24",
+        "+interface Gi0/0.30"," +encapsulation dot1q 30"," +ip address 10.77.30.1/24"," +no shutdown",
+        "interface Gi0/1"," -no shutdown"," +shutdown",
+        "+ip route 10.99.0.0/16 10.77.10.200",
+        "+snmp-server location Lab bench");
+    Eq(expected,Diff());
+    // The saved startup-config travels with the lab, so a reopened copy reports the same differences.
+    var copy=Persistence.Decode(Persistence.Encode(l));var reopened=new RouterConsole(copy,copy.Find("RTR01")!);
+    T(reopened.Execute("enable").Succeeded);Eq(expected,reopened.Execute("show archive config differences").Text);
+    // Saving clears the differences; removing a saved line shows it with a minus.
+    Run("copy running-config startup-config");Eq("No differences. The running-config matches the startup-config.",Diff());
+    Run("configure terminal");Run("no ip route 10.99.0.0 255.255.0.0 10.77.10.200");Run("no interface Gi0/0.30");Run("end");
+    Eq(string.Join("\n","Contextual Config Diffs (+ only in running-config, - only in startup-config):",
+        "-interface Gi0/0.30"," -encapsulation dot1q 30"," -ip address 10.77.30.1/24"," -no shutdown",
+        "-ip route 10.99.0.0/16 10.77.10.200"),Diff());
+    // Cabling changes: the diff compares saved and running text, so it lists a saved port whose cable is gone and a port
+    // on a new cable, and its note says reload skips the first and leaves the second alone.
+    Run("copy running-config startup-config");
+    var gone=l.Links.Where(x=>x.Has(r.Id)).ElementAt(1);l.Links.Remove(gone);
+    var extra=l.Add(DeviceKind.Computer,0,0);l.Connect(r,extra);
+    var moved=string.Join("\n","Contextual Config Diffs (+ only in running-config, - only in startup-config):",
+        "+interface Gi0/1"," +no shutdown",
+        "-! Saved port on a removed cable"," -ip address 10.77.20.1/24"," -ipv6 address 2001:db8:20::1/64"," -shutdown",
+        "Note: this compares saved and running text; it is not a reload preview. The cabling has changed since saving: "+
+        "reload skips 1 saved port whose cable was removed and leaves 1 port on a new cable unchanged.");
+    Eq(moved,Diff());
+    // Reload does what the note says: the new cable's port keeps its running settings and the removed one is not recreated.
+    var reloaded=cli.Execute("reload confirm");T(reloaded.Succeeded&&reloaded.Text.Contains("skipped 1 removed; left 1 new unchanged"),reloaded.Text);
+    T(l.Links.Last().At(r.Id).Enabled&&!l.Links.Contains(gone));
+    Run("enable");Eq(moved,Diff());
+    // Configuration modes do not offer it, and a powered-off router answers with the power message only.
+    Run("configure terminal");T(!cli.Execute("show archive config differences").Succeeded);Run("end");
+    r.Online=false;var off=cli.Execute("show archive config differences");T(!off.Succeeded&&off.Text.Contains("Power on"),off.Text);
+}
+static void SwitchConfigDifferences()
+{
+    var(l,a,b,s,s2,cli)=SwitchLab();
+    void Run(string c){var x=cli.Execute(c);T(x.Succeeded,$"{c}: {x.Text}");}
+    string[] Ask(string line)=>HelpChoices(x=>{var y=cli.Execute(x);return(y.Succeeded,y.Text);},line);
+    T(!Ask("show ?").Contains("archive"),"User mode must not offer archive.");
+    Run("enable");
+    T(Ask("show ?").Contains("archive"),"Privileged mode must offer archive.");
+    Same(["config"],Ask("show archive ?"));
+    Same(["differences"],Ask("show archive config ?"));
+    Same(["<cr>"],Ask("show archive config differences ?"));
+    Run("copy running-config startup-config");
+    string Diff()
+    {
+        var before=Persistence.Encode(l);var revision=l.Revision;
+        var x=cli.Execute("show archive config differences");
+        Eq(before,Persistence.Encode(l));Eq(revision,l.Revision);T(x.Succeeded,x.Text);return x.Text;
+    }
+    Eq("No differences. The running-config matches the startup-config.",Diff());
+    Run("configure terminal");Run("spanning-tree priority 4096");Run("interface Gi1/0/1");Run("switchport access vlan 20");Run("end");
+    Eq(string.Join("\n","Contextual Config Diffs (+ only in running-config, - only in startup-config):",
+        "+spanning-tree priority 4096","interface Gi1/0/1"," -switchport access vlan 10"," +switchport access vlan 20"),Diff());
+    Run("disable");T(!cli.Execute("show archive config differences").Succeeded,"user mode");
 }
 static void RouterInterfaceConsole()
 {
@@ -4114,7 +4451,7 @@ static void RouterAclConfigAndFiles()
     T(!cli.Execute("ip access-list extended 1abc").Succeeded);
     T(!cli.Execute("ip access-list extended "+new string('a',33)).Succeeded);
     T(cli.Execute("ip access-list extended GUEST").Succeeded);Eq($"{r.Name}(config-ext-nacl)#",cli.Prompt);
-    T(cli.Execute("permit tcp any any").Text.Contains("Only the ip protocol keyword"));
+    T(cli.Execute("permit gre any any").Text.Contains("Use ip, tcp, or udp"));
     T(cli.Execute("permit ip 10.0.0.0 0.0.255.0 any").Text.Contains("contiguous wildcard"));
     T(cli.Execute("permit ip any any log").Text.Contains("log are not simulated"));
     T(cli.Execute("permit ip any").Text.StartsWith("Use any, host"));
@@ -5024,6 +5361,79 @@ static void SeededFaultPreview()
         T(Temps().SequenceEqual([other])&&File.ReadAllText(other)=="not ours");
         // Plain Save still replaces its own file (the desktop's Save), so only generated copies take the no-overwrite path.
         Persistence.Write(made,src);Eq(original,File.ReadAllText(made));
+    }
+    finally{Directory.Delete(dir,true);}
+}
+
+static void GeneratePracticeCopyFlowAndIncompatibleTopologies()
+{
+    // Seed parsing: accepts trimmed non-negative integers, rejects blanks, negatives, text and overflow.
+    Eq(0,SeededFaults.ParseSeed("0"));
+    Eq(42,SeededFaults.ParseSeed("  42 "));
+    foreach(var bad in new string?[]{null,"","   ","-1","abc","12.5","999999999999"})
+        Eq("Enter a seed of 0 or more.",Rejected(()=>SeededFaults.ParseSeed(bad)));
+
+    // Incompatible case 1: built-in or blank lab without Lab Builder goals.
+    var blank=Exercises.Create(FirstStepsLab.Id);
+    Eq("Open a Lab Builder lab with goals first.",SeededFaults.CompatibilityProblem(blank));
+    Eq("Open a Lab Builder lab with goals first.",Rejected(()=>SeededFaults.GeneratePracticeCopy(blank,"0",false)));
+
+    // Incompatible case 2: Lab Builder lab whose goals do not all pass yet.
+    var src=SeedSourceLab();
+    var unhealthy=Persistence.Decode(Persistence.Encode(src));
+    unhealthy.Links[0].Enabled=false;
+    Eq("Generate from a healthy lab: every goal must pass before a fault is added.",SeededFaults.CompatibilityProblem(unhealthy));
+    Eq("Generate from a healthy lab: every goal must pass before a fault is added.",Rejected(()=>SeededFaults.GeneratePracticeCopy(unhealthy,"0",false)));
+
+    // Incompatible case 3: healthy Lab Builder lab whose topology/goals match zero fault templates.
+    var noTemplate=new LabState{Name="Domain only"};
+    var dc=noTemplate.Add(DeviceKind.Server,80,80);dc.Network.IPv4="10.40.0.10";
+    var pc=noTemplate.Add(DeviceKind.Computer,260,80);pc.Network.IPv4="10.40.0.20";
+    var svc=new WindowsServices(noTemplate);
+    svc.CreateDomain(dc,"corp.test");
+    dc.Server.Directory!.Computers.Add(new DirectoryComputer(pc.Id,pc.Name,"Computers"));
+    pc.Domain="corp.test";
+    LabBuilder.Apply(noTemplate,new CustomLab("Domain only","Verify domain membership.",[new(GoalKind.DomainMembership,pc.Id,dc.Id)],[]));
+    T(LabBuilder.Grade(noTemplate,noTemplate.CustomExercise!).All(g=>g.Pass));
+    var noTemplateBefore=Persistence.Encode(noTemplate);
+    Eq("No fault template fits this topology and its goals.",SeededFaults.CompatibilityProblem(noTemplate));
+    Eq("No fault template fits this topology and its goals.",Rejected(()=>SeededFaults.GeneratePracticeCopy(noTemplate,"0",false)));
+    Eq(noTemplateBefore,Persistence.Encode(noTemplate));
+
+    // Compatible healthy lab saved on disk: GeneratePracticeCopy opens a fresh copy, leaves the source file untouched,
+    // produces the same repairable exercise for the same seed, and reveals no fix in No Hints.
+    Eq<string?>(null,SeededFaults.CompatibilityProblem(src));
+    var dir=Path.Combine(Path.GetTempPath(),$"eits-practice-ui-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var sourceFile=Path.Combine(dir,"healthy-author.eits.json");
+        Persistence.Write(sourceFile,src);
+        var diskBefore=File.ReadAllBytes(sourceFile);
+        var loaded=Persistence.Read(sourceFile);
+        var memBefore=Persistence.Encode(loaded);
+
+        var run1=SeededFaults.GeneratePracticeCopy(loaded," 7 ",guided:false);
+        var run2=SeededFaults.GeneratePracticeCopy(loaded,"7",guided:false);
+        Eq(run1.Key,run2.Key);
+        Eq(Persistence.Encode(run1.Learner),Persistence.Encode(run2.Learner));
+        Eq(memBefore,Persistence.Encode(loaded));
+        T(File.ReadAllBytes(sourceFile).SequenceEqual(diskBefore),"Original saved file must remain byte-identical.");
+
+        // Fresh practice copy fails initially, hides all hints and fix details in No Hints, and repairs cleanly.
+        var custom=run1.Learner.CustomExercise!;
+        Eq(0,custom.Hints.Count);
+        T(custom.Ticket.Contains("Generated ticket.",StringComparison.Ordinal),custom.Ticket);
+        T(!custom.Ticket.Contains(run1.Key.Summary,StringComparison.Ordinal),custom.Ticket);
+        T(!custom.Ticket.Contains(run1.Key.Repair,StringComparison.Ordinal),custom.Ticket);
+        T(!custom.Ticket.Contains(run1.Key.Template,StringComparison.Ordinal),custom.Ticket);
+        T(!custom.Ticket.Contains("seed",StringComparison.OrdinalIgnoreCase),custom.Ticket);
+        T(!Exercises.Grade(run1.Learner).All(g=>g.Pass),"Practice copy should fail at least one goal initially.");
+
+        SeededFaults.Repair(run1.Learner,run1.Key);
+        T(Exercises.Grade(run1.Learner).All(g=>g.Pass),"Repairing the seeded fault should pass every goal.");
+        var reopened=Persistence.Decode(Persistence.Encode(run1.Learner));
+        T(Exercises.Grade(reopened).All(g=>g.Pass),"Repaired practice copy should stay passing after save/reopen.");
     }
     finally{Directory.Delete(dir,true);}
 }

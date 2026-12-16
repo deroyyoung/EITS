@@ -14,7 +14,11 @@ static class AppThemeHost
     static bool watching;
     public static string Preference { get; private set; } = AppTheme.Dark;
 
-    public static void Apply(string theme)
+    public static void Apply(string theme) => Apply(theme, SystemParameters.HighContrast);
+
+    // Exercise the same palette switch in smoke without changing Windows accessibility settings.
+    internal static void Apply(string theme, bool highContrast)
+
     {
         Preference = AppTheme.Normalize(theme);
         if (!watching)
@@ -27,7 +31,7 @@ static class AppThemeHost
             };
         }
         var app = Application.Current ?? throw new InvalidOperationException("Theme can be applied only while the application is running.");
-        var next = SystemParameters.HighContrast ? HighContrast() : Load(Preference);
+        var next = highContrast ? HighContrast() : Load(Preference);
         var merged = app.Resources.MergedDictionaries;
         for (int i = 0; i < merged.Count; i++)
         {

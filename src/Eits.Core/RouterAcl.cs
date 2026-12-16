@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace Eits.Core;
@@ -13,7 +14,13 @@ public sealed class AccessList
 
 /// <param name="Source">IPv4 network in CIDR form; 0.0.0.0/0 is any and a /32 is one host.</param>
 /// <param name="Destination">IPv4 network in CIDR form, as for <paramref name="Source"/>.</param>
-public sealed record AclEntry(int Sequence, bool Permit, string Source, string Destination);
+public sealed record AclEntry(
+    int Sequence,
+    bool Permit,
+    string Source,
+    string Destination,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TransportProtocol? Transport = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? Port = null);
 
 /// <summary>
 /// Simulated router interface access lists. Evaluates named IPv4 lists against lab packets and keeps match counters.
@@ -21,12 +28,12 @@ public sealed record AclEntry(int Sequence, bool Permit, string Source, string D
 /// </summary>
 /// <remarks>
 /// Modeled on Cisco IOS named extended IP access lists: <c>ip access-list extended</c>, sequenced
-/// <c>permit</c>/<c>deny ip</c> entries checked top-down with first match, an implicit deny at the end,
-/// <c>ip access-group &lt;name&gt; in|out</c>, an applied list that is not defined or has no entries permitting everything,
-/// and outbound lists not filtering traffic the router itself sends.
-/// Simplified: only the <c>ip</c> protocol keyword (protocol and port matching waits for transport, #41),
-/// contiguous wildcard masks only, no numbered or standard lists, <c>remark</c>, <c>log</c>, object groups,
-/// time ranges or IPv6 lists. DHCP client broadcasts to a relay are not filtered.
+/// <c>permit</c>/<c>deny</c> <c>ip|tcp|udp</c> entries (with optional <c>eq &lt;port&gt;</c> for tcp/udp)
+/// checked top-down with first match, an implicit deny at the end, <c>ip access-group &lt;name&gt; in|out</c>,
+/// an applied list that is not defined or has no entries permitting everything, and outbound lists not filtering
+/// traffic the router itself sends.
+/// Simplified: contiguous wildcard masks only, no numbered or standard lists, <c>remark</c>, <c>log</c>,
+/// object groups, time ranges or IPv6 lists. DHCP client broadcasts to a relay are not filtered.
 /// </remarks>
 public sealed partial class RouterAcl(LabState lab)
 {
@@ -47,7 +54,8 @@ public sealed partial class RouterAcl(LabState lab)
     public static bool Valid(List<AccessList>? lists, bool router) =>
         lists is null || router && lists.Count is >= 1 and <= MaxLists &&
         lists.All(l => l is not null && ValidName(l.Name) && l.Entries is { Count: <= MaxEntries } &&
-            l.Entries.All(e => e is not null && e.Sequence is >= 1 and <= MaxSequence && ValidNetwork(e.Source) && ValidNetwork(e.Destination)) &&
+            l.Entries.All(e => e is not null && e.Sequence is >= 1 and <= MaxSequence && ValidNetwork(e.Source) && ValidNetwork(e.Destination) &&
+                (e.Port is null || (e.Transport is not null && e.Port is >= 1 and <= 65535))) &&
             l.Entries.Zip(l.Entries.Skip(1)).All(p => p.First.Sequence < p.Second.Sequence)) &&
         lists.Select(l => l.Name.ToUpperInvariant()).Distinct().Count() == lists.Count;
     /// <summary>An interface binding is a list name or nothing; whether the list exists is checked when traffic arrives.</summary>
@@ -100,7 +108,35 @@ public sealed partial class RouterAcl(LabState lab)
         var wildcard = IPAddress.Parse(IpMath.IPv4Mask(bits)).GetAddressBytes().Select(b => (byte)~b).ToArray();
         return $"{net} {new IPAddress(wildcard)}";
     }
-    public static string Show(AclEntry e) => $"{e.Sequence} {(e.Permit ? "permit" : "deny")} ip {Show(e.Source)} {Show(e.Destination)}";
+    public static int ParsePort(string token)
+    {
+        if (int.TryParse(token, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var port) && port is >= 1 and <= 65535)
+            return port;
+        return token.ToLowerInvariant() switch
+        {
+            "ssh" => 22,
+            "telnet" => 23,
+            "smtp" => 25,
+            "dns" or "domain" => 53,
+            "www" or "http" => 80,
+            "kerberos" => 88,
+            "pop3" => 110,
+            "ntp" => 123,
+            "snmp" => 161,
+            "ldap" => 389,
+            "https" => 443,
+            "smb" => 445,
+            "syslog" => 514,
+            _ => throw new InvalidOperationException("Use a port number from 1 to 65535 or a well-known name (www, http, https, dns, smtp, pop3, ntp, snmp, syslog, smb, ldap, ssh).")
+        };
+    }
+
+    public static string Show(AclEntry e)
+    {
+        var proto = e.Transport is { } t ? t.ToString().ToLowerInvariant() : "ip";
+        var port = e.Port is int p ? $" eq {p}" : "";
+        return $"{e.Sequence} {(e.Permit ? "permit" : "deny")} {proto} {Show(e.Source)} {Show(e.Destination)}{port}";
+    }
 
     static bool Covers(string cidr, IPAddress ip) =>
         IpMath.Cidr(cidr, out var net, out var bits) && IpMath.Matches(ip, net, bits);
@@ -110,7 +146,7 @@ public sealed partial class RouterAcl(LabState lab)
     /// when it passes. Adds a trace line whenever a list is consulted. Counters change only when <paramref name="commit"/> is set,
     /// so checks and graders stay read-only.
     /// </summary>
-    public string? Check(NetworkEngine.Interface iface, string adapter, bool inbound, IPAddress source, IPAddress destination, bool commit, List<string> trace)
+    public string? Check(NetworkEngine.Interface iface, string adapter, bool inbound, IPAddress source, IPAddress destination, bool commit, List<string> trace, TransportFilter? transport = null)
     {
         var router = iface.Device;
         if (router.Kind != DeviceKind.Router || source.AddressFamily != AddressFamily.InterNetwork) return null;
@@ -128,7 +164,10 @@ public sealed partial class RouterAcl(LabState lab)
             trace.Add($"{where}: access list {list.Name} has no entries, so traffic is permitted.");
             return null;
         }
-        var hit = list.Entries.FirstOrDefault(e => Covers(e.Source, source) && Covers(e.Destination, destination));
+        var hit = list.Entries.FirstOrDefault(e =>
+            (e.Transport is null || (transport is { } tf && e.Transport == tf.Protocol)) &&
+            (e.Port is null || (transport is { } tp && e.Port == tp.DestinationPort)) &&
+            Covers(e.Source, source) && Covers(e.Destination, destination));
         if (hit is not null && commit)
         {
             var key = (router.Id, list.Name.ToUpperInvariant(), hit.Sequence);

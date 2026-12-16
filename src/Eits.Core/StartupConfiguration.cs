@@ -12,7 +12,8 @@ public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<int>? SnoopingVlans = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NtpSettings? Ntp = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyslogSettings? Logging = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SnmpSettings? Snmp = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SnmpSettings? Snmp = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NatOverload? NatOverload = null);
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
@@ -61,7 +62,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         }).ToList();
         return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ospf?.Clone():null,
             Router&&device.NatStatics is { } nat?[..nat]:null,Router?RouterAcl.Clone(device.AccessLists):null,
-            Router?null:device.DhcpSnooping,Router||device.SnoopingVlans is null?null:[..device.SnoopingVlans],Router?device.Ntp?.Clone():null,Router?device.Logging?.Clone():null,Router?device.Snmp?.Clone():null);
+            Router?null:device.DhcpSnooping,Router||device.SnoopingVlans is null?null:[..device.SnoopingVlans],Router?device.Ntp?.Clone():null,Router?device.Logging?.Clone():null,Router?device.Snmp?.Clone():null,Router?device.NatOverload:null);
     }
     DeviceConfig RequireSaved()
     {
@@ -121,6 +122,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             device.Routes=routes;
             device.Ospf=saved.Ospf?.Clone();
             device.NatStatics=saved.NatStatics is { } nat?[..nat]:null;
+            device.NatOverload=saved.NatOverload;
             device.AccessLists=RouterAcl.Clone(saved.AccessLists);
             device.Ntp=saved.Ntp?.Clone();
             device.Logging=saved.Logging?.Clone();
@@ -205,6 +207,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             lines.Add("!");
         }
         foreach(var n in cfg.NatStatics??[])lines.Add($"ip nat inside source static {n.Local} {n.Global}");
+        if(cfg.NatOverload is { } ov)lines.Add($"ip nat inside source list {ov.AccessList} interface {ov.OutsideInterface} overload");
         foreach(var r in cfg.Routes)
             lines.Add($"{(r.Network.Contains(':')?"ipv6":"ip")} route {r.Network} {r.NextHop}");
         if(cfg.Ntp is { } ntp)
@@ -225,6 +228,71 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         }
         lines.Add("end");
         return string.Join("\n",lines);
+    }
+    /// <summary>
+    /// Read-only text comparison of the saved startup-config with the running settings, in the contextual style of IOS
+    /// <c>show archive config differences</c>: each changed top-level line or interface block is listed, with <c>+</c> for
+    /// lines only in running-config and <c>-</c> for lines only in startup-config. Both sides use the
+    /// <c>show startup-config</c> text. It is not an exact reload preview: reload skips saved ports whose cable is gone and
+    /// leaves ports on new cables unchanged, so when the cabling has changed a closing note says so. Nothing is saved,
+    /// logged or changed.
+    /// </summary>
+    public string Differences()
+    {
+        var config=RequireSaved();
+        var current=Links().Select(l=>l.Id).ToHashSet();
+        int removedCables=config.Ports.Count(p=>!current.Contains(p.LinkId));
+        int newCables=current.Count(id=>config.Ports.All(p=>p.LinkId!=id));
+        var saved=Blocks(Show(true));
+        var running=Blocks(Show(false));
+        var lines=new List<string>();
+        foreach(var (header,children) in running)
+        {
+            var old=saved.FirstOrDefault(b=>b.Header==header);
+            if(old.Header is null)
+            {
+                lines.Add("+"+header);
+                lines.AddRange(children.Select(c=>" +"+c.TrimStart()));
+                continue;
+            }
+            var removed=Without(old.Children,children);
+            var added=Without(children,old.Children);
+            if(removed.Count==0&&added.Count==0)continue;
+            lines.Add(header);
+            lines.AddRange(removed.Select(c=>" -"+c.TrimStart()));
+            lines.AddRange(added.Select(c=>" +"+c.TrimStart()));
+        }
+        foreach(var (header,children) in saved.Where(b=>running.All(r=>r.Header!=b.Header)))
+        {
+            lines.Add("-"+header);
+            lines.AddRange(children.Select(c=>" -"+c.TrimStart()));
+        }
+        if(lines.Count==0)return "No differences. The running-config matches the startup-config.";
+        var text="Contextual Config Diffs (+ only in running-config, - only in startup-config):\n"+string.Join("\n",lines);
+        if(removedCables+newCables>0)
+            text+=$"\nNote: this compares saved and running text; it is not a reload preview. The cabling has changed since saving: "+
+                $"reload skips {(removedCables==1?"1 saved port whose cable was":$"{removedCables} saved ports whose cables were")} removed "+
+                $"and leaves {(newCables==1?"1 port on a new cable":$"{newCables} ports on new cables")} unchanged.";
+        return text;
+    }
+    /// <summary>Top-level lines with their indented children; "!" separators and "end" are dropped.</summary>
+    static List<(string Header,List<string> Children)> Blocks(string config)
+    {
+        var blocks=new List<(string Header,List<string> Children)>();
+        foreach(var line in config.Split('\n'))
+        {
+            if(line is "!" or "end"||line.Length==0)continue;
+            if(line.StartsWith(' ')&&blocks.Count>0)blocks[^1].Children.Add(line);
+            else blocks.Add((line.StartsWith("! Removed cable ",StringComparison.Ordinal)?"! Saved port on a removed cable":line,[]));
+        }
+        return blocks;
+    }
+    /// <summary>Lines of <paramref name="from"/> not matched one-for-one in <paramref name="other"/>, in order.</summary>
+    static List<string> Without(List<string> from,List<string> other)
+    {
+        var left=other.ToList();var result=new List<string>();
+        foreach(var line in from)if(!left.Remove(line))result.Add(line);
+        return result;
     }
     /// <summary>Port-security lines in IOS order, shared with show running-config.</summary>
     internal static void AddSecurity(List<string> lines,bool? enabled,int? maximum,SecurityViolation? violation,List<string>? macs)
@@ -273,6 +341,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
             OspfProcess.Valid(cfg.Ospf) && (kind==DeviceKind.Router || cfg.Ospf is null) &&
             Nat.Valid(cfg.NatStatics) && (kind==DeviceKind.Router || cfg.NatStatics is null) &&
+            Nat.ValidOverload(cfg.NatOverload) && (kind==DeviceKind.Router || cfg.NatOverload is null) &&
             RouterAcl.Valid(cfg.AccessLists,kind==DeviceKind.Router) &&
             DhcpSnooping.Valid(cfg.DhcpSnooping,cfg.SnoopingVlans,kind==DeviceKind.Switch) &&
             NetworkTime.Valid(kind,cfg.Ntp) && Syslog.Valid(kind,cfg.Logging) && Snmp.Valid(kind,cfg.Snmp) &&
