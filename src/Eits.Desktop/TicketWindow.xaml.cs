@@ -144,15 +144,9 @@ public partial class TicketWindow : Window
 
     static void Readable(Brush? background,Brush? foreground,string surface)
     {
-        static double Linear(byte v)
-        {
-            double s=v/255d;
-            return s<=0.04045?s/12.92:Math.Pow((s+0.055)/1.055,2.4);
-        }
-        static double Luminance(Color c)=>0.2126*Linear(c.R)+0.7152*Linear(c.G)+0.0722*Linear(c.B);
         if(background is not SolidColorBrush {Color:{A:255} bg} ||
            foreground is not SolidColorBrush {Color:{A:255} fg} ||
-           Luminance(bg)>0.15 || (Luminance(fg)+0.05)/(Luminance(bg)+0.05)<4.5)
+           ColorContrast.Ratio(fg.R,fg.G,fg.B,bg.R,bg.G,bg.B)<ColorContrast.MinimumText)
             throw new InvalidOperationException($"Unreadable ticket theme on {surface}.");
     }
 

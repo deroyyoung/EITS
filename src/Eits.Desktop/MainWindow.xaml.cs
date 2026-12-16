@@ -1138,6 +1138,47 @@ public partial class MainWindow : Window
         finally { guide.Close(); }
     }
 
+    void SmokeKeyboardFocusPalettes()
+    {
+        var original=AppThemeHost.Preference;
+        var standard=new Button{Content="Standard action",MinWidth=180};
+        var primary=new Button{Content="Primary action",Style=(Style)Application.Current.FindResource("Primary")};
+        var input=new TextBox{Text="Editable"};
+        var panel=new StackPanel{Margin=new Thickness(12)};
+        panel.Children.Add(standard);panel.Children.Add(primary);panel.Children.Add(input);
+        var window=new Window{Owner=this,Content=panel,Title="Keyboard focus smoke",SizeToContent=SizeToContent.WidthAndHeight,ShowInTaskbar=false};
+        try
+        {
+            window.Show();window.UpdateLayout();
+            foreach(var highContrast in new[]{false,true})
+            {
+                AppThemeHost.Apply(AppTheme.Light,highContrast);
+                window.UpdateLayout();
+                if(highContrast && ((SolidColorBrush)window.FindResource("Text")).Color!=SystemColors.WindowTextColor)
+                    throw new InvalidOperationException("High Contrast did not apply the actual system text brush.");
+                ExpectRing(standard,"Accent",focus:true);
+                if(!standard.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)))
+                    throw new InvalidOperationException("Tab navigation could not reach the primary action.");
+                ExpectRing(primary,"Text",focus:false);
+                if(!primary.MoveFocus(new TraversalRequest(FocusNavigationDirection.Next)) || !input.IsKeyboardFocused ||
+                   input.BorderThickness!=new Thickness(2) || input.BorderBrush is not SolidColorBrush border ||
+                   border.Color!=((SolidColorBrush)input.FindResource("Accent")).Color)
+                    throw new InvalidOperationException("The editable field did not visibly follow keyboard focus.");
+            }
+        }
+        finally { window.Close();AppThemeHost.Apply(original); }
+
+        static void ExpectRing(Button button,string key,bool focus)
+        {
+            if(focus)Keyboard.Focus(button);
+            button.ApplyTemplate();
+            if(!button.IsKeyboardFocused || button.Template.FindName("FocusRing",button) is not Border ring ||
+               !ring.IsVisible || ring.BorderThickness!=new Thickness(2) ||
+               ring.BorderBrush is not SolidColorBrush brush || brush.Color!=((SolidColorBrush)button.FindResource(key)).Color)
+                throw new InvalidOperationException($"Missing visible keyboard focus ring: {key}.");
+        }
+    }
+
     void SmokeTextSize()
     {
         try
@@ -1238,6 +1279,7 @@ public partial class MainWindow : Window
            !Status.Text.Contains("the file was not changed",StringComparison.Ordinal))
             throw new InvalidOperationException("A future lab did not report the version and safe refusal.");
         SmokeAppearance();
+        SmokeKeyboardFocusPalettes();
         SmokeTextSize();
         var demo=Exercises.Create(Exercises.Office,true);Replace(demo,null);
         device=lab.Find("PC01");

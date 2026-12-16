@@ -13,10 +13,11 @@
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True">
           <Setter Property="Background" Value="{DynamicResource ControlHover}"/>
+          <Setter Property="Foreground" Value="{DynamicResource SelectedText}"/>
         </Trigger>
         <Trigger Property="IsKeyboardFocused" Value="True">
-          <Setter Property="Background" Value="{DynamicResource Accent}"/>
-          <Setter Property="Foreground" Value="{DynamicResource Bg}"/>
+          <Setter Property="Background" Value="{DynamicResource ControlSelected}"/>
+          <Setter Property="Foreground" Value="{DynamicResource SelectedText}"/>
         </Trigger>
       </Style.Triggers>
     </Style>

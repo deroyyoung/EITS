@@ -19,9 +19,14 @@
             <ControlTemplate.Triggers>
               <Trigger Property="IsHighlighted" Value="True">
                 <Setter TargetName="OptionSurface" Property="Background" Value="{DynamicResource TicketComboSelected}"/>
+                <Setter Property="Foreground" Value="{DynamicResource SelectedText}"/>
               </Trigger>
               <Trigger Property="IsSelected" Value="True">
                 <Setter TargetName="OptionSurface" Property="Background" Value="{DynamicResource TicketComboSelected}"/>
+                <Setter Property="Foreground" Value="{DynamicResource SelectedText}"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="{DynamicResource TicketComboDisabled}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -68,7 +73,7 @@
                          Text="{Binding SelectionBoxItem, RelativeSource={RelativeSource TemplatedParent}}"
                          Foreground="{TemplateBinding Foreground}" TextTrimming="CharacterEllipsis"/>
               <Border x:Name="PriorityFocus" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="4"
-                      BorderBrush="{DynamicResource Accent}" BorderThickness="1"/>
+                      BorderBrush="{DynamicResource Accent}" BorderThickness="2"/>
               <Popup x:Name="PART_Popup" Placement="Bottom" Focusable="False" AllowsTransparency="True"
                      IsOpen="{TemplateBinding IsDropDownOpen}">
                 <Border x:Name="PopupSurface" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
