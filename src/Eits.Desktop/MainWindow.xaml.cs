@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     Device? cableStart;
     bool cableMode;
     string? path;
+    bool requireNewSavePath;
+    const string PracticeSaveExists="Choose a new filename: a generated practice copy cannot overwrite an existing file.";
     int savedRevision;
     MouseDrag? drag;
     DeviceKind? paletteDrag;
@@ -188,7 +190,7 @@ public partial class MainWindow : Window
         pcSessions.Clear();
         // The lab time runs while the lab is open; only elapsed time is used, never the host's date.
         if(!smokeMode)next.Clock.Timer=TimeProvider.System;
-        lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
+        lab=next; path=file; requireNewSavePath=false; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
         ResetConsoleHistory(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
@@ -286,6 +288,7 @@ public partial class MainWindow : Window
         if(!CanReplace())return null;
         // Open as a fresh unsaved copy (path = null) so the original saved file is never overwritten.
         Replace(generated.Learner,null);
+        requireNewSavePath=true;
         Say("Opened a fresh unsaved practice copy. The original file was not changed.");
         return generated;
     }
@@ -474,13 +477,21 @@ public partial class MainWindow : Window
     void SaveClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if(path is null)
         {
-            var dialog=new SaveFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json",DefaultExt=".eits.json",AddExtension=true,FileName=lab.Name,InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
+            var dialog=new SaveFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json",DefaultExt=".eits.json",AddExtension=true,FileName=lab.Name,OverwritePrompt=!requireNewSavePath,InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
             if(dialog.ShowDialog(this)!=true) return;
-            Persistence.Write(dialog.FileName,lab); path=dialog.FileName;
+            PersistLab(dialog.FileName);
         }
-        else Persistence.Write(path,lab);
-        savedRevision=lab.Revision; Titles(); Say($"Saved {System.IO.Path.GetFileName(path)}.");
+        else PersistLab(path);
+        Titles(); Say($"Saved {System.IO.Path.GetFileName(path)}.");
     });
+    void PersistLab(string file)
+    {
+        if(requireNewSavePath)Persistence.WriteNew(file,lab,PracticeSaveExists);
+        else Persistence.Write(file,lab);
+        path=file;
+        requireNewSavePath=false;
+        savedRevision=lab.Revision;
+    }
     static readonly (string ProductVersion,string? SourceCommit) BuildIdentity=ReadBuildIdentity(
         typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 
@@ -1809,6 +1820,7 @@ public partial class MainWindow : Window
         LabBuilder.Apply(sourceLab,new CustomLab("Branch link","Keep PC01 reaching SRV01.",[new(GoalKind.ReachIPv4,a.Id,b.Id)],["Author hint that must never appear."]));
 
         var tempFile=System.IO.Path.Combine(System.IO.Path.GetTempPath(),$"eits-practice-source-{Guid.NewGuid():N}.eits.json");
+        var copyFile=System.IO.Path.Combine(System.IO.Path.GetTempPath(),$"eits-practice-learner-{Guid.NewGuid():N}.eits.json");
         try
         {
             Persistence.Write(tempFile,sourceLab);
@@ -1834,10 +1846,22 @@ public partial class MainWindow : Window
             if(Exercises.Grade(lab).All(g=>g.Pass))
                 throw new InvalidOperationException("Generated practice copy did not start with a failing goal.");
 
+            bool refused=false;
+            try { PersistLab(tempFile); }
+            catch(InvalidOperationException ex) when(ex.Message==PracticeSaveExists) { refused=true; }
+            if(!refused || path is not null || !System.IO.File.ReadAllBytes(tempFile).SequenceEqual(originalBytes))
+                throw new InvalidOperationException("The first practice save did not protect the original file.");
+            PersistLab(copyFile);
+            if(path!=copyFile || Exercises.Grade(Persistence.Read(copyFile)).All(g=>g.Pass))
+                throw new InvalidOperationException("The first practice save did not create a separate broken lab.");
+
             // Repairing the generated fault restores all goals.
             SeededFaults.Repair(lab,first.Key);
             if(!Exercises.Grade(lab).All(g=>g.Pass))
                 throw new InvalidOperationException("Generated practice copy was not repairable with its key.");
+            PersistLab(copyFile);
+            if(!Exercises.Grade(Persistence.Read(copyFile)).All(g=>g.Pass))
+                throw new InvalidOperationException("Resaving the new practice file did not save the repair.");
 
             // Reopen the untouched source file and verify the same seed reproduces the same fault cleanly.
             Replace(Persistence.Read(tempFile),tempFile);
@@ -1851,6 +1875,7 @@ public partial class MainWindow : Window
         finally
         {
             if(System.IO.File.Exists(tempFile))System.IO.File.Delete(tempFile);
+            if(System.IO.File.Exists(copyFile))System.IO.File.Delete(copyFile);
         }
     }
 }
