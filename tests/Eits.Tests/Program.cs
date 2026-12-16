@@ -138,6 +138,7 @@ var tests = new (string Name,Action Test)[] {
     ("legacy fault corpus: load, legacy form, re-save, grade, export and reads never repair a learner fault",LegacyFaultCorpus),
     ("Tutorial 12 starter lab opens with the link fault, survives save/reopen and grades the NAT goal",SmallOfficeStarterLab),
     ("seeded fault preview: same seed gives the same repairable fault, the source is never changed or overwritten, and No Hints reveals no fix",SeededFaultPreview),
+    ("generate practice copy flow: seed parsing, incompatible topologies, untouched source file, repeatable repairable copy and No Hints isolation",GeneratePracticeCopyFlowAndIncompatibleTopologies),
     ("VLSM planner: prefix boundaries, /31 and /32, non-overlap with full coverage, the capacity rule, stable output and all-or-nothing failures",VlsmPlannerCore),
     ("LACP lab: passive/passive fault, bundle and connectivity before, during and after a member failure, saved and variants",LacpMemberFailureLab),
     ("VLAN trunk lab: mode and allowed-list faults, every quoted output, save/reload/reopen and variants",VlanTrunkLab),
@@ -5180,6 +5181,79 @@ static void SeededFaultPreview()
         T(Temps().SequenceEqual([other])&&File.ReadAllText(other)=="not ours");
         // Plain Save still replaces its own file (the desktop's Save), so only generated copies take the no-overwrite path.
         Persistence.Write(made,src);Eq(original,File.ReadAllText(made));
+    }
+    finally{Directory.Delete(dir,true);}
+}
+
+static void GeneratePracticeCopyFlowAndIncompatibleTopologies()
+{
+    // Seed parsing: accepts trimmed non-negative integers, rejects blanks, negatives, text and overflow.
+    Eq(0,SeededFaults.ParseSeed("0"));
+    Eq(42,SeededFaults.ParseSeed("  42 "));
+    foreach(var bad in new string?[]{null,"","   ","-1","abc","12.5","999999999999"})
+        Eq("Enter a seed of 0 or more.",Rejected(()=>SeededFaults.ParseSeed(bad)));
+
+    // Incompatible case 1: built-in or blank lab without Lab Builder goals.
+    var blank=Exercises.Create(FirstStepsLab.Id);
+    Eq("Open a Lab Builder lab with goals first.",SeededFaults.CompatibilityProblem(blank));
+    Eq("Open a Lab Builder lab with goals first.",Rejected(()=>SeededFaults.GeneratePracticeCopy(blank,"0",false)));
+
+    // Incompatible case 2: Lab Builder lab whose goals do not all pass yet.
+    var src=SeedSourceLab();
+    var unhealthy=Persistence.Decode(Persistence.Encode(src));
+    unhealthy.Links[0].Enabled=false;
+    Eq("Generate from a healthy lab: every goal must pass before a fault is added.",SeededFaults.CompatibilityProblem(unhealthy));
+    Eq("Generate from a healthy lab: every goal must pass before a fault is added.",Rejected(()=>SeededFaults.GeneratePracticeCopy(unhealthy,"0",false)));
+
+    // Incompatible case 3: healthy Lab Builder lab whose topology/goals match zero fault templates.
+    var noTemplate=new LabState{Name="Domain only"};
+    var dc=noTemplate.Add(DeviceKind.Server,80,80);dc.Network.IPv4="10.40.0.10";
+    var pc=noTemplate.Add(DeviceKind.Computer,260,80);pc.Network.IPv4="10.40.0.20";
+    var svc=new WindowsServices(noTemplate);
+    svc.CreateDomain(dc,"corp.test");
+    dc.Server.Directory!.Computers.Add(new DirectoryComputer(pc.Id,pc.Name,"Computers"));
+    pc.Domain="corp.test";
+    LabBuilder.Apply(noTemplate,new CustomLab("Domain only","Verify domain membership.",[new(GoalKind.DomainMembership,pc.Id,dc.Id)],[]));
+    T(LabBuilder.Grade(noTemplate,noTemplate.CustomExercise!).All(g=>g.Pass));
+    var noTemplateBefore=Persistence.Encode(noTemplate);
+    Eq("No fault template fits this topology and its goals.",SeededFaults.CompatibilityProblem(noTemplate));
+    Eq("No fault template fits this topology and its goals.",Rejected(()=>SeededFaults.GeneratePracticeCopy(noTemplate,"0",false)));
+    Eq(noTemplateBefore,Persistence.Encode(noTemplate));
+
+    // Compatible healthy lab saved on disk: GeneratePracticeCopy opens a fresh copy, leaves the source file untouched,
+    // produces the same repairable exercise for the same seed, and reveals no fix in No Hints.
+    Eq<string?>(null,SeededFaults.CompatibilityProblem(src));
+    var dir=Path.Combine(Path.GetTempPath(),$"eits-practice-ui-{Guid.NewGuid():N}");
+    Directory.CreateDirectory(dir);
+    try
+    {
+        var sourceFile=Path.Combine(dir,"healthy-author.eits.json");
+        Persistence.Write(sourceFile,src);
+        var diskBefore=File.ReadAllBytes(sourceFile);
+        var loaded=Persistence.Read(sourceFile);
+        var memBefore=Persistence.Encode(loaded);
+
+        var run1=SeededFaults.GeneratePracticeCopy(loaded," 7 ",guided:false);
+        var run2=SeededFaults.GeneratePracticeCopy(loaded,"7",guided:false);
+        Eq(run1.Key,run2.Key);
+        Eq(Persistence.Encode(run1.Learner),Persistence.Encode(run2.Learner));
+        Eq(memBefore,Persistence.Encode(loaded));
+        T(File.ReadAllBytes(sourceFile).SequenceEqual(diskBefore),"Original saved file must remain byte-identical.");
+
+        // Fresh practice copy fails initially, hides all hints and fix details in No Hints, and repairs cleanly.
+        var custom=run1.Learner.CustomExercise!;
+        Eq(0,custom.Hints.Count);
+        T(custom.Ticket.Contains("Generated ticket.",StringComparison.Ordinal),custom.Ticket);
+        T(!custom.Ticket.Contains(run1.Key.Summary,StringComparison.Ordinal),custom.Ticket);
+        T(!custom.Ticket.Contains(run1.Key.Repair,StringComparison.Ordinal),custom.Ticket);
+        T(!custom.Ticket.Contains(run1.Key.Template,StringComparison.Ordinal),custom.Ticket);
+        T(!custom.Ticket.Contains("seed",StringComparison.OrdinalIgnoreCase),custom.Ticket);
+        T(!Exercises.Grade(run1.Learner).All(g=>g.Pass),"Practice copy should fail at least one goal initially.");
+
+        SeededFaults.Repair(run1.Learner,run1.Key);
+        T(Exercises.Grade(run1.Learner).All(g=>g.Pass),"Repairing the seeded fault should pass every goal.");
+        var reopened=Persistence.Decode(Persistence.Encode(run1.Learner));
+        T(Exercises.Grade(reopened).All(g=>g.Pass),"Repaired practice copy should stay passing after save/reopen.");
     }
     finally{Directory.Delete(dir,true);}
 }

@@ -39,6 +39,8 @@ public partial class MainWindow : Window
     Device? cableStart;
     bool cableMode;
     string? path;
+    bool requireNewSavePath;
+    const string PracticeSaveExists="Choose a new filename: a generated practice copy cannot overwrite an existing file.";
     int savedRevision;
     MouseDrag? drag;
     DeviceKind? paletteDrag;
@@ -188,7 +190,7 @@ public partial class MainWindow : Window
         pcSessions.Clear();
         // The lab time runs while the lab is open; only elapsed time is used, never the host's date.
         if(!smokeMode)next.Clock.Timer=TimeProvider.System;
-        lab=next; path=file; savedRevision=lab.Revision; device=null; link=null; ResetCable();
+        lab=next; path=file; requireNewSavePath=false; savedRevision=lab.Revision; device=null; link=null; ResetCable();
         Viewport.ScrollToTop(); Viewport.ScrollToLeftEnd(); SetZoom(1);
         GradeOutput.Text=""; TraceOutput.Text=""; replay=[]; replayRevision=-1; ConsoleOutput.Text="Select a device and enter help for the simulated command list.";
         ResetConsoleHistory(); PacketTarget.Clear(); Workbench.SelectedItem=LabTab;
@@ -271,6 +273,24 @@ public partial class MainWindow : Window
         w.Height=Math.Max(w.MinHeight,Math.Min(w.Height,area.Height-28));
         w.ShowDialog();
         if(!ReferenceEquals(previous,lab.CustomExercise)){ResetLabBrief();GradeOutput.Text="";HideGradeResult();Titles();Say("Custom lab applied.");}
+    }
+    void GeneratePracticeCopyClick(object sender,RoutedEventArgs e)=>Guard(()=>
+    {
+        if(SeededFaults.CompatibilityProblem(lab) is { } problem)
+            throw new InvalidOperationException(problem);
+        var dialog=new PracticeCopyWindow{Owner=this};
+        if(dialog.ShowDialog()!=true)return;
+        OpenGeneratedPracticeCopy(dialog.SeedText,dialog.AllowGuidedHints);
+    });
+    internal SeededLab? OpenGeneratedPracticeCopy(string seedText,bool allowGuidedHints)
+    {
+        var generated=SeededFaults.GeneratePracticeCopy(lab,seedText,allowGuidedHints);
+        if(!CanReplace())return null;
+        // Open as a fresh unsaved copy (path = null) so the original saved file is never overwritten.
+        Replace(generated.Learner,null);
+        requireNewSavePath=true;
+        Say("Opened a fresh unsaved practice copy. The original file was not changed.");
+        return generated;
     }
     void DnsVariantClick(object sender,RoutedEventArgs e)
     {
@@ -457,13 +477,21 @@ public partial class MainWindow : Window
     void SaveClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if(path is null)
         {
-            var dialog=new SaveFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json",DefaultExt=".eits.json",AddExtension=true,FileName=lab.Name,InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
+            var dialog=new SaveFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json",DefaultExt=".eits.json",AddExtension=true,FileName=lab.Name,OverwritePrompt=!requireNewSavePath,InitialDirectory=Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)};
             if(dialog.ShowDialog(this)!=true) return;
-            Persistence.Write(dialog.FileName,lab); path=dialog.FileName;
+            PersistLab(dialog.FileName);
         }
-        else Persistence.Write(path,lab);
-        savedRevision=lab.Revision; Titles(); Say($"Saved {System.IO.Path.GetFileName(path)}.");
+        else PersistLab(path);
+        Titles(); Say($"Saved {System.IO.Path.GetFileName(path)}.");
     });
+    void PersistLab(string file)
+    {
+        if(requireNewSavePath)Persistence.WriteNew(file,lab,PracticeSaveExists);
+        else Persistence.Write(file,lab);
+        path=file;
+        requireNewSavePath=false;
+        savedRevision=lab.Revision;
+    }
     static readonly (string ProductVersion,string? SourceCommit) BuildIdentity=ReadBuildIdentity(
         typeof(MainWindow).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion);
 
@@ -1329,6 +1357,7 @@ public partial class MainWindow : Window
         Replace(LabBuilder.LearnerCopy(authorLab,lesson,false),null);
         if(HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
             throw new InvalidOperationException("A hint-free starter exposed guided controls.");
+        SmokeGeneratePracticeCopy();
         Replace(previousLab,null);
         DnsVariantButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -1755,5 +1784,98 @@ public partial class MainWindow : Window
         Command("PC01","ipconfig /renew","DHCP lease: 10.77.30.100");
         Command("PC01","nslookup print.corp.test","print.corp.test → 10.77.30.20");
         ExpectGrade(3);
+    }
+
+    void SmokeGeneratePracticeCopy()
+    {
+        // Dialog smoke: focus, contrast, invalid seed refusal, valid seed parsing.
+        var dialog=new PracticeCopyWindow{Owner=this};
+        try
+        {
+            SmokeWorkspaceContrast(dialog);
+            dialog.Smoke();
+        }
+        finally { if(dialog.IsLoaded)dialog.Close(); }
+
+        // Incompatible topologies give clear messages and leave the current lab untouched.
+        var incompatible=new LabState{Name="Incompatible domain lab"};
+        var dc=incompatible.Add(DeviceKind.Server,80,80);dc.Network.IPv4="10.40.0.10";
+        var pc=incompatible.Add(DeviceKind.Computer,260,80);pc.Network.IPv4="10.40.0.20";
+        var svc=new WindowsServices(incompatible);
+        svc.CreateDomain(dc,"corp.test");
+        dc.Server.Directory!.Computers.Add(new DirectoryComputer(pc.Id,pc.Name,"Computers"));
+        pc.Domain="corp.test";
+        LabBuilder.Apply(incompatible,new CustomLab("Domain only","Verify membership.",[new(GoalKind.DomainMembership,pc.Id,dc.Id)],[]));
+        Replace(incompatible,null);
+        if(SeededFaults.CompatibilityProblem(lab)!="No fault template fits this topology and its goals.")
+            throw new InvalidOperationException("Incompatible healthy topology did not return a clear message.");
+
+        // Build a healthy Lab Builder lab, save it to disk, and open it with path != null.
+        var sourceLab=new LabState{Name="Practice source"};
+        var a=sourceLab.Add(DeviceKind.Computer,60,120);a.Network=new(){IPv4="10.55.1.10",Prefix4=24,Gateway4="10.55.1.1"};
+        var r=sourceLab.Add(DeviceKind.Router,220,120);
+        var b=sourceLab.Add(DeviceKind.Server,380,120);b.Network=new(){IPv4="10.55.2.10",Prefix4=24,Gateway4="10.55.2.1"};
+        sourceLab.Connect(a,r).At(r.Id).Network=new(){IPv4="10.55.1.1",Prefix4=24};
+        sourceLab.Connect(r,b).At(r.Id).Network=new(){IPv4="10.55.2.1",Prefix4=24};
+        LabBuilder.Apply(sourceLab,new CustomLab("Branch link","Keep PC01 reaching SRV01.",[new(GoalKind.ReachIPv4,a.Id,b.Id)],["Author hint that must never appear."]));
+
+        var tempFile=System.IO.Path.Combine(System.IO.Path.GetTempPath(),$"eits-practice-source-{Guid.NewGuid():N}.eits.json");
+        var copyFile=System.IO.Path.Combine(System.IO.Path.GetTempPath(),$"eits-practice-learner-{Guid.NewGuid():N}.eits.json");
+        try
+        {
+            Persistence.Write(tempFile,sourceLab);
+            var originalBytes=System.IO.File.ReadAllBytes(tempFile);
+            Replace(Persistence.Read(tempFile),tempFile);
+
+            // Generate in No Hints mode: opens a fresh unsaved copy, leaves source file untouched, hides fix and hints.
+            var first=OpenGeneratedPracticeCopy("5",allowGuidedHints:false)
+                ?? throw new InvalidOperationException("Generate Practice Copy returned null unexpectedly.");
+            if(path is not null)
+                throw new InvalidOperationException("Generated practice copy kept the original file path instead of opening unsaved.");
+            if(!System.IO.File.ReadAllBytes(tempFile).SequenceEqual(originalBytes))
+                throw new InvalidOperationException("Generate Practice Copy modified the original saved file.");
+            if(Workbench.SelectedItem!=LabTab || HintMode.SelectedIndex!=0 || HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
+                throw new InvalidOperationException("No Hints practice copy did not stay in No Hints mode.");
+            if(!BriefText.Contains("Generated ticket.",StringComparison.Ordinal) ||
+               BriefText.Contains(first.Key.Summary,StringComparison.Ordinal) ||
+               BriefText.Contains(first.Key.Repair,StringComparison.Ordinal) ||
+               BriefText.Contains(first.Key.Template,StringComparison.Ordinal) ||
+               BriefText.Contains("Author hint",StringComparison.Ordinal) ||
+               Status.Text.Contains(first.Key.Repair,StringComparison.Ordinal))
+                throw new InvalidOperationException("Generated practice copy leaked fix details in No Hints mode.");
+            if(Exercises.Grade(lab).All(g=>g.Pass))
+                throw new InvalidOperationException("Generated practice copy did not start with a failing goal.");
+
+            bool refused=false;
+            try { PersistLab(tempFile); }
+            catch(InvalidOperationException ex) when(ex.Message==PracticeSaveExists) { refused=true; }
+            if(!refused || path is not null || !System.IO.File.ReadAllBytes(tempFile).SequenceEqual(originalBytes))
+                throw new InvalidOperationException("The first practice save did not protect the original file.");
+            PersistLab(copyFile);
+            if(path!=copyFile || Exercises.Grade(Persistence.Read(copyFile)).All(g=>g.Pass))
+                throw new InvalidOperationException("The first practice save did not create a separate broken lab.");
+
+            // Repairing the generated fault restores all goals.
+            SeededFaults.Repair(lab,first.Key);
+            if(!Exercises.Grade(lab).All(g=>g.Pass))
+                throw new InvalidOperationException("Generated practice copy was not repairable with its key.");
+            PersistLab(copyFile);
+            if(!Exercises.Grade(Persistence.Read(copyFile)).All(g=>g.Pass))
+                throw new InvalidOperationException("Resaving the new practice file did not save the repair.");
+
+            // Reopen the untouched source file and verify the same seed reproduces the same fault cleanly.
+            Replace(Persistence.Read(tempFile),tempFile);
+            var second=OpenGeneratedPracticeCopy("5",allowGuidedHints:true)
+                ?? throw new InvalidOperationException("Second Generate Practice Copy returned null.");
+            if(first.Key!=second.Key || HintMode.SelectedIndex!=0 || !HintMode.IsEnabled || RevealHint.Visibility!=Visibility.Collapsed)
+                throw new InvalidOperationException("Same seed did not reproduce the same fault or failed to open in No Hints first.");
+            if(!System.IO.File.ReadAllBytes(tempFile).SequenceEqual(originalBytes))
+                throw new InvalidOperationException("Second Generate Practice Copy modified the original saved file.");
+        }
+        finally
+        {
+            if(System.IO.File.Exists(tempFile))System.IO.File.Delete(tempFile);
+            if(System.IO.File.Exists(copyFile))System.IO.File.Delete(copyFile);
+        }
     }
 }
