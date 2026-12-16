@@ -32,9 +32,20 @@
       <Grid.ColumnDefinitions><ColumnDefinition Width="230" MinWidth="160"/><ColumnDefinition Width="10"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
       <DockPanel>
         <TextBlock DockPanel.Dock="Top" Text="Contents" Style="{StaticResource Caption}" Margin="0,0,0,5"/>
-        <ListBox x:Name="ContentsList" AutomationProperties.Name="User guide contents" DisplayMemberPath="Title"
+        <ListBox x:Name="ContentsList" AutomationProperties.Name="User guide contents"
                  SelectionChanged="ContentsChanged" HorizontalContentAlignment="Stretch"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+              <Setter Property="AutomationProperties.Name" Value="{Binding Title}"/>
+            </Style>
+          </ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <TextBlock Text="{Binding Title}" TextWrapping="Wrap"/>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
       </DockPanel>
       <Border Grid.Column="2" BorderBrush="{DynamicResource Stroke}" BorderThickness="1" CornerRadius="4">
         <FlowDocumentScrollViewer x:Name="Viewer" AutomationProperties.Name="User guide page" IsToolBarVisible="False"
