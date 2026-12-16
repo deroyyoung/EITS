@@ -16,13 +16,13 @@ public static class TransportOsiLab
         TRANSPORT & OSI 01  //  Timed out vs. refused
         PC01 ({ClientIp}/24) reaches SRV01 ({ServerIp}/24) through RTR01 and stateful firewall FW01.
         1. From PC01, run:
-           tnc {ServerIp} -port 53 -udp   (DNS should pass)
-           tnc {ServerIp} -port 80        (HTTP times out — check RTR01's LAN_IN extended ACL)
-           tnc {ServerIp} -port 25        (SMTP is blocked or refused — check both RTR01 and SRV01)
-           osi {ServerIp} tcp 80          (inspect the L1–L7 breakdown)
-        2. On SRV01, run netstat -ano to see which TCP/UDP services are listening. Enable the lab mail service on SRV01 so TCP/25 listens.
-        3. On RTR01, update extended access list LAN_IN to permit TCP/80 (www) and TCP/25 (smtp) from {ClientNet} to host {ServerIp}.
-        4. Keep TCP/443 and ICMP blocked (do not use permit ip any any). Click Grade to verify.
+           tnc {ServerIp} -port 53 -udp   (the DNS listener replies; this is not a DNS lookup)
+           tnc {ServerIp} -port 80        (times out because RTR01's LAN_IN ACL blocks it)
+           osi {ServerIp} tcp 80          (inspect the diagnostic; it does not send an HTTP request)
+        2. On RTR01, update extended access list LAN_IN to permit TCP/80 (www) and TCP/25 (smtp) from {ClientNet} to host {ServerIp}.
+        3. From PC01, rerun the TCP/80 probe (established), then run tnc {ServerIp} -port 25 (refused because Mail is off).
+        4. On SRV01, run netstat -ano to check which services are listening. Enable the lab Mail service so TCP/25 listens, then probe again from PC01.
+        5. Keep TCP/443 and ICMP blocked (do not use permit ip any any). Click Grade to verify.
         """;
 
     public static LabState Create(bool solved = false)

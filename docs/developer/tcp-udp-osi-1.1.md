@@ -1,6 +1,6 @@
 # TCP/UDP transport and OSI 7-layer model (1.1 — #41)
 
-**Status:** initial `Eits.Core` slice (offline simulation only; no host sockets, real packets, or WPF changes yet).
+**Status:** offline EITS simulation. Open the exercise from **Labs > Transport & OSI**. No host sockets or real packets are used.
 
 ## What this slice implements
 
@@ -19,7 +19,7 @@
    - Optional `Transport` (`Tcp` | `Udp`) and `Port` (`1–65535`) fields with `WhenWritingNull` JSON serialization so existing legacy lab files save byte-identically.
    - Validated in `Persistence.Decode` (rejecting out-of-range ports).
 6. **OSI 7-layer model (`OsiBreakdown` & `TransportEngine.InspectOsi`):**
-   - Builds a Layer 1 (`Physical`) through Layer 7 (`Application`) breakdown showing exact status (`OK` / `FAIL` / `SKIP`), protocol, and diagnostic summary per layer so learners can see which OSI layer failed.
+   - Shows evidence from the simulator as a seven-layer diagnostic. A bare ICMP probe belongs to Layer 3 and skips Layers 4–7. TCP/UDP probes test transport and modeled listener reachability, not Layers 5–6 or an application request; those rows remain `SKIP`.
 7. **Router extended ACL transport & port matching (`RouterAcl` & `RouterConsole`):**
    - `permit|deny ip|tcp|udp <source> <destination> [eq <port|name>]` (supports `1–65535` and well-known IOS names such as `www`, `http`, `https`, `dns`, `smtp`, `pop3`, `ntp`, `snmp`, `syslog`, `smb`, `ldap`, `ssh`).
    - Backward-compatible `AclEntry` JSON (`WhenWritingNull` for `Transport` and `Port`), startup-config reload, and `show access-lists` IOS formatting.
@@ -28,7 +28,7 @@
 9. **PAT / NAT Overload (`Device.NatOverload`, #44):**
    - Cisco IOS-style `ip nat inside source list <acl> interface <Gi0/n[.vlan]> overload` lets multiple inside hosts share one outside router IP via deterministic translated ports (`10000–65535`), reversing the IP:port translation on return traffic and surviving `copy running-config startup-config` / `reload`.
 10. **Guided 1.1 Practice Lab (`TransportOsiLab`, id `transport-osi-01`):**
-   - Four-device topology (`PC01` → `RTR01` → stateful `FW01` → `SRV01`) contrasting `TimedOut` (router extended ACL blocking `TCP/80`) vs. `Refused` (`SRV01` Mail stopped on `TCP/25`), with 4 read-only graded objectives.
+   - Four-device topology (`PC01` → `RTR01` → stateful `FW01` → `SRV01`) contrasting `TimedOut` (router extended ACL blocking `TCP/80`) vs. `Refused` (`SRV01` Mail stopped on `TCP/25` after the ACL permits it), with 4 read-only graded objectives.
 11. **Console commands (`LabShell`):**
    - `netstat [-ano]` — lists active TCP/UDP listeners on the selected device.
    - `tnc <IP|device> -port <1-65535> [-udp]` (alias `test-netconnection`) — runs a TCP handshake or UDP exchange and prints the transport segments + L1–L7 OSI breakdown.

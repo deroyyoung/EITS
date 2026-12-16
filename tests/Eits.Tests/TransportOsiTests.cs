@@ -156,10 +156,22 @@ static class TransportOsiTests
         fw.Rules.Add(new FirewallRule("*", "*", null, true));
         var transport = new TransportEngine(lab);
 
-        // Healthy TCP/80: all 7 layers OK.
+        // Healthy TCP/80: only the network path and transport behavior are verified.
         var ok = transport.ConnectTcp(pc, "10.20.1.10", 80);
         Eq(7, ok.Osi.Layers.Count);
-        T(ok.Osi.Layers.All(l => l.Status == "OK"), $"Expected all 7 OSI layers OK:\n{ok.Osi.Format()}");
+        T(ok.Osi.Layers.Take(4).All(l => l.Status == "OK"), ok.Osi.Format());
+        T(ok.Osi.Layers.Skip(4).All(l => l.Status == "SKIP"), ok.Osi.Format());
+        T(ok.Osi.Layers[6].Summary.Contains("listener was reachable") &&
+          ok.Osi.Layers[6].Summary.Contains("no application request was tested"), ok.Osi.Format());
+
+        var ping = transport.InspectOsi(pc, "10.20.1.10");
+        Eq("OK", ping.Layers[2].Status);
+        T(ping.Layers[2].Protocol.Contains("ICMP"), ping.Format());
+        T(ping.Layers.Skip(3).All(l => l.Status == "SKIP"), ping.Format());
+
+        var unknown = transport.InspectOsi(pc, "not-a-lab-device");
+        Eq("FAIL", unknown.Layers[2].Status);
+        T(unknown.Layers.Skip(3).All(l => l.Status == "SKIP"), unknown.Format());
 
         // Refused port (TCP/443): L1-L3 OK, L4 FAIL, L5-L7 SKIP.
         var l4Fail = transport.ConnectTcp(pc, "10.20.1.10", 443);

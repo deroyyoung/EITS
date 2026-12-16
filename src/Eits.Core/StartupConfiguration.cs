@@ -229,6 +229,71 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         lines.Add("end");
         return string.Join("\n",lines);
     }
+    /// <summary>
+    /// Read-only text comparison of the saved startup-config with the running settings, in the contextual style of IOS
+    /// <c>show archive config differences</c>: each changed top-level line or interface block is listed, with <c>+</c> for
+    /// lines only in running-config and <c>-</c> for lines only in startup-config. Both sides use the
+    /// <c>show startup-config</c> text. It is not an exact reload preview: reload skips saved ports whose cable is gone and
+    /// leaves ports on new cables unchanged, so when the cabling has changed a closing note says so. Nothing is saved,
+    /// logged or changed.
+    /// </summary>
+    public string Differences()
+    {
+        var config=RequireSaved();
+        var current=Links().Select(l=>l.Id).ToHashSet();
+        int removedCables=config.Ports.Count(p=>!current.Contains(p.LinkId));
+        int newCables=current.Count(id=>config.Ports.All(p=>p.LinkId!=id));
+        var saved=Blocks(Show(true));
+        var running=Blocks(Show(false));
+        var lines=new List<string>();
+        foreach(var (header,children) in running)
+        {
+            var old=saved.FirstOrDefault(b=>b.Header==header);
+            if(old.Header is null)
+            {
+                lines.Add("+"+header);
+                lines.AddRange(children.Select(c=>" +"+c.TrimStart()));
+                continue;
+            }
+            var removed=Without(old.Children,children);
+            var added=Without(children,old.Children);
+            if(removed.Count==0&&added.Count==0)continue;
+            lines.Add(header);
+            lines.AddRange(removed.Select(c=>" -"+c.TrimStart()));
+            lines.AddRange(added.Select(c=>" +"+c.TrimStart()));
+        }
+        foreach(var (header,children) in saved.Where(b=>running.All(r=>r.Header!=b.Header)))
+        {
+            lines.Add("-"+header);
+            lines.AddRange(children.Select(c=>" -"+c.TrimStart()));
+        }
+        if(lines.Count==0)return "No differences. The running-config matches the startup-config.";
+        var text="Contextual Config Diffs (+ only in running-config, - only in startup-config):\n"+string.Join("\n",lines);
+        if(removedCables+newCables>0)
+            text+=$"\nNote: this compares saved and running text; it is not a reload preview. The cabling has changed since saving: "+
+                $"reload skips {(removedCables==1?"1 saved port whose cable was":$"{removedCables} saved ports whose cables were")} removed "+
+                $"and leaves {(newCables==1?"1 port on a new cable":$"{newCables} ports on new cables")} unchanged.";
+        return text;
+    }
+    /// <summary>Top-level lines with their indented children; "!" separators and "end" are dropped.</summary>
+    static List<(string Header,List<string> Children)> Blocks(string config)
+    {
+        var blocks=new List<(string Header,List<string> Children)>();
+        foreach(var line in config.Split('\n'))
+        {
+            if(line is "!" or "end"||line.Length==0)continue;
+            if(line.StartsWith(' ')&&blocks.Count>0)blocks[^1].Children.Add(line);
+            else blocks.Add((line.StartsWith("! Removed cable ",StringComparison.Ordinal)?"! Saved port on a removed cable":line,[]));
+        }
+        return blocks;
+    }
+    /// <summary>Lines of <paramref name="from"/> not matched one-for-one in <paramref name="other"/>, in order.</summary>
+    static List<string> Without(List<string> from,List<string> other)
+    {
+        var left=other.ToList();var result=new List<string>();
+        foreach(var line in from)if(!left.Remove(line))result.Add(line);
+        return result;
+    }
     /// <summary>Port-security lines in IOS order, shared with show running-config.</summary>
     internal static void AddSecurity(List<string> lines,bool? enabled,int? maximum,SecurityViolation? violation,List<string>? macs)
     {

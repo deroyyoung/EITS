@@ -500,8 +500,9 @@ public sealed class TransportEngine(LabState lab)
         var vlans = steps.Where(s => s.Vlan is not null).Select(s => s.Vlan!.Value).Distinct().Order().ToArray();
         var l1Ok = !failedAtL1 && source.Online && (sourceIface?.Cable is not null || originIp == targetIp);
         var l2Ok = l1Ok && !failedAtL2;
-        var l3Ok = l2Ok && !failedAtL3;
-        var l4Ok = l3Ok && !failedAtL4 && outcome is TransportOutcome.Established or TransportOutcome.Delivered;
+        var icmp = protocol is null;
+        var l3Ok = l2Ok && !failedAtL3 && (!icmp || outcome == TransportOutcome.Delivered);
+        var l4Ok = !icmp && l3Ok && !failedAtL4 && outcome is TransportOutcome.Established or TransportOutcome.Delivered;
 
         string l1Summary = !source.Online
             ? $"{source.Name} is powered off."
@@ -517,44 +518,39 @@ public sealed class TransportEngine(LabState lab)
 
         string l3Summary = !l2Ok
             ? "Skipped (Layer 2 failed)."
-            : failedAtL3
+            : !l3Ok
                 ? failureMessage ?? "Routing or Layer 3 filtering failed."
-                : $"{(originIp.Length == 0 ? source.Name : originIp)} → {targetIp} • IP routing & forwarding OK.";
+                : icmp
+                    ? $"ICMP echo reached {targetIp} (no transport port)."
+                    : $"{(originIp.Length == 0 ? source.Name : originIp)} → {targetIp} • IP routing & forwarding OK.";
 
-        string l4Proto = protocol is { } p ? p.ToString().ToUpperInvariant() : "ICMP";
-        string l4Summary = !l3Ok
+        string l4Proto = protocol is { } p ? p.ToString().ToUpperInvariant() : "—";
+        string l4Summary = icmp ? "ICMP does not test TCP or UDP." : !l3Ok
             ? "Skipped (Layer 3 failed)."
-            : failedAtL4
-                ? failureMessage ?? "Transport refused or blocked."
+            : !l4Ok
+                ? failureMessage ?? "Transport did not complete."
                 : protocol is TransportProtocol.Tcp
                     ? $"TCP {sourcePort} → {destPort} • SYN / SYN-ACK / ACK + FIN close."
                     : protocol is TransportProtocol.Udp
                         ? $"UDP {sourcePort} → {destPort} • connectionless datagram."
-                        : "ICMP echo request/reply (no transport port).";
+                        : "No transport probe.";
 
-        string l5Summary = !l4Ok
-            ? $"Not established ({outcome})."
-            : protocol is TransportProtocol.Tcp
-                ? $"TCP session established then {tcpState.ToString().ToUpperInvariant()}."
-                : "Connectionless / stateless exchange.";
-
-        string l6Summary = !l4Ok
-            ? "No payload decoded."
-            : $"Simulated {service} message encoding (lab-only, offline).";
-
-        string l7Summary = !l4Ok
-            ? $"Service {service} not reached."
-            : $"Target {service} service answered cleanly.";
+        const string notModeled = "Not independently modeled by this diagnostic.";
+        string l7Summary = icmp
+            ? "ICMP does not test an application service."
+            : l4Ok
+                ? $"The modeled {service} listener was reachable; no application request was tested."
+                : $"A reachable {service} listener was not confirmed; no application request was tested.";
 
         return new OsiBreakdown(
         [
             new(OsiLayer.Physical,     "Physical",     "Ethernet",  l1Ok ? "OK" : "FAIL", l1Summary),
             new(OsiLayer.DataLink,     "Data Link",    vlans.Length > 0 ? "802.3 / 802.1Q" : "802.3 / ARP", l2Ok ? "OK" : (l1Ok ? "FAIL" : "SKIP"), l2Summary),
-            new(OsiLayer.Network,      "Network",      targetIp.Contains(':') ? "IPv6" : "IPv4", l3Ok ? "OK" : (l2Ok ? "FAIL" : "SKIP"), l3Summary),
-            new(OsiLayer.Transport,    "Transport",    l4Proto,     l4Ok ? "OK" : (l3Ok ? "FAIL" : "SKIP"), l4Summary),
-            new(OsiLayer.Session,      "Session",      protocol == TransportProtocol.Tcp ? "TCP State" : "Stateless", l4Ok ? "OK" : "SKIP", l5Summary),
-            new(OsiLayer.Presentation, "Presentation", "Lab Payload", l4Ok ? "OK" : "SKIP", l6Summary),
-            new(OsiLayer.Application,  "Application",  service,     l4Ok ? "OK" : "SKIP", l7Summary),
+            new(OsiLayer.Network,      "Network",      icmp ? "ICMP / IP" : targetIp.Contains(':') ? "IPv6" : "IPv4", l3Ok ? "OK" : (l2Ok ? "FAIL" : "SKIP"), l3Summary),
+            new(OsiLayer.Transport,    "Transport",    l4Proto,     l4Ok ? "OK" : (!icmp && l3Ok ? "FAIL" : "SKIP"), l4Summary),
+            new(OsiLayer.Session,      "Session",      "—", "SKIP", notModeled),
+            new(OsiLayer.Presentation, "Presentation", "—", "SKIP", notModeled),
+            new(OsiLayer.Application,  "Application",  icmp ? "—" : service, "SKIP", l7Summary),
         ]);
     }
 }
