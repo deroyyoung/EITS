@@ -33,7 +33,7 @@ public sealed class RouterConsole
     {
         Mode.User => "enable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | show clock | show ntp status | show ntp associations | ?",
         Mode.Privileged => "configure terminal | disable | show ip interface brief | show ip interface <Gi0/n[.VLAN]> | show ip route | show ip ospf [neighbor | interface [brief]] | show ip nat translations | show access-lists [<name>] | show vrrp | show vrrp brief | " +
-             "clear access-list counters [<name>] | show clock | show ntp status | show ntp associations | show logging | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | copy running-config startup-config | reload | ?",
+             "clear access-list counters [<name>] | show clock | show ntp status | show ntp associations | show logging | clock set <hh:mm:ss> <day> <month> <year> | show running-config | show startup-config | show archive config differences | copy running-config startup-config | reload | ?",
         Mode.Configuration => "interface <Gi0/n[.VLAN]> | no interface <Gi0/n.VLAN> | ip route <destination> <mask> <next-hop> | no ip route <destination> <mask> <next-hop> | router ospf <1-65535> | no router ospf <1-65535> | " +
              "ip nat inside source static <local> <global> | no ip nat inside source static <local> <global> | ip access-list extended <name> | no ip access-list extended <name> | " +
              "ntp server <IPv4> | no ntp server <IPv4> | ntp master [1-15] | no ntp master | logging host <IPv4> | no logging host <IPv4> | logging trap <0-7|level> | no logging trap | " +
@@ -59,7 +59,7 @@ public sealed class RouterConsole
         switch(mode)
         {
             case Mode.User: return [..shows,"enable"];
-            case Mode.Privileged: return [..shows,"configure terminal","disable","exit","show running-config","show startup-config","show logging",
+            case Mode.Privileged: return [..shows,"configure terminal","disable","exit","show running-config","show startup-config","show archive config differences","show logging",
                 "copy running-config startup-config","reload","reload confirm","clear access-list counters","clear access-list counters <name>",
                 "clock set <hh:mm:ss> <day> <month> <year>"];
             case Mode.Configuration: return [..moves,"no interface <Gi0/n.VLAN>","ip route <destination> <mask> <next-hop>","no ip route <destination> <mask> <next-hop>",
@@ -815,6 +815,7 @@ public sealed class RouterConsole
                 case ["no","ip","access-group",var direction] when mode==Mode.Interface: result=Bind(null,direction,true);break;
                 case ["show","ip","interface","brief"] when mode is Mode.User or Mode.Privileged: result=ShowInterfaces();break;
                 case ["show","startup-config"] when mode==Mode.Privileged: result=startup.Show(true);break;
+                case ["show","archive","config","differences"] when mode==Mode.Privileged: result=startup.Differences();break;
                 case ["copy","running-config","startup-config"] when mode==Mode.Privileged: result=startup.CopyRunning();break;
                 case ["reload"] when mode==Mode.Privileged:
                     result="Reload discards unsaved running settings. To restore startup-config, type reload confirm.";break;
