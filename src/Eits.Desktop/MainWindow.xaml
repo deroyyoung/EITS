@@ -105,6 +105,7 @@
               <MenuItem x:Name="ServicesLabItem" Header="Ser_vices" Click="ServicesClick"/>
               <MenuItem x:Name="SalesDriveLabItem" Header="Mapped dri_ve (Sales)" Click="SalesDriveLabClick" ToolTip="Practice setting up a Sales mapped drive"/>
               <MenuItem x:Name="BranchOutageItem" Header="_Branch outage" Click="BranchOutageClick"/>
+              <MenuItem x:Name="TransportOsiLabItem" Header="Transport &amp; _OSI" Click="TransportOsiClick" ToolTip="Compare simulated TCP and UDP, timeouts, and refused connections."/>
               <Separator/>
               <MenuItem Header="Help desk _tickets…" Click="TicketsClick"/>
               <MenuItem Header="Lab _Builder…" Click="LabBuilderClick"/>

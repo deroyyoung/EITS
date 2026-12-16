@@ -469,6 +469,7 @@ public partial class MainWindow : Window
         }
     }
     void RoutingClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(Exercises.Routing),null); }
+    void TransportOsiClick(object sender,RoutedEventArgs e) { if (CanReplace()) Replace(Exercises.Create(TransportOsiLab.Id),null); }
     void OpenClick(object sender,RoutedEventArgs e)=>Guard(()=>{
         if (!CanReplace()) return;
         var dialog=new OpenFileDialog{Filter="EITS lab (*.eits.json)|*.eits.json|JSON (*.json)|*.json",CheckFileExists=true};
@@ -1325,6 +1326,8 @@ public partial class MainWindow : Window
            !GradeOutput.Text.StartsWith("2 / 6 objectives met",StringComparison.Ordinal))
             throw new InvalidOperationException("Branch outage did not open or show its expected initial grade.");
         savedRevision=lab.Revision;
+        SmokeTransportOsiLab();
+        savedRevision=lab.Revision;
         var authorLab=new LabState();
         var source=authorLab.Add(DeviceKind.Computer,0,0);source.Network.IPv4="10.12.1.10";
         var destination=authorLab.Add(DeviceKind.Server,200,0);destination.Network.IPv4="10.12.1.20";
@@ -1784,6 +1787,49 @@ public partial class MainWindow : Window
         Command("PC01","ipconfig /renew","DHCP lease: 10.77.30.100");
         Command("PC01","nslookup print.corp.test","print.corp.test → 10.77.30.20");
         ExpectGrade(3);
+    }
+
+    void SmokeTransportOsiLab()
+    {
+        TransportOsiLabItem.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        GradeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(lab.Exercise!=TransportOsiLab.Id || cards.Count!=4 || lines.Count!=3 ||
+           !GradeOutput.Text.StartsWith("2 / 4 objectives met",StringComparison.Ordinal))
+            throw new InvalidOperationException("Transport & OSI did not open with the expected starter grade.");
+
+        string Probe(string target,string line)
+        {
+            device=lab.Find(target) ?? throw new InvalidOperationException($"Missing device: {target}.");
+            link=null;
+            Draw();
+            Workbench.SelectedItem=ConsoleTab;
+            ConsoleOutput.Clear();
+            CommandInput.Text=line;
+            RunCommandButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return ConsoleOutput.Text;
+        }
+        void Expect(string output,string expected)
+        {
+            if(!output.Contains(expected,StringComparison.Ordinal))
+                throw new InvalidOperationException($"Transport & OSI console did not show '{expected}': {output}");
+        }
+        var server=TransportOsiLab.ServerIp;
+        Expect(Probe("PC01",$"TNC {server} -port 53 -udp"),"PASS  [Delivered]");
+        Expect(Probe("PC01",$"TNC {server} -port 80"),"FAIL  [TimedOut]");
+        var layers=Probe("PC01",$"OSI {server} tcp 80");
+        Expect(layers,"L4 Transport");
+        Expect(layers,"Not independently modeled by this diagnostic.");
+        Expect(Probe("SRV01","NETSTAT -ANO"),":53");
+        var router=new RouterConsole(lab,lab.Find("RTR01")!);
+        foreach(var line in new[]{"enable","configure terminal","ip access-list extended LAN_IN",
+            $"permit tcp 10.77.50.0 0.0.0.255 host {server} eq www",
+            $"permit tcp 10.77.50.0 0.0.0.255 host {server} eq smtp","end"})
+        {
+            var result=router.Execute(line);
+            if(!result.Succeeded)throw new InvalidOperationException($"Transport & OSI router command '{line}' failed: {result.Text}");
+        }
+        Expect(Probe("PC01",$"TNC {server} -port 80"),"PASS  [Established]");
+        Expect(Probe("PC01",$"TNC {server} -port 25"),"FAIL  [Refused]");
     }
 
     void SmokeGeneratePracticeCopy()

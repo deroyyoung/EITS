@@ -12,7 +12,8 @@ public sealed record DeviceConfig(string Hostname, List<ConfigPort> Ports, List<
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<int>? SnoopingVlans = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NtpSettings? Ntp = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SyslogSettings? Logging = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SnmpSettings? Snmp = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SnmpSettings? Snmp = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] NatOverload? NatOverload = null);
 public sealed record ConfigPort(Guid LinkId, bool Enabled, int AccessVlan, List<int> TaggedVlans, Addressing Network,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] List<VlanSubinterface>? Subinterfaces = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? StpCost = null,
@@ -61,7 +62,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
         }).ToList();
         return new DeviceConfig(device.Name,ports,Router?[..device.Routes]:[],Router?null:device.BridgePriority,Router?device.Ospf?.Clone():null,
             Router&&device.NatStatics is { } nat?[..nat]:null,Router?RouterAcl.Clone(device.AccessLists):null,
-            Router?null:device.DhcpSnooping,Router||device.SnoopingVlans is null?null:[..device.SnoopingVlans],Router?device.Ntp?.Clone():null,Router?device.Logging?.Clone():null,Router?device.Snmp?.Clone():null);
+            Router?null:device.DhcpSnooping,Router||device.SnoopingVlans is null?null:[..device.SnoopingVlans],Router?device.Ntp?.Clone():null,Router?device.Logging?.Clone():null,Router?device.Snmp?.Clone():null,Router?device.NatOverload:null);
     }
     DeviceConfig RequireSaved()
     {
@@ -121,6 +122,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             device.Routes=routes;
             device.Ospf=saved.Ospf?.Clone();
             device.NatStatics=saved.NatStatics is { } nat?[..nat]:null;
+            device.NatOverload=saved.NatOverload;
             device.AccessLists=RouterAcl.Clone(saved.AccessLists);
             device.Ntp=saved.Ntp?.Clone();
             device.Logging=saved.Logging?.Clone();
@@ -205,6 +207,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             lines.Add("!");
         }
         foreach(var n in cfg.NatStatics??[])lines.Add($"ip nat inside source static {n.Local} {n.Global}");
+        if(cfg.NatOverload is { } ov)lines.Add($"ip nat inside source list {ov.AccessList} interface {ov.OutsideInterface} overload");
         foreach(var r in cfg.Routes)
             lines.Add($"{(r.Network.Contains(':')?"ipv6":"ip")} route {r.Network} {r.NextHop}");
         if(cfg.Ntp is { } ntp)
@@ -338,6 +341,7 @@ public sealed class StartupConfiguration(LabState lab,Device device)
             SpanningTree.ValidBridgePriority(cfg.BridgePriority) && (kind==DeviceKind.Switch || cfg.BridgePriority is null) &&
             OspfProcess.Valid(cfg.Ospf) && (kind==DeviceKind.Router || cfg.Ospf is null) &&
             Nat.Valid(cfg.NatStatics) && (kind==DeviceKind.Router || cfg.NatStatics is null) &&
+            Nat.ValidOverload(cfg.NatOverload) && (kind==DeviceKind.Router || cfg.NatOverload is null) &&
             RouterAcl.Valid(cfg.AccessLists,kind==DeviceKind.Router) &&
             DhcpSnooping.Valid(cfg.DhcpSnooping,cfg.SnoopingVlans,kind==DeviceKind.Switch) &&
             NetworkTime.Valid(kind,cfg.Ntp) && Syslog.Valid(kind,cfg.Logging) && Snmp.Valid(kind,cfg.Snmp) &&

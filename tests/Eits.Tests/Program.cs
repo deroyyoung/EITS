@@ -42,6 +42,18 @@ var tests = new (string Name,Action Test)[] {
     ("Workstation local roles, monotonic session boundaries and restricted settings", WorkstationRoles),
     ("a standard account cannot change PC DNS and the address stays",StandardCannotChangePcDns),
     ("PC DNS approval validates the current session and changes only DNS",PcDnsApprovalTest.Run),
+    ("TCP transport: deterministic ephemeral port, 3-way handshake, graceful close and RST refusal",TransportOsiTests.TcpHandshakeRefusedAndClose),
+    ("firewall rules distinguish TCP/UDP transport and port, detect asymmetric return timeout and persist",TransportOsiTests.FirewallDistinguishesTransportAndPortAndReturnPath),
+    ("UDP transport: request/reply, one-way Syslog/514 and ICMP port unreachable refusal",TransportOsiTests.UdpExchangeOneWayAndPortUnreachable),
+    ("OSI 7-layer breakdown pinpoints healthy, L4 refused and L1 offline states",TransportOsiTests.OsiSevenLayerBreakdownPinpointsFailureLayer),
+    ("console commands netstat, tnc/test-netconnection and osi work offline",TransportOsiTests.ConsoleCommandsNetstatTncAndOsi),
+    ("router extended ACLs match tcp/udp and eq port, format in IOS style, persist and reload",TransportOsiTests.RouterExtendedAclMatchesTcpUdpAndPort),
+    ("stateful firewall allows established return traffic without reverse rules and validates on load",TransportOsiTests.StatefulFirewallAllowsEstablishedReturnTrafficAndPersists),
+    ("Transport & OSI guided lab grades staged router ACL and service listener repairs and survives save/reopen",TransportOsiTests.TransportOsiGuidedLabWalkthroughAndGrading),
+    ("PAT overload shares one outside IP across multiple inside PCs with distinct ports and survives reload",TransportOsiTests.PatOverloadSharesSingleOutsideIpAcrossMultipleInsidePcsAndReloads),
+    ("asymmetric routing across two stateful firewalls drops return SYN-ACK until symmetry is restored",TransportOsiTests.AsymmetricRoutingThroughTwoStatefulFirewallsDropsReturnTraffic),
+    ("unmapped TCP/UDP ports never match legacy ICMP rules and refused vs timed-out outcomes are deterministic",TransportOsiTests.UnmappedTcpUdpPortsDoNotMatchIcmpRulesAndOutcomesAreDeterministic),
+    ("router extended ACL eq port matches destination port only and persistence rejects port without transport or bad TransportProtocol",TransportOsiTests.RouterAclDestinationPortAndFirewallPersistenceValidation),
     ("a standard sign-in on a server cannot change DNS and the record list stays",StandardOnServerCannotChangeDns),
     ("a standard sign-in on a server cannot change directory objects and the user list stays",StandardOnServerCannotChangeDirectory),
     ("Dns Admins can change server DNS but not a PC adapter or users",DnsAdminsCanChangeDnsButNotUsers),
@@ -4438,7 +4450,7 @@ static void RouterAclConfigAndFiles()
     T(!cli.Execute("ip access-list extended 1abc").Succeeded);
     T(!cli.Execute("ip access-list extended "+new string('a',33)).Succeeded);
     T(cli.Execute("ip access-list extended GUEST").Succeeded);Eq($"{r.Name}(config-ext-nacl)#",cli.Prompt);
-    T(cli.Execute("permit tcp any any").Text.Contains("Only the ip protocol keyword"));
+    T(cli.Execute("permit gre any any").Text.Contains("Use ip, tcp, or udp"));
     T(cli.Execute("permit ip 10.0.0.0 0.0.255.0 any").Text.Contains("contiguous wildcard"));
     T(cli.Execute("permit ip any any log").Text.Contains("log are not simulated"));
     T(cli.Execute("permit ip any").Text.StartsWith("Use any, host"));

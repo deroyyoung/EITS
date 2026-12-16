@@ -91,11 +91,12 @@ public static class Exercises
         DnsOutage.First or DnsOutage.Alternate => DnsOutage.Brief,
         SalesDriveLab.Id => SalesDriveLab.Brief,
         FirstStepsLab.Id => FirstStepsLab.Brief,
+        TransportOsiLab.Id => TransportOsiLab.Brief,
         _ => "Free build. Load a practice lab from the toolbar to get objectives and automated grading."
     };
     public static LabState Create(string id,bool solved=false) => id switch
     {
-        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), ServiceDesk=>ServiceDeskLab(solved), BranchOutage.Id=>BranchOutage.Create(solved), SalesDriveLab.Id=>SalesDriveLab.Create(solved), FirstStepsLab.Id=>FirstStepsLab.Create(solved), DnsOutage.First or DnsOutage.Alternate=>DnsOutage.Create(id,solved), _=>new LabState()
+        Office=>OfficeLab(solved), Routing=>RoutingLab(solved), ClientConnectivity=>ClientConnectivityLab(solved), ServiceDesk=>ServiceDeskLab(solved), BranchOutage.Id=>BranchOutage.Create(solved), SalesDriveLab.Id=>SalesDriveLab.Create(solved), FirstStepsLab.Id=>FirstStepsLab.Create(solved), TransportOsiLab.Id=>TransportOsiLab.Create(solved), DnsOutage.First or DnsOutage.Alternate=>DnsOutage.Create(id,solved), _=>new LabState()
     };
     static LabState OfficeLab(bool solved)
     {
@@ -216,6 +217,7 @@ public static class Exercises
         if(DnsOutage.IsVariant(l.Exercise))return DnsOutage.Grade(l);
         if(l.Exercise==SalesDriveLab.Id)return SalesDriveLab.Grade(l);
         if(l.Exercise==FirstStepsLab.Id)return FirstStepsLab.Grade(l);
+        if(l.Exercise==TransportOsiLab.Id)return TransportOsiLab.Grade(l);
         if(l.Exercise==ServiceDesk)return GradeServiceDesk(l);
         var pc=l.Find("PC01"); var srv=l.Find("SRV01"); var n=new NetworkEngine(l); var svc=new WindowsServices(l);
         bool Check(Func<bool> f) { try {return f();} catch (InvalidOperationException) {return false;} }

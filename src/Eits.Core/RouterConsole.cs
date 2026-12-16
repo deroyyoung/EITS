@@ -64,6 +64,7 @@ public sealed class RouterConsole
                 "clock set <hh:mm:ss> <day> <month> <year>"];
             case Mode.Configuration: return [..moves,"no interface <Gi0/n.VLAN>","ip route <destination> <mask> <next-hop>","no ip route <destination> <mask> <next-hop>",
                 "ip nat inside source static <local> <global>","no ip nat inside source static <local> <global>",
+                "ip nat inside source list <name> interface "+port+" overload","no ip nat inside source list <name> interface "+port+" overload",
                 "ntp server <IPv4>","no ntp server <IPv4>","ntp master","ntp master <1-15>","no ntp master",
                 "logging host <IPv4>","no logging host <IPv4>","logging trap <0-7|level>","no logging trap",
                 "snmp-server community <string>","snmp-server community <string> ro","no snmp-server community <string>","no snmp-server community <string> ro",
@@ -74,7 +75,9 @@ public sealed class RouterConsole
                 "router-id <A.B.C.D>","no router-id","passive-interface "+port,"no passive-interface "+port];
             case Mode.AccessList:
                 string[] ends=["any","host <A.B.C.D>","<A.B.C.D/len>","<A.B.C.D> <wildcard>"];
-                var entries=from s in ends from d in ends select $"permit|deny ip {s} {d}";
+                var all=from s in ends from d in ends select $"permit|deny ip|tcp|udp {s} {d}";
+                var ports=from s in ends from d in ends select $"permit|deny tcp|udp {s} {d} eq <port-or-name>";
+                var entries=all.Concat(ports);
                 return [..moves,..entries,..entries.Select(e=>"<sequence> "+e),"no <sequence>"];
             default:
                 IEnumerable<string> commands=[..moves,"ip address <IPv4> <mask>","no ip address","ip helper-address <IPv4>","no ip helper-address <IPv4>",
@@ -464,6 +467,22 @@ public sealed class RouterConsole
         lab.Log(router.Name,$"{b.Alias}: {(next is null?"no NAT role":$"NAT {side}")}.");
         return next is null?"NAT role removed.":$"{b.Alias} is a NAT {side} interface.";
     }
+    string NatOverload(string aclName,string ifaceAlias,bool remove)
+    {
+        if(!RouterAcl.ValidName(aclName))throw new InvalidOperationException("Use a valid access list name (1–32 letters, digits, _ or -).");
+        var binding=FindPort(ifaceAlias);
+        if(remove)
+        {
+            if(router.NatOverload is not { } cur || !cur.AccessList.Equals(aclName,StringComparison.OrdinalIgnoreCase) || !cur.OutsideInterface.Equals(binding.Alias,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("No matching PAT overload entry.");
+            router.NatOverload=null;
+            lab.Log(router.Name,$"Removed PAT overload list {cur.AccessList} interface {cur.OutsideInterface}.");
+            return "PAT overload removed.";
+        }
+        router.NatOverload=new NatOverload(aclName,binding.Alias);
+        lab.Log(router.Name,$"PAT overload list {aclName} interface {binding.Alias}.");
+        return $"PAT overload set (list {aclName} → {binding.Alias}). Mark interfaces with ip nat inside and ip nat outside.";
+    }
     string ShowNat()
     {
         var entries=router.NatStatics??[];
@@ -475,6 +494,8 @@ public sealed class RouterConsole
             lines.Add($"{"Pro",-5}{"Inside global",-18}{"Inside local",-18}{"Outside local",-18}Outside global");
             lines.AddRange(entries.Select(n=>$"{"---",-5}{n.Global,-18}{n.Local,-18}{"---",-18}---"));
         }
+        if(router.NatOverload is { } ov)
+            lines.Add($"PAT overload: list {ov.AccessList} → interface {ov.OutsideInterface}");
         lines.Add($"Inside interfaces: {Sides(NatRole.Inside)}");
         lines.Add($"Outside interfaces: {Sides(NatRole.Outside)}");
         return string.Join("\n",lines);
@@ -521,22 +542,39 @@ public sealed class RouterConsole
         if(at>=tokens.Length || tokens[at] is not ("permit" or "deny"))
             throw new InvalidOperationException("Unsupported command in this mode. Type ? for help.");
         bool permit=tokens[at++]=="permit";
-        if(at>=tokens.Length || tokens[at]!="ip")
-            throw new InvalidOperationException("Only the ip protocol keyword is simulated, as in permit ip <source> <destination>. Protocol and port matching are not simulated yet.");
+        if(at>=tokens.Length)
+            throw new InvalidOperationException("Use ip, tcp, or udp as the protocol keyword, as in permit tcp <source> <destination> [eq <port>].");
+        TransportProtocol? transport=tokens[at] switch
+        {
+            "ip" => null,
+            "tcp" => TransportProtocol.Tcp,
+            "udp" => TransportProtocol.Udp,
+            _ => throw new InvalidOperationException("Use ip, tcp, or udp as the protocol keyword, as in permit tcp <source> <destination> [eq <port>].")
+        };
         at++;
         var source=RouterAcl.ParseAddress(tokens,ref at);
         var destination=RouterAcl.ParseAddress(tokens,ref at);
-        if(at!=tokens.Length)throw new InvalidOperationException("Unexpected text after the destination. Options such as log are not simulated.");
+        int? port=null;
+        if(at<tokens.Length)
+        {
+            if(transport is not null && tokens[at]=="eq" && at+1<tokens.Length)
+            {
+                port=RouterAcl.ParsePort(tokens[at+1]);
+                at+=2;
+            }
+            if(at!=tokens.Length)
+                throw new InvalidOperationException("Unexpected text after the destination. Only eq <port> (for tcp/udp) is simulated; options such as log are not simulated.");
+        }
         var list=Editing();
         if(list.Entries.Count>=RouterAcl.MaxEntries)
             throw new InvalidOperationException($"An access list can hold up to {RouterAcl.MaxEntries} entries in this lab.");
-        if(list.Entries.FirstOrDefault(e=>e.Permit==permit&&e.Source==source&&e.Destination==destination) is { } same)
+        if(list.Entries.FirstOrDefault(e=>e.Permit==permit&&e.Source==source&&e.Destination==destination&&e.Transport==transport&&e.Port==port) is { } same)
             throw new InvalidOperationException($"This entry already exists as line {same.Sequence}.");
         long next=sequence ?? (list.Entries.Count==0?RouterAcl.Step:(long)list.Entries[^1].Sequence+RouterAcl.Step);
         if(next>RouterAcl.MaxSequence)throw new InvalidOperationException("No sequence number is left after the last line. Type one, such as 15 permit ip any any.");
         if(list.Entries.Any(e=>e.Sequence==next))
             throw new InvalidOperationException($"Sequence number {next} is already in use. Remove it with no {next} first.");
-        var entry=new AclEntry((int)next,permit,source,destination);
+        var entry=new AclEntry((int)next,permit,source,destination,transport,port);
         list.Entries.Add(entry);
         list.Entries.Sort((a,b)=>a.Sequence.CompareTo(b.Sequence));
         lab.Log(router.Name,$"Access list {list.Name}: added {RouterAcl.Show(entry)}.");
@@ -909,6 +947,8 @@ public sealed class RouterConsole
                 case ["show","ip","nat","translations"] when mode is Mode.User or Mode.Privileged: result=ShowNat();break;
                 case ["ip","nat","inside","source","static",var local,var global] when mode==Mode.Configuration: result=NatStatic(local,global,false);break;
                 case ["no","ip","nat","inside","source","static",var local,var global] when mode==Mode.Configuration: result=NatStatic(local,global,true);break;
+                case ["ip","nat","inside","source","list",_,"interface",_,"overload"] when mode==Mode.Configuration: result=NatOverload(raw[5],raw[7],false);break;
+                case ["no","ip","nat","inside","source","list",_,"interface",_,"overload"] when mode==Mode.Configuration: result=NatOverload(raw[6],raw[8],true);break;
                 case ["ip","nat",var side] when mode==Mode.Interface: result=NatSide(selected!,side,false);break;
                 case ["no","ip","nat",var side] when mode==Mode.Interface: result=NatSide(selected!,side,true);break;
                 case ["ip","route",var dest,var netmask,var next] when mode==Mode.Configuration: result=Route(dest,netmask,next,false);break;
