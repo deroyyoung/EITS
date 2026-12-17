@@ -8,7 +8,7 @@
 ## Get the source
 Clone the repository, or restore a release source bundle:
 ```bash
-git clone EITS-0.1.0-source.bundle EITS
+git clone EITS-1.0.0-source.bundle EITS
 cd EITS
 ```
 

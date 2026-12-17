@@ -1,4 +1,4 @@
-# Enterprise IT Simulator (EITS) 0.1.0
+# Enterprise IT Simulator (EITS) 1.0.0
 
 EITS is an offline practice lab for Windows. You build a small company network on a canvas, configure simulated routers, switches, firewalls, Windows Server 2022 machines and Windows PCs, and then fix guided incidents that are graded automatically.
 
@@ -38,4 +38,4 @@ EITS is not a replacement for Packet Tracer, Cisco IOS or a real Windows Server.
 
 ## Project status
 
-Version 0.1.0 is an MVP. The development tracker is [docs/PROGRESS.md](docs/PROGRESS.md). Contributors and coding agents should also read [CLAUDE.md](CLAUDE.md) and [docs/developer/contributing.md](docs/developer/contributing.md).
+The development tracker is [docs/PROGRESS.md](docs/PROGRESS.md). Contributors and coding agents should also read [CLAUDE.md](CLAUDE.md) and [docs/developer/contributing.md](docs/developer/contributing.md).
