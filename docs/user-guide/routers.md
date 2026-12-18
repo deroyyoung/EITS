@@ -16,7 +16,7 @@ A small IOS-style CLI. Type `?` at any prompt for the commands available in that
 | User `RTR01>` | `enable`, `show ip interface brief`, `show ip interface <Gi0/n[.VLAN]>`, `show ip route`, `show access-lists [<name>]`, `show vrrp [brief]`, `show clock`, `show ntp status`, `show ntp associations` |
 | Privileged `RTR01#` | `configure terminal`, `disable`, the `show` commands, `show running-config`, `show startup-config`, `copy running-config startup-config`, `reload`, `reload confirm`, `clear access-list counters [<name>]`, `clock set <hh:mm:ss> <day> <month> <year>`, `show logging` |
 | Config `RTR01(config)#` | `interface Gi0/n` or `interface Gi0/n.VLAN`, `no interface Gi0/n.VLAN`, `ip route <dest> <mask> <next-hop>`, `no ip route …`, `ip access-list extended <name>`, `no ip access-list extended <name>`, `ntp server <IPv4>`, `no ntp server <IPv4>`, `ntp master [1-15]`, `no ntp master`, `logging host <IPv4>`, `no logging host <IPv4>`, `logging trap <0-7 or level>`, `no logging trap`, `snmp-server community <string> ro`, `no snmp-server community <string>`, `snmp-server contact <text>`, `snmp-server location <text>` (and their `no` forms), `exit`, `end` |
-| Access list `RTR01(config-ext-nacl)#` | `[<sequence>] permit\|deny ip <source> <destination>`, `no <sequence>`, `exit`, `end` |
+| Access list `RTR01(config-ext-nacl)#` | `[<sequence>] permit\|deny ip <source> <destination>`; in 1.1 preview also `[<sequence>] permit\|deny tcp\|udp <source> <destination> [eq <port>]`, `no <sequence>`, `exit`, `end` |
 | Interface `RTR01(config-if)#` | `ip address <IPv4> <mask>`, `no ip address`, `shutdown`, `no shutdown`, `ip helper-address <IPv4>`, `no ip helper-address <IPv4>`, `encapsulation dot1q <VLAN>` (subinterfaces), `ip access-group <name> in\|out`, `no ip access-group [<name>] in\|out`, `vrrp <1-255> ip <IPv4>`, `vrrp <1-255> priority <1-254>`, `vrrp <1-255> preempt`, `no vrrp <1-255> preempt`, `no vrrp <1-255>`, `exit`, `end` |
 
 Example:
@@ -29,7 +29,7 @@ no shutdown
 end
 show ip interface brief
 ```
-CLI mode and command history are not saved. Settings are saved when you save the lab.
+CLI mode and command history are not saved. Settings are saved when you save the lab. In the 1.1 preview, `show ?` lists the next words, `sh?` finds matching keywords, and `<cr>` means the command is complete. Use the full keyword to run a command. See [startup configuration](#startup-configuration) for the read-only config diff.
 
 ## Routing table tab
 IPv4 and IPv6 connected, static and gateway routes, with type, destination, next hop, port and status. *Eligible* means the next hop is on an active connected subnet; it does not prove the next hop answers.
@@ -111,12 +111,18 @@ Modeled on [RFC 2663](https://www.rfc-editor.org/rfc/rfc2663) §4.1.1 (Basic NAT
 
 Simplifications:
 
-- Static one-to-one mappings only. Dynamic pools, port address translation (NAPT/PAT, RFC 3022 §2.2), port forwarding and translation timeouts are not simulated, so there is no translation table that changes as traffic passes.
+- Static one-to-one NAT is available in stable 1.0. The 1.1 preview also supports the separate PAT overload mode below. Dynamic address pools, port forwarding and translation timeouts are not modeled.
 - IPv4 only. Application payloads that carry addresses (RFC 3022 §4.3, such as FTP) are not adjusted, because the simulator does not model payloads. Checksums are not modeled.
 - Refusing one of the router's own addresses as a global is an EITS check that keeps the lab usable. IOS can map an interface address only with the `interface` keyword, for port forwarding, which is not simulated.
 - The router itself is not translated when it originates a ping. NAT runs on routers only, not on firewalls.
 
 Walkthrough: [Tutorial 12, part E](../tutorials/12-small-office-routing-lab.md#part-e-static-nat-confirmed-with-tracert-10-minutes) proves a static mapping with `tracert` from a mapped and an unmapped PC.
+
+### PAT overload (1.1 preview)
+
+In router configuration mode, `ip nat inside source list <name> interface <outside-interface> overload` enables IPv4 PAT for the specified outside interface on the router. Mark the interfaces with `ip nat inside` and `ip nat outside`; use a named IPv4 extended ACL to select inside sources (for example, `permit ip 10.77.10.0 0.0.0.255 any`). In this NAT selector, the first matching source entry determines eligibility; do not use it to filter by destination or port. Static mappings take precedence over overload.
+
+A modeled TCP or UDP probe can translate an inside source address and port to the outside interface's address and a deterministic translated port. The return path must pass back through that translator. The trace shows the address-and-port translation; `show ip nat translations` reports the overload configuration, not a lasting per-flow table. The configuration is saved; per-probe mappings are not. ICMP does not use PAT.
 
 ## Router-on-a-stick (802.1Q subinterfaces)
 Use one cable to a switch port that is a trunk for the VLANs. On the router: `interface Gi0/0.10`, `encapsulation dot1q 10`, `ip address …`. The subinterface suffix must equal the VLAN tag. `no interface Gi0/0.10` removes one. No native VLAN is simulated. Walkthrough: [free build C](../tutorials/08-free-build.md#c-router-on-a-stick-routing-between-vlans-15-minutes).
@@ -160,13 +166,15 @@ show ip interface Gi0/1
 Lists and interface bindings appear in `show running-config` and `show startup-config`, are restored by `reload confirm`, and are saved with the lab. Labs without them save exactly as before. A router holds up to 32 lists of up to 64 entries.
 
 Simplifications, compared with Cisco IOS named extended access lists:
-- Only the `ip` protocol keyword is simulated. Protocol and port matching (`tcp`, `udp`, `eq 80`) will follow simulated transport.
+- Stable 1.0 supports `ip` entries. The 1.1 preview also supports `tcp` and `udp` on modeled transport probes. Optional `eq 80` matches the **destination** port; it is not a range or source-port selector. A blanket `ip` rule still applies to ordinary IPv4 traffic.
 - Not simulated: numbered and standard lists, discontiguous wildcards, `remark`, `log`, object groups, time ranges and IPv6 lists.
 - IPv6 traffic and DHCP client broadcasts to a relay are not filtered. Relayed DHCP between the router and the server is filtered.
 - Firewall devices keep their own first-match rules.
 
 ## Startup configuration
-`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, access lists, NTP, logging and SNMP settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
+`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, access lists, OSPF, NAT settings, VRRP groups, NTP, logging and SNMP settings, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
+
+In the 1.1 preview, enter privileged mode with `enable` and use `show archive config differences` to compare running configuration text with the saved startup text. `+` means running-only and `-` means saved-only. This is read-only, not a prediction of what reload will do: removed and newly cabled ports are handled separately by reload.
 
 ## Gateway redundancy (VRRP)
 VRRP lets two or more routers share one virtual gateway address, so PCs keep working when a router fails. Give each router its own address on the LAN, then the same group and virtual address. PCs use the virtual address as their default gateway.
@@ -244,8 +252,5 @@ A console query is real traffic, like `ping`: it can teach ARP entries and trip 
 
 Simplifications: no SET, traps, SNMPv1 or SNMPv3; no `sysUpTime` or interface traffic counters yet, because EITS does not model uptime or traffic volume; only routers run an agent.
 
-## Startup configuration
-`copy running-config startup-config` saves a snapshot inside the device; `show startup-config` displays it; `reload` warns and `reload confirm` restores the snapshot and resets the CLI. The snapshot covers the hostname, static routes, VRRP groups, subinterfaces, and the administrative settings of the router's own cable ends. It does not cover device position, the far end of cables, link state, sessions or removed cables. Reload clears the router's learned ARP entries. A hostname clash cancels the whole restore. The snapshot is kept when you save the lab.
-
 ## Real Cisco IOS differences
-EITS accepts only the commands above, abbreviations are not supported, dynamic routing is single-area OSPF only (see [OSPF](#ospf)), NAT is static one-to-one only (see [Static NAT](#static-nat)), and router access lists match addresses only (see [Access lists](#access-lists-acls)).
+EITS uses a subset of IOS-style commands, not IOS. Contextual help in the 1.1 preview does not run abbreviations such as `sh` or `conf t`. Dynamic routing is single-area OSPFv2 only. See [Static NAT](#static-nat), [PAT overload](#pat-overload-11-preview) and [Access lists](#access-lists-acls) for the supported filtering and translation behavior.

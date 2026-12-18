@@ -35,7 +35,7 @@ switchport trunk allowed vlan add 30-31
 end
 show interfaces trunk
 ```
-`switchport mode access` turns a trunk back into an access port. `remove` keeps at least one VLAN on a trunk. Startup configuration works as for [routers](routers.md#startup-configuration).
+`switchport mode access` turns a trunk back into an access port. `remove` keeps at least one VLAN on a trunk. Startup configuration works as for [routers](routers.md#startup-configuration). In the 1.1 preview, type `show ?` for next keywords or `sh?` for matching keywords, then enter the full command. After `enable`, `show archive config differences` compares running and startup text without changing either.
 
 ## Rapid Spanning Tree
 
@@ -158,4 +158,4 @@ Simplifications, compared with Cisco IOS DHCP snooping:
 - Option 82 insertion, rate limits, source-MAC verification, IP Source Guard and Dynamic ARP Inspection are not simulated. Client requests are never dropped; only server replies are checked.
 
 ## Not simulated
-No MAC address table, per-VLAN spanning tree (Rapid PVST+) or MST, or voice VLANs. The CLI never touches a real switch.
+There is no general-purpose learned MAC forwarding table or `show mac address-table` command. The secure MAC list shown by `show port-security address` is not a forwarding table. There is also no per-VLAN spanning tree (Rapid PVST+), MST, or voice VLANs. The CLI never touches a real switch.

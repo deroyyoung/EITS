@@ -59,7 +59,7 @@ A/AAAA records only. Clients use the DNS server in their own settings (static or
 A share has two lists, **Share** and **NTFS**. A refused change opens **Access is denied** and leaves both lists unchanged. These are lab-only shares, not folders on your computer. Access needs an Allow on both and is blocked by a Deny on either (deny wins). Rights are Read and Write. Principals are users, groups or `Everyone`. Test from a client with `net use \\SRV01\Sales [read|write]`, the inspector **Check file share access**, or the PC's File Explorer mapped drives.
 
 ## Group Policy
-Two kinds exist in 0.1.0:
+EITS supports two kinds:
 1. **Key/value policies** — inspector **Create and link Group Policy** or `gpo link <name> <ou> <key> <value>`. Sales onboarding accepts `DriveMap` = `S`.
 2. **Mapped-drive policies** — **Drive Policy** tab or **Start → Group Policy Management** (**New drive mapping**, **Edit selected mapping**, **Link to OU**, **Save linked mapping**, and **Effective results** for a selected joined computer). Used by the Drive lab and by PC File Explorer. Sales onboarding also accepts a `SalesDrive` policy on the Sales OU whose mapped letter is `S`.
 

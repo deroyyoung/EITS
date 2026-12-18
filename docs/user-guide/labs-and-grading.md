@@ -29,3 +29,7 @@ Each button loads a fresh, unsolved copy with no file name. The brief appears in
 
 ## DNS outage variants
 **Start / replay DNS variant** alternates between two faults behind the same ticket (INC-1058). Each start is a new unsaved document, so it never overwrites a saved file.
+
+## Generate Practice Copy (1.1 preview)
+
+From a healthy Lab Builder lab, choose **Labs → Generate Practice Copy…** or use the button in **Practice lab**. Enter a seed to reproduce the exercise, and choose whether to allow guided hints. EITS opens an unsaved troubleshooting copy and leaves the original alone. The first save requires a different filename; after that, you can save changes to the practice copy normally. If the topology has no compatible fault, no copy is opened.
