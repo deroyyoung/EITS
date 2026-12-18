@@ -49,6 +49,7 @@ public partial class MainWindow : Window
     readonly Dictionary<Guid, (Line Visible,Line Hit)> lines = [];
     readonly Dictionary<Guid, Border> cards = [];
     readonly Dictionary<Guid,PcWindow.Session> pcSessions=[];
+    readonly ChangeSnapshotStore changeSnapshots=new();
     const double CardW = 132;
     static double CardH => AppTextHost.Choice==AppTextSize.Standard?65:73;
     // Device cards keep their fixed size so saved layouts do not move; their labels grow with Text Size only
@@ -188,6 +189,7 @@ public partial class MainWindow : Window
     void Replace(LabState next,string? file)
     {
         pcSessions.Clear();
+        changeSnapshots.Clear();
         // The lab time runs while the lab is open; only elapsed time is used, never the host's date.
         if(!smokeMode)next.Clock.Timer=TimeProvider.System;
         lab=next; path=file; requireNewSavePath=false; savedRevision=lab.Revision; device=null; link=null; ResetCable();
@@ -589,8 +591,8 @@ public partial class MainWindow : Window
     {
         Window window=target.Kind switch
         {
-            DeviceKind.Router=>new RouterWindow(lab,target),
-            DeviceKind.Switch=>new SwitchWindow(lab,target),
+            DeviceKind.Router=>new RouterWindow(lab,target,changeSnapshots),
+            DeviceKind.Switch=>new SwitchWindow(lab,target,changeSnapshots),
             DeviceKind.Computer=>new PcWindow(lab,target),
             DeviceKind.Server=>new ServerWindow(lab,target),
             DeviceKind.Firewall=>new FirewallWindow(lab,target),
@@ -770,7 +772,7 @@ public partial class MainWindow : Window
         else if(device is { } d)
         {
             if (MessageBox.Show(this,$"Remove {d.Name}, its cables, and any associated lab mailboxes?","Delete device",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes)return;
-            lab.Links.RemoveAll(x=>x.Has(d.Id));lab.Devices.Remove(d);pcSessions.Remove(d.Id);
+            lab.Links.RemoveAll(x=>x.Has(d.Id));lab.Devices.Remove(d);pcSessions.Remove(d.Id);changeSnapshots.Remove(d.Id);
             foreach(var node in lab.Devices){node.Server.Scope?.Leases.Remove(d.Id);node.Server.Directory?.Computers.RemoveAll(c=>c.Id==d.Id);node.Server.Mail?.Mailboxes.RemoveAll(b=>b.PcId==d.Id);}
             lab.Log("Topology",$"Removed {d.Name} and its cables.");
         }

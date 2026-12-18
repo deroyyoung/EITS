@@ -70,6 +70,19 @@ public sealed record ChangeSnapshot(Guid DeviceId, string DeviceName, DeviceKind
         return string.Join("\n", lines);
     }
 
+    /// <summary>Formats a single captured snapshot's recorded command outputs for read-only inspection.</summary>
+    public static string Format(ChangeSnapshot snapshot)
+    {
+        var lines = new List<string> { $"{snapshot.DeviceName}: {snapshot.Label} (read-only)" };
+        foreach (var section in snapshot.Sections)
+        {
+            lines.Add("");
+            lines.Add($"# {section.Command}");
+            lines.Add(section.Output);
+        }
+        return string.Join("\n", lines);
+    }
+
     static List<string> Lines(string text) => text.Split('\n').Select(l => l.TrimEnd()).Where(l => l.Length > 0).ToList();
     static List<string> Without(List<string> from, List<string> other)
     {
@@ -77,4 +90,58 @@ public sealed record ChangeSnapshot(Guid DeviceId, string DeviceName, DeviceKind
         foreach (var line in from) if (!left.Remove(line)) result.Add(line);
         return result;
     }
+}
+
+/// <summary>One in-memory pre-check / post-check snapshot pair for a single router or switch (#208). Never saved to lab files.</summary>
+public sealed record ChangeSnapshotPair(ChangeSnapshot? Before, ChangeSnapshot? After)
+{
+    public static readonly ChangeSnapshotPair Empty = new(null, null);
+    public bool CanCompare => Before is not null && After is not null;
+}
+
+/// <summary>
+/// Holds at most one in-memory pre-check/post-check pair per router or switch for the currently open lab (#208).
+/// Cleared whenever the user switches labs; never persisted in lab files or mutating lab state.
+/// </summary>
+public sealed class ChangeSnapshotStore
+{
+    readonly Dictionary<Guid, ChangeSnapshotPair> pairs = [];
+
+    public int Count => pairs.Count;
+
+    public ChangeSnapshotPair Get(Guid deviceId) =>
+        pairs.TryGetValue(deviceId, out var pair) ? pair : ChangeSnapshotPair.Empty;
+
+    /// <summary>Captures a fresh read-only Pre-check snapshot and clears any prior Post-check for this device.</summary>
+    public ChangeSnapshotPair CaptureBefore(LabState lab, Device device)
+    {
+        var before = ChangeSnapshot.Capture(lab, device, ChangeSnapshot.PreCheck);
+        var pair = new ChangeSnapshotPair(before, null);
+        pairs[device.Id] = pair;
+        return pair;
+    }
+
+    /// <summary>Captures a read-only Post-check snapshot while keeping this device's existing Pre-check (if any).</summary>
+    public ChangeSnapshotPair CaptureAfter(LabState lab, Device device)
+    {
+        var after = ChangeSnapshot.Capture(lab, device, ChangeSnapshot.PostCheck);
+        var existing = Get(device.Id);
+        var pair = existing with { After = after };
+        pairs[device.Id] = pair;
+        return pair;
+    }
+
+    /// <summary>Returns the pre-check vs. post-check diff report for <paramref name="deviceId"/>.</summary>
+    public string Compare(Guid deviceId)
+    {
+        var pair = Get(deviceId);
+        if (pair.Before is null || pair.After is null)
+            throw new InvalidOperationException("Capture both Pre-check and Post-check snapshots first.");
+        return ChangeSnapshot.Compare(pair.Before, pair.After);
+    }
+
+    public void Remove(Guid deviceId) => pairs.Remove(deviceId);
+
+    /// <summary>Clears all stored pairs when switching labs.</summary>
+    public void Clear() => pairs.Clear();
 }

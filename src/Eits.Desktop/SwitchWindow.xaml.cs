@@ -11,17 +11,20 @@ namespace Eits.Desktop;
 public partial class SwitchWindow : Window
 {
     readonly LabState lab;
+    readonly Device device;
     readonly SwitchConsole console;
+    readonly ChangeSnapshotStore snapshots;
     readonly bool online;
-    public SwitchWindow(LabState lab,Device device)
+    public SwitchWindow(LabState lab,Device device,ChangeSnapshotStore? snapshots=null)
     {
-        this.lab=lab;console=new(lab,device);online=device.Online;
+        this.lab=lab;this.device=device;console=new(lab,device);this.snapshots=snapshots??new ChangeSnapshotStore();online=device.Online;
         InitializeComponent();
         Title=DeviceHeading.Text=$"{device.Name} • Switch";
         DeviceStatus.Text=online?"Online • offline simulation":"Powered off • offline simulation";
         Transcript.Text="Simulated switch console. Type ? for commands in the current mode.";
         Prompt.Text=console.Prompt;
         Refresh();
+        RefreshSnapshots();
     }
 
     void Refresh()
@@ -88,6 +91,45 @@ public partial class SwitchWindow : Window
         if(lab.Revision!=before)Refresh();
         Command.Focus();
     }
+    void RefreshSnapshots(bool showComparison=true)
+    {
+        var pair=snapshots.Get(device.Id);
+        CompareSnapshotsButton.IsEnabled=pair.CanCompare;
+        ClearSnapshotsButton.IsEnabled=pair.Before is not null||pair.After is not null;
+        SnapshotStatus.Text=$"Pre-check: {(pair.Before is null?"not captured":"captured")}   •   Post-check: {(pair.After is null?"not captured":"captured")}";
+        if(pair.CanCompare&&showComparison)
+            SnapshotReport.Text=snapshots.Compare(device.Id);
+        else if(pair.After is not null)
+            SnapshotReport.Text=ChangeSnapshot.Format(pair.After)+"\n\nCapture Pre-check to compare before and after.";
+        else if(pair.Before is not null)
+            SnapshotReport.Text=ChangeSnapshot.Format(pair.Before)+"\n\nMake your change, then capture Post-check to compare.";
+        else
+            SnapshotReport.Text="Commands recorded for this switch:\n"+string.Join("\n",ChangeSnapshot.Commands(device.Kind).Select(c=>"  • "+c))+"\n\nCapture Pre-check before making a change.";
+    }
+    void CapturePreCheckClick(object sender,RoutedEventArgs e)
+    {
+        snapshots.CaptureBefore(lab,device);
+        RefreshSnapshots(showComparison:false);
+        Feedback.Text="Pre-check snapshot captured (read-only).";
+    }
+    void CapturePostCheckClick(object sender,RoutedEventArgs e)
+    {
+        snapshots.CaptureAfter(lab,device);
+        RefreshSnapshots(showComparison:true);
+        Feedback.Text=snapshots.Get(device.Id).CanCompare?"Post-check captured and compared (read-only).":"Post-check snapshot captured (read-only).";
+    }
+    void CompareSnapshotsClick(object sender,RoutedEventArgs e)
+    {
+        if(!snapshots.Get(device.Id).CanCompare)return;
+        SnapshotReport.Text=snapshots.Compare(device.Id);
+        Feedback.Text="Compared Pre-check and Post-check snapshots (read-only).";
+    }
+    void ClearSnapshotsClick(object sender,RoutedEventArgs e)
+    {
+        snapshots.Remove(device.Id);
+        RefreshSnapshots(showComparison:false);
+        Feedback.Text="Cleared snapshots for this switch.";
+    }
 
     /// <summary>Drives the visible controls against a lab with access ports Gi1/0/1–2 in VLAN 10 and trunk Gi1/0/3 carrying 10,20.</summary>
     // The App.xaml Window style does not reach Window subclasses, so without its own Background this window was
@@ -118,6 +160,11 @@ public partial class SwitchWindow : Window
         }
         SmokeContrast();
         if(PortList.Items.Count!=3)throw new InvalidOperationException("Switch window did not list the three lab ports.");
+        WorkspaceTabs.SelectedItem=SnapshotsTab;
+        var revBeforePre=lab.Revision;
+        Click(CapturePreCheckButton);
+        if(lab.Revision!=revBeforePre||CompareSnapshotsButton.IsEnabled||!ClearSnapshotsButton.IsEnabled)
+            throw new InvalidOperationException("Switch Pre-check snapshot mutated the lab or did not update controls.");
         WorkspaceTabs.SelectedItem=VlansTab;
         if(VlanGrid.Items.OfType<SwitchConsole.VlanInfo>().SingleOrDefault(v=>v.Id==10) is not {AccessPorts:"Gi1/0/1, Gi1/0/2",TrunkPorts:"Gi1/0/3"})
             throw new InvalidOperationException("VLAN table did not show VLAN 10 access ports and its trunk.");
@@ -141,6 +188,14 @@ public partial class SwitchWindow : Window
             Cli(line);
         if(Prompt.Text!=console.Prompt||!Prompt.Text.EndsWith('#')||Prompt.Text.Contains("(config",StringComparison.Ordinal))
             throw new InvalidOperationException("Switch CLI did not return to privileged mode.");
+        WorkspaceTabs.SelectedItem=SnapshotsTab;
+        var revBeforePost=lab.Revision;
+        Click(CapturePostCheckButton);
+        if(lab.Revision!=revBeforePost||!CompareSnapshotsButton.IsEnabled||!SnapshotReport.Text.Contains(" - ",StringComparison.Ordinal)||!SnapshotReport.Text.Contains(" + ",StringComparison.Ordinal))
+            throw new InvalidOperationException("Switch Post-check comparison did not report the VLAN/port diff read-only.");
+        Click(ClearSnapshotsButton);
+        if(CompareSnapshotsButton.IsEnabled||ClearSnapshotsButton.IsEnabled)
+            throw new InvalidOperationException("Switch Clear snapshots did not reset the pair.");
         WorkspaceTabs.SelectedItem=PortsTab;
         PortList.SelectedItem=Port("Gi1/0/2");
         if(AccessVlan.Text!="10"||EnabledPort.IsChecked!=false||!PortDetails.Text.Contains("Disabled",StringComparison.Ordinal))

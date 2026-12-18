@@ -55,6 +55,23 @@
           </DockPanel>
         </Grid>
       </TabItem>
+      <TabItem Header="Change _snapshots" x:Name="SnapshotsTab">
+        <DockPanel Margin="11">
+          <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,7"
+                       Text="Read-only pre-check and post-check capture for this switch. Never changes the lab, CLI mode, or saved file; kept in memory until you switch labs."/>
+            <WrapPanel>
+              <Button x:Name="CapturePreCheckButton" Content="Capture _Pre-check" Click="CapturePreCheckClick" AutomationProperties.Name="Capture switch pre-check snapshot"/>
+              <Button x:Name="CapturePostCheckButton" Content="Capture P_ost-check" Click="CapturePostCheckClick" AutomationProperties.Name="Capture switch post-check snapshot"/>
+              <Button x:Name="CompareSnapshotsButton" Content="C_ompare" Click="CompareSnapshotsClick" Style="{StaticResource Primary}" IsEnabled="False" AutomationProperties.Name="Compare switch pre-check and post-check snapshots"/>
+              <Button x:Name="ClearSnapshotsButton" Content="Clear" Click="ClearSnapshotsClick" IsEnabled="False" Margin="0" AutomationProperties.Name="Clear switch snapshots"/>
+            </WrapPanel>
+            <TextBlock x:Name="SnapshotStatus" Style="{StaticResource Caption}" Margin="0,6,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+          </StackPanel>
+          <TextBox x:Name="SnapshotReport" FontFamily="Consolas" FontSize="{DynamicResource Font13}" IsReadOnly="True" TextWrapping="NoWrap"
+                   VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" AutomationProperties.Name="Switch change snapshot report"/>
+        </DockPanel>
+      </TabItem>
       <TabItem Header="_VLANs" x:Name="VlansTab">
         <DockPanel Margin="11">
           <TextBlock DockPanel.Dock="Top" TextWrapping="Wrap" Style="{StaticResource Caption}" Margin="0,0,0,9"
