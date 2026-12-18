@@ -102,6 +102,7 @@ var tests = new (string Name,Action Test)[] {
     ("contextual ? help covers every command named in router and switch help in each mode",ContextHelpCoversHelp),
     ("change-window snapshots record router show output and compare pre- and post-check without changing the lab",RouterChangeSnapshots),
     ("change-window snapshots record switch show output, refuse mismatched devices and survive a powered-off device",SwitchChangeSnapshots),
+    ("change-window snapshot store keeps one in-memory pair per device, clears on lab switch, and wires router/switch desktop consoles",ChangeSnapshotStorePerDeviceAndLabSwitch),
     ("router show archive config differences lists running vs startup changes and changes nothing",RouterConfigDifferences),
     ("switch show archive config differences lists running vs startup changes and changes nothing",SwitchConfigDifferences),
     ("router route table reflects IPv4 and IPv6 configuration and link eligibility",RouteTable),
@@ -999,6 +1000,76 @@ static void SwitchChangeSnapshots()
     T(Rejected(()=>ChangeSnapshot.Changes(pre,other)).Contains("same device"));
     Reject(()=>ChangeSnapshot.Capture(l,a,ChangeSnapshot.PreCheck));
     Reject(()=>ChangeSnapshot.Capture(new LabState(),s,ChangeSnapshot.PreCheck));
+}
+
+static void ChangeSnapshotStorePerDeviceAndLabSwitch()
+{
+    var lab=new LabState{Name="Snapshot store lab"};
+    var r=lab.Add(DeviceKind.Router,100,100);
+    var sw=lab.Add(DeviceKind.Switch,260,100);
+    var pc=lab.Add(DeviceKind.Computer,420,100);
+    var l1=lab.Connect(r,sw);
+    l1.At(r.Id).Network=new(){IPv4="10.90.1.1",Prefix4=24};
+    var l2=lab.Connect(sw,pc);
+    pc.Network=new(){IPv4="10.90.1.10",Prefix4=24,Gateway4="10.90.1.1"};
+
+    var store=new ChangeSnapshotStore();
+    Eq(0,store.Count);
+    T(!store.Get(r.Id).CanCompare&&!store.Get(sw.Id).CanCompare);
+    Eq("Capture both Pre-check and Post-check snapshots first.",Rejected(()=>store.Compare(r.Id)));
+
+    // Capture Pre-check independently for both router and switch without changing lab revision, events, or saved JSON.
+    var revBefore=lab.Revision;var eventsBefore=lab.Events.Count;var jsonBefore=Persistence.Encode(lab);
+    var rPre=store.CaptureBefore(lab,r);
+    var swPre=store.CaptureBefore(lab,sw);
+    Eq(2,store.Count);
+    T(rPre.Before is not null&&rPre.After is null&&!rPre.CanCompare);
+    T(swPre.Before is not null&&swPre.After is null&&!swPre.CanCompare);
+    Eq(revBefore,lab.Revision);Eq(eventsBefore,lab.Events.Count);Eq(jsonBefore,Persistence.Encode(lab));
+    T(ChangeSnapshot.Format(rPre.Before!).Contains("# show ip route",StringComparison.Ordinal));
+    T(ChangeSnapshot.Format(swPre.Before!).Contains("# show interfaces status",StringComparison.Ordinal));
+
+    // Apply a router change and a switch change, then capture Post-check for each device independently.
+    var rCli=new RouterConsole(lab,r);
+    foreach(var cmd in new[]{"enable","configure terminal","interface Gi0/0","shutdown","end"}) rCli.Execute(cmd);
+    var swCli=new SwitchConsole(lab,sw);
+    foreach(var cmd in new[]{"enable","configure terminal","interface Gi1/0/2","switchport access vlan 20","end"}) swCli.Execute(cmd);
+
+    var revAfterChanges=lab.Revision;var eventsAfterChanges=lab.Events.Count;
+    var rPair=store.CaptureAfter(lab,r);
+    var swPair=store.CaptureAfter(lab,sw);
+    T(rPair.CanCompare&&swPair.CanCompare);
+    Eq(revAfterChanges,lab.Revision);Eq(eventsAfterChanges,lab.Events.Count);
+
+    var rDiff=store.Compare(r.Id);
+    var swDiff=store.Compare(sw.Id);
+    T(rDiff.Contains("show ip interface brief",StringComparison.Ordinal)&&rDiff.Contains(" - ",StringComparison.Ordinal)&&rDiff.Contains(" + ",StringComparison.Ordinal),rDiff);
+    T(swDiff.Contains("show interfaces status",StringComparison.Ordinal)&&swDiff.Contains(" - ",StringComparison.Ordinal)&&swDiff.Contains(" + ",StringComparison.Ordinal),swDiff);
+
+    // Capturing a fresh Pre-check on the router replaces only the router's pair and leaves the switch pair intact.
+    store.CaptureBefore(lab,r);
+    T(!store.Get(r.Id).CanCompare&&store.Get(r.Id).After is null);
+    T(store.Get(sw.Id).CanCompare);
+
+    // Removing one device leaves the other; Clear (lab switch) removes all pairs.
+    store.Remove(r.Id);
+    Eq(1,store.Count);
+    T(store.Get(sw.Id).CanCompare);
+    store.Clear();
+    Eq(0,store.Count);
+    T(!store.Get(sw.Id).CanCompare);
+
+    // Desktop wiring audit: RouterWindow & SwitchWindow expose snapshot controls beside CLI, and MainWindow clears store in Replace().
+    foreach(var xamlFile in new[]{"RouterWindow.xaml","SwitchWindow.xaml"})
+    {
+        var text=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop",xamlFile)));
+        foreach(var name in new[]{"SnapshotsTab","CapturePreCheckButton","CapturePostCheckButton","CompareSnapshotsButton","ClearSnapshotsButton","SnapshotReport"})
+            T(text.Contains($"x:Name=\"{name}\"",StringComparison.Ordinal),$"{xamlFile} is missing {name}.");
+    }
+    var mainCs=File.ReadAllText(RepoFile(Path.Combine("src","Eits.Desktop","MainWindow.xaml.cs")));
+    T(mainCs.Contains("changeSnapshots.Clear();",StringComparison.Ordinal),"MainWindow.Replace must clear changeSnapshots when switching labs.");
+    T(mainCs.Contains("new RouterWindow(lab,target,changeSnapshots)",StringComparison.Ordinal),"MainWindow must pass changeSnapshots to RouterWindow.");
+    T(mainCs.Contains("new SwitchWindow(lab,target,changeSnapshots)",StringComparison.Ordinal),"MainWindow must pass changeSnapshots to SwitchWindow.");
 }
 static void RouterConfigDifferences()
 {

@@ -10,18 +10,21 @@ namespace Eits.Desktop;
 public partial class RouterWindow : Window
 {
     readonly LabState lab;
+    readonly Device device;
     readonly RouterConsole console;
+    readonly ChangeSnapshotStore snapshots;
     readonly TerminalHistory consoleHistory=new();
     readonly bool online;
-    public RouterWindow(LabState lab,Device device)
+    public RouterWindow(LabState lab,Device device,ChangeSnapshotStore? snapshots=null)
     {
-        this.lab=lab;console=new(lab,device);online=device.Online;
+        this.lab=lab;this.device=device;console=new(lab,device);this.snapshots=snapshots??new ChangeSnapshotStore();online=device.Online;
         InitializeComponent();
         Title=DeviceHeading.Text=$"{device.Name} • Router";
         DeviceStatus.Text=online?"Online • offline simulation":"Powered off • offline simulation";
         Transcript.Text="Simulated router console. Type ? for commands in the current mode.";
         Prompt.Text=console.Prompt;
         RefreshInterfaces();
+        RefreshSnapshots();
     }
 
     void RefreshInterfaces()
@@ -97,6 +100,45 @@ public partial class RouterWindow : Window
         if(lab.Revision!=before)RefreshInterfaces();
         Command.Focus();
     }
+    void RefreshSnapshots(bool showComparison=true)
+    {
+        var pair=snapshots.Get(device.Id);
+        CompareSnapshotsButton.IsEnabled=pair.CanCompare;
+        ClearSnapshotsButton.IsEnabled=pair.Before is not null||pair.After is not null;
+        SnapshotStatus.Text=$"Pre-check: {(pair.Before is null?"not captured":"captured")}   •   Post-check: {(pair.After is null?"not captured":"captured")}";
+        if(pair.CanCompare&&showComparison)
+            SnapshotReport.Text=snapshots.Compare(device.Id);
+        else if(pair.After is not null)
+            SnapshotReport.Text=ChangeSnapshot.Format(pair.After)+"\n\nCapture Pre-check to compare before and after.";
+        else if(pair.Before is not null)
+            SnapshotReport.Text=ChangeSnapshot.Format(pair.Before)+"\n\nMake your change, then capture Post-check to compare.";
+        else
+            SnapshotReport.Text="Commands recorded for this router:\n"+string.Join("\n",ChangeSnapshot.Commands(device.Kind).Select(c=>"  • "+c))+"\n\nCapture Pre-check before making a change.";
+    }
+    void CapturePreCheckClick(object sender,RoutedEventArgs e)
+    {
+        snapshots.CaptureBefore(lab,device);
+        RefreshSnapshots(showComparison:false);
+        Feedback.Text="Pre-check snapshot captured (read-only).";
+    }
+    void CapturePostCheckClick(object sender,RoutedEventArgs e)
+    {
+        snapshots.CaptureAfter(lab,device);
+        RefreshSnapshots(showComparison:true);
+        Feedback.Text=snapshots.Get(device.Id).CanCompare?"Post-check captured and compared (read-only).":"Post-check snapshot captured (read-only).";
+    }
+    void CompareSnapshotsClick(object sender,RoutedEventArgs e)
+    {
+        if(!snapshots.Get(device.Id).CanCompare)return;
+        SnapshotReport.Text=snapshots.Compare(device.Id);
+        Feedback.Text="Compared Pre-check and Post-check snapshots (read-only).";
+    }
+    void ClearSnapshotsClick(object sender,RoutedEventArgs e)
+    {
+        snapshots.Remove(device.Id);
+        RefreshSnapshots(showComparison:false);
+        Feedback.Text="Cleared snapshots for this router.";
+    }
     // The App.xaml Window style does not reach Window subclasses, so without its own Background this window was
     // white while the heading, status and footer text kept the light theme colors. Same fix as SwitchWindow.
     void SmokeContrast()
@@ -122,6 +164,11 @@ public partial class RouterWindow : Window
         WorkspaceTabs.SelectedItem=RoutesTab;
         if(!RouteGrid.Items.OfType<RouterConsole.RouteInfo>().Any(r=>r.Destination=="2001:db8:10::/64"))
             throw new InvalidOperationException("Routing table did not show the connected IPv6 subnet.");
+        WorkspaceTabs.SelectedItem=SnapshotsTab;
+        var revBeforePre=lab.Revision;
+        Click(CapturePreCheckButton);
+        if(lab.Revision!=revBeforePre||CompareSnapshotsButton.IsEnabled||!ClearSnapshotsButton.IsEnabled)
+            throw new InvalidOperationException("Router Pre-check snapshot mutated the lab or did not update controls.");
         WorkspaceTabs.SelectedItem=InterfaceTab;
         var originalAddress=Address.Text;
         Address.Text="10.77.10.2";
@@ -139,6 +186,14 @@ public partial class RouterWindow : Window
            !HandleHistoryKey(Key.Down,ModifierKeys.None) || Command.Text!="unfinished draft" ||
            Transcript.Text.Contains("history-secret-sentinel",StringComparison.Ordinal))
             throw new InvalidOperationException("Router console history did not recall commands safely and restore the draft.");
+        WorkspaceTabs.SelectedItem=SnapshotsTab;
+        var revBeforePost=lab.Revision;
+        Click(CapturePostCheckButton);
+        if(lab.Revision!=revBeforePost||!CompareSnapshotsButton.IsEnabled||!SnapshotReport.Text.Contains(" - ",StringComparison.Ordinal)||!SnapshotReport.Text.Contains(" + ",StringComparison.Ordinal))
+            throw new InvalidOperationException("Router Post-check comparison did not report the interface shutdown diff read-only.");
+        Click(ClearSnapshotsButton);
+        if(CompareSnapshotsButton.IsEnabled||ClearSnapshotsButton.IsEnabled)
+            throw new InvalidOperationException("Router Clear snapshots did not reset the pair.");
         WorkspaceTabs.SelectedItem=RoutesTab;
         if(RouteGrid.Items.OfType<RouterConsole.RouteInfo>().Any(r=>r.Destination=="2001:db8:10::/64"))
             throw new InvalidOperationException("Routing table retained a connected route after its port was shut down.");
