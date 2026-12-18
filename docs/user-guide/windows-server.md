@@ -55,6 +55,13 @@ A/AAAA records only. Clients use the DNS server in their own settings (static or
 - Remote subnets need a router `ip helper-address`; see [Routers](routers.md#dhcp-relay).
 - Not modelled: lease expiry and renewal timing, exclusions, option 82, failover, authorization.
 
+
+### IPv4 scope exclusions
+
+In DHCP Manager, select an existing scope. Under **IPv4 exclusions**, enter a single address (for example, `10.10.20.105`) or an inclusive range (`10.10.20.110 - 10.10.20.115`) on each line, then click **Save exclusions**. Clear the box and save to remove them. Ranges must not overlap and must stay inside the selected scope’s pool. If editing a pool would strand a range, adjust the exclusions first.
+
+Exclusions prevent dynamic offers for direct and relayed clients in that scope. They do not revoke an existing lease on save; on the next renew the client needs a new available address. An explicit reservation may still use an excluded address. If no dynamic address is available, the pool reports exhaustion without taking away the client’s current address. Exclusions are saved with the lab.
+
 ## File shares and permissions
 A share has two lists, **Share** and **NTFS**. A refused change opens **Access is denied** and leaves both lists unchanged. These are lab-only shares, not folders on your computer. Access needs an Allow on both and is blocked by a Deny on either (deny wins). Rights are Read and Write. Principals are users, groups or `Everyone`. Test from a client with `net use \\SRV01\Sales [read|write]`, the inspector **Check file share access**, or the PC's File Explorer mapped drives.
 
