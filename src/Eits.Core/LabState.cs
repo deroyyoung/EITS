@@ -154,6 +154,8 @@ public sealed class Link
     public Port PortA { get; set; } = new();
     public Port PortB { get; set; } = new();
     public bool Enabled { get; set; } = true;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LinkTimingProfile? Timing { get; set; }
     public Guid Other(Guid id) => A == id ? B : A;
     public Port At(Guid id) => A == id ? PortA : PortB;
     public bool Has(Guid id) => A == id || B == id;

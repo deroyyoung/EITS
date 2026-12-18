@@ -58,7 +58,7 @@ public static class Persistence
             throw new InvalidDataException("A lab mailbox is not assigned to a valid PC.");
         var routers=lab.Devices.Where(d=>d.Kind==DeviceKind.Router).Select(d=>d.Id).ToHashSet();
         var switches=lab.Devices.Where(d=>d.Kind==DeviceKind.Switch).Select(d=>d.Id).ToHashSet();
-        if (lab.Links.Any(l => l is null || l.Id == Guid.Empty || l.A == l.B || !ids.Contains(l.A) || !ids.Contains(l.B) || !ValidPort(l.PortA,routers.Contains(l.A),switches.Contains(l.A)) || !ValidPort(l.PortB,routers.Contains(l.B),switches.Contains(l.B))) ||
+        if (lab.Links.Any(l => l is null || l.Id == Guid.Empty || l.Timing is { } timing && !timing.IsValid || l.A == l.B || !ids.Contains(l.A) || !ids.Contains(l.B) || !ValidPort(l.PortA,routers.Contains(l.A),switches.Contains(l.A)) || !ValidPort(l.PortB,routers.Contains(l.B),switches.Contains(l.B))) ||
             lab.Links.Select(l => l.Id).Distinct().Count() != lab.Links.Count ||
             // Only switch pairs may have parallel cables (EtherChannel members), and at most EtherChannel.MaxMembers of them.
             lab.Links.GroupBy(l => l.A.CompareTo(l.B) <= 0 ? (l.A,l.B) : (l.B,l.A)).Any(g => g.Count() > 1 &&

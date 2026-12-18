@@ -7,6 +7,7 @@ public enum PacketStage { Origin, Resolution, Switch, Receive, Forward, Reply, D
 public record PacketStep(PacketStage Stage, Guid? DeviceId, Guid? CableId, string Description, int? Vlan = null);
 public record PacketResult(bool Success, string Message, IReadOnlyList<string> Trace)
 {
+    public long? SimulatedElapsedMs { get; init; }
     public Guid? ResponderId { get; init; }
     public IReadOnlyList<PacketStep> Steps { get; init; } = [];
     public override string ToString() => $"{(Success ? "PASS" : "FAIL")}  {Message}";
@@ -168,15 +169,16 @@ public sealed class NetworkEngine(LabState lab)
         ospf ??= new Ospf(lab);
         return [.. ospf.For(router).Routes];
     }
-    public PacketResult Send(Device source, string target, Traffic traffic = Traffic.Icmp, bool learnArp = false)
+    public PacketResult Send(Device source, string target, Traffic traffic = Traffic.Icmp, bool learnArp = false, uint? linkTimingSeed = null)
     {
         ospf = null;
+        var timing = linkTimingSeed is uint seed ? new LinkTimingProbe(lab, seed) : null;
         var trace = new List<string>();
         var steps = new List<PacketStep>();
         PacketResult Fail(string message,Guid? deviceId)
         {
             steps.Add(new(PacketStage.Failed,deviceId,null,message));
-            return new(false,message,trace) {Steps=steps.AsReadOnly()};
+            return new(false,message,trace) {Steps=steps.AsReadOnly(),SimulatedElapsedMs=timing?.ElapsedMs};
         }
         if (!source.Online) return Fail($"{source.Name} is offline.",source.Id);
         if (!IpMath.Parse(target, out var destination))
@@ -191,19 +193,19 @@ public sealed class NetworkEngine(LabState lab)
         var initial = Select(source, destination, v6);
         if (initial is null || !IpMath.Parse(initial.Value.output.Address.Ip(v6), out var origin))
             return Fail($"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.",source.Id);
-        if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]) {ResponderId=source.Id, Steps=[new(PacketStage.Delivered,source.Id,null,"Local stack: no frame sent.") ]};
+        if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]) {ResponderId=source.Id, SimulatedElapsedMs=timing?.ElapsedMs, Steps=[new(PacketStage.Delivered,source.Id,null,"Local stack: no frame sent.") ]};
         trace.Add($"{source.Name}  {origin} → {destination}  {traffic}");
         steps.Add(new(PacketStage.Origin,source.Id,null,trace[^1]));
-        var outbound = Walk(source, origin, destination, traffic, trace, steps, learnArp);
+        var outbound = Walk(source, origin, destination, traffic, trace, steps, learnArp, timing: timing);
         if (outbound.node is null) return Fail(outbound.error,outbound.failedAt);
         trace.Add("Reply");
         steps.Add(new(PacketStage.Reply,outbound.node.Id,null,$"{outbound.node.Name} starts the reply."));
         // The reply answers the addresses the responder saw, which NAT may have translated on the way.
-        var inbound = Walk(outbound.node, outbound.target, outbound.origin, traffic, trace, steps, learnArp);
+        var inbound = Walk(outbound.node, outbound.target, outbound.origin, traffic, trace, steps, learnArp, timing: timing);
         if (inbound.node != source)
             return Fail($"Reply failed: {(string.IsNullOrEmpty(inbound.error) ? $"the reply to {outbound.origin} reached {inbound.node?.Name ?? "another device"} instead of {source.Name}" : inbound.error)}",inbound.failedAt ?? inbound.node?.Id);
         steps.Add(new(PacketStage.Delivered,source.Id,null,$"Reply delivered to {source.Name}."));
-        return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {ResponderId=outbound.node.Id, Steps=steps.AsReadOnly()};
+        return new(true,$"{outbound.node.Name} replied from {destination}.",trace) {ResponderId=outbound.node.Id, Steps=steps.AsReadOnly(), SimulatedElapsedMs=timing?.ElapsedMs};
     }
     /// <summary>One-way datagram, such as Syslog over UDP: only the forward path has to work, and no ARP is learned.</summary>
     internal (Device? Node, string Error, string Origin) Deliver(Device source, IPAddress target, Traffic traffic)
@@ -248,7 +250,7 @@ public sealed class NetworkEngine(LabState lab)
     /// <param name="arrivals">Collects the interface each layer 3 hop received the packet on, for traceroute.</param>
     /// <param name="hopLimit">The packet's TTL: how many layer 3 hops it may take. It stops where the TTL runs out, so nothing past that point learns from it.</param>
     /// <param name="arrivalSources">Collects the packet's source address as each hop received it; NAT may have translated it on the way.</param>
-    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic? protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null, TransportFilter? transport = null, HashSet<(Guid FirewallId, TransportProtocol Protocol, string Source, int SourcePort, string Destination, int DestinationPort)>? statefulSessions = null, Dictionary<(Guid RouterId, TransportProtocol Protocol, string GlobalIp, int GlobalPort), PatSession>? patSessions = null)
+    internal (Device? node, string error, Guid? failedAt, IPAddress origin, IPAddress target) Walk(Device start, IPAddress origin, IPAddress target, Traffic? protocol, List<string> trace, List<PacketStep> steps, bool learnArp, List<Interface>? arrivals = null, int hopLimit = 24, List<IPAddress>? arrivalSources = null, TransportFilter? transport = null, HashSet<(Guid FirewallId, TransportProtocol Protocol, string Source, int SourcePort, string Destination, int DestinationPort)>? statefulSessions = null, Dictionary<(Guid RouterId, TransportProtocol Protocol, string GlobalIp, int GlobalPort), PatSession>? patSessions = null, LinkTimingProbe? timing = null)
     {
         var current = start;
         var visited = new HashSet<Guid>();
@@ -308,7 +310,23 @@ public sealed class NetworkEngine(LabState lab)
             arrivals?.Add(next.Interface);
             arrivalSources?.Add(origin);
             foreach (var stage in next.Path)
-                steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,stage.Label,stage.Vlan));
+            {
+                var description = stage.Label;
+                if (timing?.Cross(stage.CableId) is { } sample)
+                {
+                    if (sample.Dropped)
+                    {
+                        var from = lab.Get(lab.Links.First(l => l.Id == stage.CableId).Other(stage.DeviceId));
+                        var error = $"{from.Name} → {lab.Get(stage.DeviceId).Name}: configured link loss dropped the packet at +{sample.ElapsedMs} ms (not an ACL or routing failure).";
+                        trace.Add(error);
+                        steps.Add(new(PacketStage.Failed,from.Id,stage.CableId,error,stage.Vlan));
+                        return (null,error,from.Id,origin,target);
+                    }
+                    description = $"{description}: simulated link delay {sample.DelayMs} ms (+{sample.ElapsedMs} ms elapsed)";
+                    trace.Add(description);
+                }
+                steps.Add(new(stage.DeviceId == current.Id ? PacketStage.Receive : PacketStage.Switch,stage.DeviceId,stage.CableId,description,stage.Vlan));
+            }
             // An inbound list filters traffic to the router itself as well as traffic through it. As on IOS it runs before
             // outside-to-inside NAT, so it sees the global destination; the source is as the packet arrived.
             if (acl.Check(next.Interface, AdapterName(next.Interface), true, origin, target, learnArp, trace, transport) is { } inDenied)
