@@ -6,6 +6,7 @@ using Eits.Core;
 using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
+    ("seeded link timing repeats, survives reopen, and reports cable loss",LinkTimingTests.SeededProbe),
     ("First Steps lab starts unsolved, grades each objective and reaches 4/4 when solved",FirstSteps),
     ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),

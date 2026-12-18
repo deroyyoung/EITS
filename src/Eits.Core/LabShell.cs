@@ -19,6 +19,9 @@ public sealed class LabShell(LabState lab)
           ipconfig /all                     Show addresses, DNS and DHCP details
           ipconfig /renew                   Ask DHCP for a new address
           ping <IP|device>                  Test whether a device replies
+          ping <IP|device> -timed <seed>    Run a repeatable timed lab probe
+          linkprofile <peer> <ms> <jitter-ms> <loss-bps>  Set a directly connected cable's timing
+          linkprofile <peer> clear          Remove the connected cable's timing
           tracert [-d] [-h n] <IP|device>   Show each hop on the way
           getmac                            Show the MAC address
           arp -a                            Show the ARP cache
@@ -191,6 +194,23 @@ public sealed class LabShell(LabState lab)
                         else return "Usage: tracert [-d] [-h maximum_hops] <IP|device>  (maximum_hops 1-255)";
                     var route = new Traceroute(lab).Run(d, p[^1], hops); lab.Log(d.Name, $"tracert {p[^1]}: {route.FirstOrDefault()}");
                     return List(route);
+                case "linkprofile" when p.Count == 5 || p.Count == 3 && Token(2) == "clear":
+                    var peer = lab.Find(p[1]);
+                    var cables = peer is null || peer == d ? [] : lab.Links.Where(l => l.Has(d.Id) && l.Has(peer.Id)).Take(2).ToArray();
+                    if (cables.Length != 1) return "Link profile requires exactly one cable to the named peer.";
+                    LinkTimingProfile? profile = null;
+                    if (p.Count == 5)
+                    {
+                        if (!int.TryParse(p[2],out var delay) || !int.TryParse(p[3],out var jitter) || !int.TryParse(p[4],out var loss) ||
+                            !(profile = new(delay,jitter,loss)).IsValid)
+                            return "Use delay 0–60000 ms, jitter 0–delay ms, and loss 0–10000 basis points (10000 = 100%).";
+                    }
+                    if (cables[0].Timing != profile) { cables[0].Timing = profile; lab.Touch(); }
+                    return profile is null ? "Link timing profile cleared." : $"Link timing profile set: {profile.DelayMs} ms ± {profile.JitterMs} ms; loss {profile.LossBasisPoints}/10000.";
+                case "ping" or "test-connection" when p.Count == 4 && Token(2) == "-timed":
+                    if (!uint.TryParse(p[3],out uint timingSeed)) return "Use an integer seed from 0 to 4294967295.";
+                    var timed = net.Send(d,p[1],linkTimingSeed:timingSeed);
+                    return timed + Environment.NewLine + $"Simulated elapsed: {timed.SimulatedElapsedMs} ms (seed {timingSeed})" + Environment.NewLine + List(timed.Trace);
                 case "ping" or "test-connection" when p.Count == 2:
                     var packet = net.Send(d,p[1],learnArp:true); lab.Log(d.Name,packet.ToString());
                     return packet + Environment.NewLine + List(packet.Trace);
