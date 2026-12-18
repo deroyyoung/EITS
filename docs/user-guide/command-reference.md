@@ -1,6 +1,6 @@
 # Command reference
 
-Commands are case-insensitive. Quote names that contain spaces. No command ever runs on your real computer.
+Command words are case-insensitive. Enter passwords and community strings exactly as configured. Quote names that contain spaces. No command ever runs on your real computer.
 
 ## Main-window Console (and server Console)
 Runs on the device selected on the canvas (or the server whose desktop is open). Type `help` for this list.
@@ -44,11 +44,17 @@ Runs on the device selected on the canvas (or the server whose desktop is open).
 | `share add <name>` | Create a share |
 | `acl <share> <share|ntfs> <user|group|Everyone> <read|write> <allow|deny>` | Set a permission |
 
+### Transport and OSI (1.1 preview)
+
+- `netstat -ano` lists simulated TCP and UDP listeners on the selected device.
+- `tnc <IP-or-device> -port <1-65535>` probes an active TCP listener; add `-udp` for a UDP probe. Use the result to distinguish a reply, a reachable host with no listener, and a path that times out.
+- `osi <IP-or-device> tcp <port>` (or `udp <port>`) shows the transport probe by OSI layer. Without a transport argument, `osi <IP-or-device>` uses ICMP and skips Layers 4–7. Layers 5 and 6 are not independently modeled. Listener reachability is not a real application transaction: use `nslookup` to test a lab DNS record or the simulated browser to request a lab page.
+
 ## PC Terminal
 Same client commands, plus `hostname`, `dnsclient <address|->` (local administrator or Domain Admins, not Dns Admins) and `cls` / `clear`. See [Windows PC](windows-pc.md#terminal).
 
 ## Router CLI and switch CLI
-See [Routers](routers.md#cli-tab) and [Switches and VLANs](switches-and-vlans.md#cli-tab). Type `?` for the commands in the current mode.
+See [Routers](routers.md#cli-tab) and [Switches and VLANs](switches-and-vlans.md#cli-tab). Type `?` for the commands in the current mode. The 1.1 preview also supports contextual help such as `show ?` or `sh?`, and privileged `show archive config differences` for a read-only comparison.
 
 ## Real-world equivalents
 The CMD commands (`ipconfig`, `ping`, `tracert`, `nslookup`, `arp`, `getmac`, `whoami`, `gpresult`, `net use`) and the `Get-…` cmdlets exist on real Windows with many more options. The *simulator* commands (`domain new`, `dhcp scope`, `acl`, `gpo link`, `dnsclient`, `signin`, `join`, `roles`, `subnet`) are EITS shortcuts with no direct Windows equivalent; the matching real steps are listed in each tutorial.
