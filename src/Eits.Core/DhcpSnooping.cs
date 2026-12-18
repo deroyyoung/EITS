@@ -75,7 +75,7 @@ public sealed class DhcpSnooping(LabState lab)
         }
     }
 
-    /// <summary>Bindings still true in the lab: the client still holds the address, the port is still cabled and still carries the VLAN, and the VLAN is still snooped.</summary>
+    /// <summary>Bindings still true in the lab: the client still holds the address and its lease has not expired, the port is still cabled and still carries the VLAN, and the VLAN is still snooped.</summary>
     public IReadOnlyList<BindingRow> Bindings(Device sw)
     {
         lab.SnoopingBindings.RemoveAll(b => !Current(b));
@@ -85,7 +85,7 @@ public sealed class DhcpSnooping(LabState lab)
     }
     bool Current(Binding b) =>
         lab.Devices.FirstOrDefault(d => d.Id == b.Switch) is { } sw && Active(sw, b.Vlan) &&
-        lab.Devices.FirstOrDefault(d => d.Id == b.Client) is { } client && client.Network.IPv4 == b.Address &&
+        lab.Devices.FirstOrDefault(d => d.Id == b.Client) is { } client && client.Network.IPv4 == b.Address && !DhcpLeases.Expired(lab, client) &&
         lab.Links.FirstOrDefault(l => l.Id == b.Cable && l.Has(sw.Id)) is { } link && Carries(link.At(sw.Id), b.Vlan);
     static bool Carries(Port port, int vlan) => port.TaggedVlans.Count > 0 ? port.TaggedVlans.Contains(vlan) : port.AccessVlan == vlan;
 

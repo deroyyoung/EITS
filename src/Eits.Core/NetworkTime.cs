@@ -36,6 +36,13 @@ public sealed class LabClock
     /// <summary>The time last committed: what a lab file stores.</summary>
     internal DateTimeOffset Saved => start;
     internal void Commit() { start = Now; anchor = timer.GetTimestamp(); }
+    /// <summary>Moves lab time forward, for example to run a lease down in a test. It never reads or changes the host clock.</summary>
+    public void Advance(TimeSpan by)
+    {
+        if (by < TimeSpan.Zero) throw new ArgumentOutOfRangeException(nameof(by), "Lab time only moves forward.");
+        var now = Now;
+        start = by >= Latest - now ? Latest : now + by; anchor = timer.GetTimestamp();
+    }
     sealed class Stopped : TimeProvider
     {
         public static readonly Stopped Instance = new();

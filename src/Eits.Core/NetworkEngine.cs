@@ -23,11 +23,14 @@ public sealed class NetworkEngine(LabState lab)
     public IEnumerable<Interface> Interfaces(Device d, bool virtualToo = false) => d.Kind == DeviceKind.Switch ? [] :
         // A gateway's interface on a cable that port security has err-disabled is down: no connected route or OSPF use.
         d.IsGateway ? lab.Links.Where(l => l.Has(d.Id) && Active(l) && !new PortSecurity(lab).CableDown(l)).SelectMany(l => PortInterfaces(d,l,virtualToo:virtualToo))
-        : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), d.Network)];
+        : [new Interface(d, lab.Links.FirstOrDefault(l => l.Has(d.Id)), HostAddress(d))];
+    // A host whose DHCP lease has expired no longer uses that IPv4 address: it neither sends from it nor answers ARP for it,
+    // whatever its ARP cache or the server's lease table says. Its IPv6 settings are unaffected.
+    Addressing HostAddress(Device d) => DhcpLeases.Expired(lab, d) ? d.Network with { IPv4 = "", Gateway4 = "" } : d.Network;
     IEnumerable<Interface> PortInterfaces(Device d, Link wire, bool includeDown=false, bool virtualToo=false)
     {
         var port = wire.At(d.Id);
-        yield return new(d, wire, d.IsGateway ? port.Network : d.Network);
+        yield return new(d, wire, d.IsGateway ? port.Network : HostAddress(d));
         if (virtualToo && d.Kind == DeviceKind.Router)
             foreach (var g in new Vrrp(lab).Mastered(d,wire,null,port.Network))
                 yield return new(d,wire,VirtualAddress(g.Address,port.Network),null,g.Group);
@@ -192,7 +195,7 @@ public sealed class NetworkEngine(LabState lab)
         bool v6 = destination.AddressFamily == AddressFamily.InterNetworkV6;
         var initial = Select(source, destination, v6);
         if (initial is null || !IpMath.Parse(initial.Value.output.Address.Ip(v6), out var origin))
-            return Fail($"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.",source.Id);
+            return Fail(!v6 && DhcpLeases.Expired(lab, source) ? DhcpLeases.ExpiredMessage(lab, source) : $"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.",source.Id);
         if (origin.Equals(destination)) return new(true, "Local destination.", [$"{source.Name}: local stack"]) {ResponderId=source.Id, SimulatedElapsedMs=timing?.ElapsedMs, Steps=[new(PacketStage.Delivered,source.Id,null,"Local stack: no frame sent.") ]};
         trace.Add($"{source.Name}  {origin} → {destination}  {traffic}");
         steps.Add(new(PacketStage.Origin,source.Id,null,trace[^1]));
@@ -214,7 +217,7 @@ public sealed class NetworkEngine(LabState lab)
         bool v6 = target.AddressFamily == AddressFamily.InterNetworkV6;
         var initial = Select(source, target, v6);
         if (initial is null || !IpMath.Parse(initial.Value.output.Address.Ip(v6), out var origin))
-            return (null, $"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.", "");
+            return (null, !v6 && DhcpLeases.Expired(lab, source) ? DhcpLeases.ExpiredMessage(lab, source) : $"{source.Name} has no usable IPv{(v6 ? 6 : 4)} address or route.", "");
         if (origin.Equals(target)) return (source, "", origin.ToString());
         // The collector records the source it sees, which static NAT may have translated on the way.
         var (node, error, _, seen, _) = Walk(source, origin, target, traffic, [], [], false);

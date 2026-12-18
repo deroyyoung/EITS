@@ -124,7 +124,7 @@ public sealed class LabShell(LabState lab)
         if (started) result.Add(word.ToString());
         return result;
     }
-    static string FullIpConfig(NetworkEngine net,Device device)
+    static string FullIpConfig(LabState lab,NetworkEngine net,Device device)
     {
         static string Field(string label,string value) => $"   {label.PadRight(24,'.')} : {(value.Length==0?"(not set)":value)}";
         var adapters=net.Adapters(device).Select(adapter=>
@@ -139,11 +139,23 @@ public sealed class LabShell(LabState lab)
                 Field("IPv6 Address",a.IPv6.Length==0?"":$"{a.IPv6}/{a.Prefix6}"),
                 Field("IPv6 Default Gateway",a.Gateway6),
                 Field("DNS Server",a.Dns)
-            });
+            }.Concat(LeaseLines(lab,device,Field)));
         }).ToArray();
         var blank=Environment.NewLine+Environment.NewLine;
         return "IP Configuration (simulated)"+blank+
             (adapters.Length==0?"No simulated IP adapters.":string.Join(blank,adapters));
+    }
+
+    // Only a timed DHCP lease adds lines, so other adapters print exactly as before.
+    static IEnumerable<string> LeaseLines(LabState lab,Device device,Func<string,string,string> field)
+    {
+        if(DhcpLeases.Status(lab,device) is not { } lease)yield break;
+        yield return field("DHCP Server",lease.Server);
+        yield return field("Lease Obtained",NetworkTime.Format(lease.Obtained));
+        yield return field("Lease Expires",NetworkTime.Format(lease.Expires));
+        yield return field("Lease State",lease.State==DhcpLeaseState.Expired
+            ? $"Expired: {lease.Address} is no longer usable. Run ipconfig /renew."
+            : lease.State.ToString());
     }
 
     static string Subnet(IReadOnlyList<string> args)
@@ -227,7 +239,7 @@ public sealed class LabShell(LabState lab)
                             "  Internet Address   Physical Address    Type"+Environment.NewLine+
                             List(g.Select(e=>$"  {e.Address,-18} {e.PhysicalAddress,-19} dynamic"))));
                 case "ipconfig" when p.Count==2 && Token(1)=="/all":
-                    return FullIpConfig(net,d);
+                    return FullIpConfig(lab,net,d);
                 case "ipconfig" or "get-netipconfiguration" when p.Count==1 || p.Count==2 && Token(1)=="/all":
                     return List(net.Interfaces(d).Select((i,n)=>$"Interface {n+1}  IPv4 {i.Address.IPv4}/{i.Address.Prefix4}  GW {i.Address.Gateway4} | IPv6 {i.Address.IPv6}/{i.Address.Prefix6}  GW {i.Address.Gateway6} | DNS {i.Address.Dns}"));
                 case "domain" when p.Count == 3 && Token(1)=="new": return $"Domain {svc.CreateDomain(d,p[2]).Name} ready.";
@@ -274,7 +286,7 @@ public sealed class LabShell(LabState lab)
                 case "get-gpo" when p.Count==1: return List(svc.DomainOn(d).Policies);
                 case "get-dnsserverresourcerecord" when p.Count==1: return List(d.Server.Records);
                 case "get-dhcpserverv4scope" when p.Count==1:
-                    return List(d.Server.DhcpScopes.Select(s=>$"{s.Start}–{s.End}/{s.Prefix}; {s.Leases.Count} lease(s); {s.Reservations?.Count??0} reservation(s)"));
+                    return List(d.Server.DhcpScopes.Select(s=>$"{s.Start}–{s.End}/{s.Prefix}; {s.Leases.Count} lease(s); {s.Reservations?.Count??0} reservation(s)"+(s.LeaseMinutes is int m?$"; lease {m} min":"")));
                 case "get-smbshare" when p.Count==1:
                     return List(d.Server.Shares.Select(s=>$"{s.Name}  Share={s.ShareAcl.Count} ACE(s)  NTFS={s.NtfsAcl.Count} ACE(s)"));
                 case "get-winevent" when p.Count==1: return List(lab.Events.Where(e=>e.Source==d.Name).TakeLast(30).Reverse());

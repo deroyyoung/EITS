@@ -61,6 +61,9 @@ public sealed partial class WindowsServices
         if(s.Leases.Any(x=>x.Key==Guid.Empty || x.Value is null || !InPool(s,x.Value)) ||
            s.Leases.Values.Distinct(StringComparer.Ordinal).Count()!=s.Leases.Count)return false;
         if(s.Exclusions is { } exclusions && !ValidExclusions(s,exclusions))return false;
+        // Lease times belong to a timed scope and to clients it has leased to.
+        if(!DhcpLeases.ValidMinutes(s.LeaseMinutes) || s.LeaseExpires is { } expires && (s.LeaseMinutes is null ||
+           expires.Any(x=>!s.Leases.ContainsKey(x.Key) || !LabClock.Valid(x.Value))))return false;
         if(s.Reservations is not { } reservations)return true;
         return reservations.All(x=>x.Key!=Guid.Empty && x.Value is not null && InPool(s,x.Value) &&
                x.Value!=s.Gateway && x.Value!=s.Dns && !s.Leases.Any(y=>y.Key!=x.Key && y.Value==x.Value)) &&
@@ -107,6 +110,7 @@ public sealed partial class WindowsServices
                 Need(ValidExclusions(scope,exclusions),"The edited pool would leave existing exclusions outside the scope. Adjust the exclusions first.");
                 scope.Exclusions=[..exclusions];
             }
+            scope.LeaseMinutes=current.LeaseMinutes;
             // Scope edits require client renewal, matching the existing DHCP lab.
             if(current.Reservations is { } reservations)
             {
@@ -136,6 +140,19 @@ public sealed partial class WindowsServices
             exclusions.OrderBy(range=>Number(range.Start))
                 .Select(range=>new DhcpExclusion(Dotted(Number(range.Start)),Dotted(Number(range.End)))).ToList();
         lab.Log(server.Name,$"Set {exclusions.Count} DHCP exclusion range(s) for scope {scope.Start}–{scope.End}.");
+    }
+
+    /// <summary>Sets how long new and renewed leases from this scope last on the lab clock; null means they never expire.
+    /// Existing leases keep their expiry until the client renews, as on Windows Server.</summary>
+    public void SetLeaseDuration(Device server,DhcpScope scope,int? minutes)
+    {
+        Server(server); GuardDirectory(server);
+        Need(lab.Devices.Contains(server)&&server.Server.DhcpScopes.Contains(scope),"Select an existing DHCP scope.");
+        Need(DhcpLeases.ValidMinutes(minutes),$"Use a lease of {DhcpLeases.MinMinutes}–{DhcpLeases.MaxMinutes} minutes, or none for leases that never expire.");
+        scope.LeaseMinutes=minutes;
+        if(minutes is null)scope.LeaseExpires=null;
+        lab.Log(server.Name,minutes is int m?$"DHCP scope {scope.Start}–{scope.End} leases now last {m} minute(s).":
+            $"DHCP scope {scope.Start}–{scope.End} leases no longer expire.");
     }
 
     public void RemoveScope(Device server,string start)
@@ -258,8 +275,11 @@ public sealed partial class WindowsServices
             "No DHCP offer: "+string.Join(" ",errors.Take(4)));
         Need(options.Count==1,"Multiple DHCP offers on this segment; remove the duplicate DHCP server or helper.");
         var (srv,scope,relayed,offerPath)=options[0];
+        var now=lab.Clock.Now;
+        // An expired lease no longer holds its address, so the server may offer it to another client.
+        bool Lapsed(Guid holder)=>scope.LeaseExpires?.TryGetValue(holder,out var expires)==true&&now>=expires;
         var taken=neighbors.Select(h=>h.Interface.Address.IPv4).Concat(
-            scope.Leases.Where(x=>x.Key!=client.Id).Select(x=>x.Value)).Concat(
+            scope.Leases.Where(x=>x.Key!=client.Id&&!Lapsed(x.Key)).Select(x=>x.Value)).Concat(
             scope.Reservations?.Where(x=>x.Key!=client.Id).Select(x=>x.Value)??Enumerable.Empty<string>())
             .Append(scope.Gateway).Append(scope.Dns).Append(srv.Network.IPv4).ToHashSet(StringComparer.Ordinal);
         string? free=scope.Reservations?.GetValueOrDefault(client.Id);
@@ -278,7 +298,26 @@ public sealed partial class WindowsServices
             }
         }
         Need(free is not null,$"{srv.Name}: DHCP pool {scope.Start}–{scope.End} is exhausted.");
+        foreach(var stale in scope.Leases.Where(x=>x.Key!=client.Id&&x.Value==free).Select(x=>x.Key).ToArray())
+        {
+            scope.Leases.Remove(stale);scope.LeaseExpires?.Remove(stale);
+            var holder=lab.Devices.FirstOrDefault(d=>d.Id==stale)?.Name??"a removed client";
+            trace.Add($"{srv.Name}: the lease on {free} for {holder} had expired; reassigning it.");
+            lab.Log(srv.Name,$"DHCP reassigned expired lease {free} from {holder} to {client.Name}.");
+        }
         scope.Leases[client.Id]=free!;
+        if(scope.LeaseMinutes is int minutes)
+        {
+            var expires=TimeSpan.FromMinutes(minutes) >= LabClock.Latest-now ? LabClock.Latest : now.AddMinutes(minutes);
+            (scope.LeaseExpires??=[])[client.Id]=expires;
+            client.DhcpLease=new(free!,srv.Id,scope.Start,now,expires);
+        }
+        else
+        {
+            scope.LeaseExpires?.Remove(client.Id);
+            client.DhcpLease=null;
+        }
+        if(scope.LeaseExpires is {Count:0})scope.LeaseExpires=null;
         client.Network.IPv4=free!;client.Network.Prefix4=scope.Prefix;
         client.Network.Gateway4=scope.Gateway;client.Network.Dns=scope.Dns;
         snooping.Learn(offerPath,node,free!);

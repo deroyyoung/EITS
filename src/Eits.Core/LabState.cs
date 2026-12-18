@@ -86,6 +86,9 @@ public sealed class Device
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public SnmpSettings? Snmp { get; set; }
     public ServerRoles Server { get; set; } = new();
+    /// <summary>PC, printer or server: the timed DHCP lease behind its IPv4 address; null when it has none. See <see cref="DhcpLeases"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DhcpClientLease? DhcpLease { get; set; }
     public string Domain { get; set; } = "";
     [JsonIgnore] public string SignedIn { get; set; } = "";
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public List<LabFile>? LocalFiles { get; set; }
@@ -185,7 +188,7 @@ public sealed class LabState
     [JsonIgnore] public DateTimeOffset LabTime { get => Clock.Saved; set => Clock.Reset(value); }
     /// <summary>
     /// LabTime as written to the file. It is written only when something in the lab depends on it: a router with NTP,
-    /// Syslog or SNMP settings (running or startup) or collected Syslog messages. A lab without these features saves
+    /// Syslog or SNMP settings (running or startup), collected Syslog messages, or timed DHCP leases. A lab without these features saves
     /// exactly as before, and opens at <see cref="LabClock.Epoch"/>.
     /// </summary>
     [JsonInclude, JsonPropertyName("LabTime"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -195,7 +198,8 @@ public sealed class LabState
         set => Clock.Reset(value ?? throw new InvalidDataException("Lab time must be a date and time."));
     }
     bool UsesLabTime => Syslog is { Count: > 0 } || Devices.Any(d => d.Ntp is not null || d.Logging is not null || d.Snmp is not null
-        || d.StartupConfig is { } c && (c.Ntp is not null || c.Logging is not null || c.Snmp is not null));
+        || d.StartupConfig is { } c && (c.Ntp is not null || c.Logging is not null || c.Snmp is not null)
+        || d.DhcpLease is not null || d.Server.DhcpScopes.Any(s => s.LeaseMinutes is not null));
     [JsonIgnore] public LabClock Clock { get; } = new();
     /// <summary>How far each router's own clock (from clock set) is from the lab time; runtime only, like an unsaved clock.</summary>
     [JsonIgnore] internal Dictionary<Guid, (TimeSpan Offset, int Boot)> ClockOffsets { get; } = [];
