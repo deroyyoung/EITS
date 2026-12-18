@@ -42,6 +42,12 @@ public sealed class DhcpScope
     public Dictionary<Guid,string>? Reservations { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<DhcpExclusion>? Exclusions { get; set; }
+    /// <summary>Lease length in lab minutes; null keeps the original behavior, where leases never expire.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? LeaseMinutes { get; set; }
+    /// <summary>When each client's lease in <see cref="Leases"/> runs out on the lab clock; only for a timed scope.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<Guid,DateTimeOffset>? LeaseExpires { get; set; }
 }
 public sealed record DhcpExclusion(string Start,string End);
 public sealed class DirectoryDomain

@@ -7,6 +7,12 @@ using NetAccess = Eits.Core.Access;
 
 var tests = new (string Name,Action Test)[] {
     ("seeded link timing repeats, survives reopen, and reports cable loss",LinkTimingTests.SeededProbe),
+    ("timed DHCP leases pass T1 and T2, expire inclusively on the lab clock and renew to the same free address",DhcpLeaseTimingTests.LeaseLifecycle),
+    ("an expired direct DHCP client stays unusable after its address is reissued, it reconnects and the lab is reopened",DhcpLeaseTimingTests.ExpiredClientCannotReturnDirect),
+    ("an expired relayed DHCP client stays unusable after its address is reissued, it reconnects and the lab is reopened",DhcpLeaseTimingTests.ExpiredClientCannotReturnRelayed),
+    ("static addresses, IPv6 and untimed DHCP scopes are unaffected by lease expiry",DhcpLeaseTimingTests.StaticAndLegacyUnaffected),
+    ("DHCP snooping drops a binding when its lease expires and relearns it on renewal",DhcpLeaseTimingTests.SnoopingDropsExpiredBinding),
+    ("tampered DHCP lease timing is rejected when a lab opens",DhcpLeaseTimingTests.TamperedTimingRejected),
     ("First Steps lab starts unsolved, grades each objective and reaches 4/4 when solved",FirstSteps),
     ("First Steps requires the right cable, address and a logged ping and survives save",FirstStepsGrading),
     ("First Steps does not credit a successful ping to a third PC as the PC02 ping",FirstStepsRejectsWrongPing),
