@@ -40,7 +40,10 @@ public sealed class DhcpScope
     public Dictionary<Guid, string> Leases { get; set; } = [];
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<Guid,string>? Reservations { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<DhcpExclusion>? Exclusions { get; set; }
 }
+public sealed record DhcpExclusion(string Start,string End);
 public sealed class DirectoryDomain
 {
     public string Name { get; set; } = "";

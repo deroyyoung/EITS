@@ -12,6 +12,8 @@ public enum Ipv4AddressSource { Unknown, Dhcp, Static }
 public sealed partial class WindowsServices
 {
     const int MaxScopes=32;
+    const int MaxScopeExclusions=128;
+    const string InvalidExclusions="Use up to 128 non-overlapping IPv4 exclusions within the scope pool; each range must start at or before its end.";
     static bool TryNumber(string? value,out uint number)
     {
         number=0;
@@ -30,6 +32,23 @@ public sealed partial class WindowsServices
         (Number(a.Start)&Mask(Math.Min(a.Prefix,b.Prefix)))==(Number(b.Start)&Mask(Math.Min(a.Prefix,b.Prefix)));
     static bool Endpoint(Device d) => d.Kind is DeviceKind.Computer or DeviceKind.Printer or DeviceKind.Server;
 
+    static bool ValidExclusions(DhcpScope scope,IReadOnlyList<DhcpExclusion> exclusions)
+    {
+        if(exclusions.Count>MaxScopeExclusions)return false;
+        var first=Number(scope.Start);var last=Number(scope.End);
+        var ranges=new List<(uint Start,uint End)>(exclusions.Count);
+        foreach(var range in exclusions)
+        {
+            if(range is null || !TryNumber(range.Start,out var a) || !TryNumber(range.End,out var b) ||
+               a<first || b>last || a>b)return false;
+            ranges.Add((a,b));
+        }
+        ranges.Sort((a,b)=>a.Start.CompareTo(b.Start));
+        for(var i=1;i<ranges.Count;i++)
+            if(ranges[i].Start<=ranges[i-1].End)return false;
+        return true;
+    }
+
     static bool ValidScope(DhcpScope? s,bool allowLegacyGateway=false)
     {
         if(s is null || s.Prefix is <1 or >30 || !TryNumber(s.Start,out var a) || !TryNumber(s.End,out var b) ||
@@ -41,6 +60,7 @@ public sealed partial class WindowsServices
            s.Dns.Length!=0 && !TryNumber(s.Dns,out _))return false;
         if(s.Leases.Any(x=>x.Key==Guid.Empty || x.Value is null || !InPool(s,x.Value)) ||
            s.Leases.Values.Distinct(StringComparer.Ordinal).Count()!=s.Leases.Count)return false;
+        if(s.Exclusions is { } exclusions && !ValidExclusions(s,exclusions))return false;
         if(s.Reservations is not { } reservations)return true;
         return reservations.All(x=>x.Key!=Guid.Empty && x.Value is not null && InPool(s,x.Value) &&
                x.Value!=s.Gateway && x.Value!=s.Dns && !s.Leases.Any(y=>y.Key!=x.Key && y.Value==x.Value)) &&
@@ -81,6 +101,12 @@ public sealed partial class WindowsServices
         Need(current is not null || roles.DhcpScopes.Count()<MaxScopes,"This server already has the maximum of 32 scopes.");
         if(current is not null)
         {
+            // Do not silently drop exclusions while changing the pool boundaries.
+            if(current.Exclusions is { Count:>0 } exclusions)
+            {
+                Need(ValidExclusions(scope,exclusions),"The edited pool would leave existing exclusions outside the scope. Adjust the exclusions first.");
+                scope.Exclusions=[..exclusions];
+            }
             // Scope edits require client renewal, matching the existing DHCP lab.
             if(current.Reservations is { } reservations)
             {
@@ -98,6 +124,18 @@ public sealed partial class WindowsServices
         if(local)roles.Scope=scope;
         if(roles.AdditionalScopes is {Count:0})roles.AdditionalScopes=null;
         lab.Log(server.Name,$"Enabled DHCP scope {start}–{end}/{prefix}.");
+    }
+
+    /// <summary>Replace the selected scope's dynamic exclusions without removing its existing leases or reservations.</summary>
+    public void SetScopeExclusions(Device server,DhcpScope scope,IReadOnlyList<DhcpExclusion> exclusions)
+    {
+        Server(server); GuardDirectory(server);
+        Need(lab.Devices.Contains(server)&&server.Server.DhcpScopes.Contains(scope),"Select an existing DHCP scope.");
+        Need(ValidExclusions(scope,exclusions),InvalidExclusions);
+        scope.Exclusions=exclusions.Count==0?null:
+            exclusions.OrderBy(range=>Number(range.Start))
+                .Select(range=>new DhcpExclusion(Dotted(Number(range.Start)),Dotted(Number(range.End)))).ToList();
+        lab.Log(server.Name,$"Set {exclusions.Count} DHCP exclusion range(s) for scope {scope.Start}–{scope.End}.");
     }
 
     public void RemoveScope(Device server,string start)
@@ -229,11 +267,14 @@ public sealed partial class WindowsServices
             Need(!taken.Contains(free)&&InPool(scope,free),"Reserved DHCP address is unavailable on this segment.");
         else
         {
+            var excluded=scope.Exclusions?.Select(r=>(First:Number(r.Start),Last:Number(r.End))).ToArray()??[];
+            bool DynamicAvailable(uint ip)=>!excluded.Any(r=>ip>=r.First&&ip<=r.Last)&&!taken.Contains(Dotted(ip));
             free=scope.Leases.GetValueOrDefault(client.Id);
-            if(free is null||taken.Contains(free)||!InPool(scope,free))
+            if(free is null || !TryNumber(free,out var leased) || !InPool(scope,free) || !DynamicAvailable(leased))
             {
                 var first=Number(scope.Start);var last=Number(scope.End);
-                free=Enumerable.Range(0,(int)(last-first)+1).Select(i=>Dotted(first+(uint)i)).FirstOrDefault(a=>!taken.Contains(a));
+                free=Enumerable.Range(0,(int)(last-first)+1).Select(i=>first+(uint)i)
+                    .Where(DynamicAvailable).Select(Dotted).FirstOrDefault();
             }
         }
         Need(free is not null,$"{srv.Name}: DHCP pool {scope.Start}–{scope.End} is exhausted.");

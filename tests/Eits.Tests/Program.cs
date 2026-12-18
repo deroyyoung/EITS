@@ -182,6 +182,7 @@ var tests = new (string Name,Action Test)[] {
     ("OSPF explains timer, subnet and router-ID mismatches and respects L2 reachability",OspfAdjacencyProblems),
     ("OSPF CLI rejects bad input; settings save, reopen, reload from startup-config and reject bad lab files",OspfPersistence),
     ("OSPF withdraws routes when links, routers or switches fail, recovers them exactly, and survives save and reopen mid-failure",OspfWithdrawalAndRecovery),
+    ("DHCP exclusions: local and relayed allocation, reservation precedence, scope edits, exhaustion and saved labs",DhcpScopeExclusions),
     ("DHCP relay diagnostics: a reachable server with no DHCP service and a DHCP server with no matching scope give different errors; leases and success output are unchanged",DhcpRelayDiagnostics),
     ("static NAT translates inside sources and outside destinations, both directions, only across inside/outside",NatTranslates),
     ("static NAT CLI rejects conflicts; settings save, reopen, reload from startup-config and reject bad lab files",NatPersistence),
@@ -7954,6 +7955,77 @@ static void OspfAdjacencyProblems()
     T(RShow(lab,lone,"show ip ospf neighbor")=="No OSPF neighbors.");
     T(RShow(lab,lone,"show ip ospf interface").StartsWith("No interfaces run OSPF"));
 }
+static void DhcpScopeExclusions()
+{
+    var path=RepoFile(Path.Combine("docs","labs","dhcp-relay-two-vlan.eits.json"));
+    var original=File.ReadAllText(path).ReplaceLineEndings("\n").TrimEnd();
+    var lab=Persistence.Decode(original);
+    string Encode(LabState l)=>Persistence.Encode(l).ReplaceLineEndings("\n").TrimEnd();
+    Eq(original,Encode(lab)); // Old saves do not acquire an empty Exclusions field.
+    Device D(string name)=>lab.Devices.Single(d=>d.Name==name);
+    var server=D("SRV01");
+    var staff=D("STAFF-PC01");
+    var ops=D("OPS-PC01");
+    var local=server.Server.Scope!;
+    var remote=server.Server.DhcpScopes.Single(sc=>sc.Start=="10.10.10.100");
+    var svc=new WindowsServices(lab);
+    static void Reject(Action a,string error)
+    {
+        try{a();throw new Exception("The change should have been rejected.");}
+        catch(InvalidOperationException ex){T(ex.Message.Contains(error,StringComparison.OrdinalIgnoreCase),ex.Message);}
+    }
+
+    // Reject malformed, backwards, out-of-scope and touching (overlapping) ranges without changing state.
+    var before=Encode(lab);
+    Reject(()=>svc.SetScopeExclusions(server,local,[new("not-an-ip","10.10.20.100")]),"non-overlapping");
+    Reject(()=>svc.SetScopeExclusions(server,local,[new("10.10.20.103","10.10.20.101")]),"non-overlapping");
+    Reject(()=>svc.SetScopeExclusions(server,local,[new("10.10.10.100","10.10.10.100")]),"within the scope");
+    Reject(()=>svc.SetScopeExclusions(server,local,[new("10.10.20.100","10.10.20.101"),new("10.10.20.101","10.10.20.102")]),"non-overlapping");
+    Reject(()=>svc.SetScopeExclusions(server,new DhcpScope(),[]),"existing DHCP scope");
+    Eq(before,Encode(lab));
+
+    svc.SetScopeExclusions(server,local,[new("10.10.20.100","10.10.20.100")]);
+    Eq("10.10.20.100",local.Leases[ops.Id]); // Existing lease stays until the next renew.
+    T(remote.Exclusions is null);
+    Eq("10.10.20.101",svc.Renew(ops)); // Direct client skips its newly excluded old address.
+    svc.SetScopeExclusions(server,remote,[new("10.10.10.100","10.10.10.101")]);
+    RCli(lab,D("RTR01"),"enable","configure terminal","interface Gi0/0.10","no ip helper-address 10.10.20.20","ip helper-address 10.10.20.10","end");
+    var offered=svc.AcquireLease(staff);
+    T(offered.Relayed);Eq("10.10.10.102",offered.Address);
+    Eq("10.10.20.101",svc.Renew(ops));
+
+    // An explicit reservation wins over an exclusion, but the exclusion still blocks dynamic offers.
+    svc.ReserveAddress(server,staff,"10.10.10.100");
+    Eq("10.10.10.100",svc.Renew(staff));
+    svc.SetScopeExclusions(server,local,[new(local.Start,local.End)]);
+    before=Encode(lab);
+    Reject(()=>svc.Renew(ops),"exhausted");
+    Eq(before,Encode(lab)); // Exhaustion keeps the existing configuration and reservation unchanged.
+    Eq("10.10.10.100",svc.Renew(staff)); // The exhausted local scope is independent.
+    svc.SetScopeExclusions(server,local,[]);
+    T(local.Exclusions is null);
+    Eq("10.10.20.101",svc.Renew(ops));
+
+    Reject(()=>svc.EditScope(server,remote,"10.10.10.101","10.10.10.149",24,remote.Gateway,remote.Dns),"Adjust the exclusions first");
+    Eq("10.10.10.100",remote.Start);
+    svc.EditScope(server,remote,"10.10.10.100","10.10.10.148",24,remote.Gateway,remote.Dns);
+    remote=server.Server.DhcpScopes.Single(sc=>sc.Start=="10.10.10.100");
+    Eq("10.10.10.101",remote.Exclusions!.Single().End);
+    Eq("10.10.10.100",remote.Reservations![staff.Id]);
+
+    var good=Encode(lab);
+    lab=Persistence.Decode(good);
+    Eq(good,Encode(lab));
+    server=D("SRV01"); staff=D("STAFF-PC01");
+    svc=new WindowsServices(lab);
+    remote=server.Server.DhcpScopes.Single(sc=>sc.Start=="10.10.10.100");
+    Eq("10.10.10.100",svc.Renew(staff));
+    Eq("10.10.10.100",remote.Exclusions!.Single().Start);
+    remote.Exclusions=[new("10.10.11.100","10.10.11.102")];
+    try{Persistence.Decode(Encode(lab));throw new Exception("The loader accepted an invalid exclusion.");}
+    catch(InvalidDataException){}
+}
+
 static void DhcpRelayDiagnostics()
 {
     // Synthetic variants of the shipped DHCP relay lab (the file on disk is only read).

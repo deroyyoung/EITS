@@ -336,12 +336,15 @@ public partial class ServerWindow : Window
         ScopePrefix.Text=(scope?.Prefix??24).ToString(CultureInfo.InvariantCulture);
         ScopeGateway.Text=scope?.Gateway??"";
         ScopeDns.Text=scope?.Dns??"";
+        ScopeExclusions.Text=string.Join(Environment.NewLine,scope?.Exclusions?.Select(range=>
+            range.Start==range.End?range.Start:$"{range.Start} - {range.End}")??[]);
+        SaveExclusions.IsEnabled=ScopeExclusions.IsEnabled=server.Online&&scope is not null;
     }
     void ScopeSelected(object sender,SelectionChangedEventArgs e)
     {
         if(refreshingScopeList)return;
         var scope=(ScopeList.SelectedItem as ScopeRow)?.Scope;
-        if(scope is not null)LoadScopeFields(scope);
+        LoadScopeFields(scope);
         LeaseList.Text=WindowsServices.LeaseReport(lab,scope);
     }
     void NewScopeClick(object sender,RoutedEventArgs e)
@@ -434,6 +437,7 @@ public partial class ServerWindow : Window
         if(!dnsAvailable&&NewHostDialog.Visibility==Visibility.Visible)
             CloseNewHost(false);
         ApplyScope.IsEnabled=RunButton.IsEnabled=Command.IsEnabled=server.Online;
+        SaveExclusions.IsEnabled=ScopeExclusions.IsEnabled=server.Online&&ScopeList.SelectedItem is ScopeRow;
     }
 
     void Apply(Action action,string success,bool reloadScope=false)
@@ -515,6 +519,22 @@ public partial class ServerWindow : Window
             else services.EditScope(server,selected,start,end,prefix,gateway,dns);
             RefreshScopeRows(true,start);
         },"IPv4 scope applied.",true);
+    }
+
+    void SaveExclusionsClick(object sender,RoutedEventArgs e)
+    {
+        if(!server.Online||ScopeList.SelectedItem is not ScopeRow row)return;
+        Apply(()=>{
+            var ranges=new List<DhcpExclusion>();
+            foreach(var line in ScopeExclusions.Text.Split('\n',StringSplitOptions.TrimEntries|StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts=line.Split('-',StringSplitOptions.TrimEntries);
+                if(parts.Length>2||parts.Any(string.IsNullOrEmpty))
+                    throw new InvalidOperationException("Use one IPv4 address or start - end range per line.");
+                ranges.Add(new(parts[0],parts[^1]));
+            }
+            services.SetScopeExclusions(server,row.Scope,ranges);
+        },"DHCP exclusions saved.",true);
     }
 
     void CommandKey(object sender,KeyEventArgs e)
@@ -778,6 +798,10 @@ public partial class ServerWindow : Window
             throw new InvalidOperationException("The new DHCP scope did not appear in the overview.");
         if(LeaseList.Text!="No address leases in this scope.")
             throw new InvalidOperationException("A new scope did not open with an empty lease list.");
+        ScopeExclusions.Text="10.77.30.100 - 10.77.30.101";
+        Click(SaveExclusions);
+        if(server.Server.Scope?.Exclusions?.Single() is not {Start:"10.77.30.100",End:"10.77.30.101"})
+            throw new InvalidOperationException("The selected DHCP scope didn’t save its exclusions.");
         var client=lab.Add(DeviceKind.Computer,10,10);
         services.ReserveAddress(server,client,"10.77.30.110");
         Refresh(true);
@@ -793,13 +817,13 @@ public partial class ServerWindow : Window
         if(LeaseList.Text!="No address leases in this scope.")
             throw new InvalidOperationException("The new remote scope showed another scope's leases.");
         ScopeList.SelectedIndex=0;
-        if(FirstAddress.Text!="10.77.30.100")
-            throw new InvalidOperationException("Selecting the local DHCP scope did not load its edit fields.");
+        if(FirstAddress.Text!="10.77.30.100" || ScopeExclusions.Text!="10.77.30.100 - 10.77.30.101")
+            throw new InvalidOperationException("Selecting the local DHCP scope did not load its edit fields and exclusions.");
         if(!LeaseList.Text.Contains("10.77.30.110",StringComparison.Ordinal))
             throw new InvalidOperationException("Selecting the local DHCP scope did not show its leases.");
         ScopeList.SelectedIndex=1;
-        if(LeaseList.Text!="No address leases in this scope.")
-            throw new InvalidOperationException("Switching scopes kept the previous scope's leases.");
+        if(LeaseList.Text!="No address leases in this scope." || ScopeExclusions.Text.Length!=0)
+            throw new InvalidOperationException("Switching scopes kept the previous scope's leases or exclusions.");
         ScopeList.SelectedIndex=0;
 
         if(!DnsRole.Text.Contains("Configured") || !DhcpRole.Text.Contains("Configured"))
