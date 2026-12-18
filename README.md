@@ -26,7 +26,7 @@ The full documentation index is [docs/README.md](docs/README.md).
 - **Windows clients (simulated):** sign-in, a command prompt with familiar commands (`ipconfig`, `ping`, `nslookup`, `gpresult`, `net use` and more), File Explorer, a lab-only web browser and email app.
 - **Help desk skills:** guided labs with automatic grading, an offline ticket queue, and a Lab Builder for writing your own graded labs.
 
-**In the 1.1 preview:** the **Transport & OSI** lab adds TCP/UDP listener probes, port-aware router ACLs and firewall rules, simulated PAT overload, and optional stateful return traffic for a probe. Router and switch consoles gain contextual `?` help and a read-only running-vs-startup configuration diff. The preview also includes **Generate Practice Copy** and additional Light-theme accessibility fixes.
+**In the 1.1 preview:** the simulation engine adds TCP/UDP listener probes, port-aware router ACLs and firewall rules, PAT overload, and optional stateful return traffic for a probe. The built-in **Transport & OSI** lab demonstrates TCP/UDP listener reachability, port filtering, and the OSI breakdown. Router and switch consoles gain contextual `?` help and a read-only running-vs-startup configuration diff. The preview also includes **Generate Practice Copy** and additional Light-theme accessibility fixes.
 
 ## What it does not do
 
